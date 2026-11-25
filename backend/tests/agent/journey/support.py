@@ -67,6 +67,7 @@ class World:
     approvals: ApprovalService
     control: SessionControl
     workspaces: WorkspaceService
+    store: Any = None
 
     async def events(self) -> list[Any]:
         async with self.factory() as s, s.begin():
@@ -87,7 +88,8 @@ class World:
 
     async def sql(self, query: str, **params: Any) -> list[Any]:
         async with self.factory() as s, s.begin():
-            return list((await s.execute(text(query), params)).mappings().all())
+            result = await s.execute(text(query), params)
+            return list(result.mappings().all()) if result.returns_rows else []
 
 
 async def build_world(
@@ -100,20 +102,27 @@ async def build_world(
     files=None,
     owner: str = "worker-1",
     lease_seconds: int = 60,
+    make_sandbox=None,
+    image: str = "test:latest",
 ) -> World:
-    ctx, snapshot, repo, _store = await admitted(factory, tmp_path)
+    ctx, snapshot, repo, store = await admitted(factory, tmp_path)
     sessions = AgentSessionService(factory, LOG)
     session = await sessions.create(
         ctx,
         AgentSessionCreateRequestV1(repository_id=repo, snapshot_id=snapshot, mode=mode),
         "journey",
     )
-    sandbox = FakeSandbox(MappingSnapshots({snapshot: files or FILES}))
+    files = files or FILES
+    sandbox = (
+        make_sandbox(snapshot, files)
+        if make_sandbox
+        else FakeSandbox(MappingSnapshots({snapshot: files}))
+    )
     model = ScriptedAgentModel(turns)
     journal = AgentJournal(factory, JournalCipher(JOURNAL_KEY))
     control = SessionControl(factory, LOG, owner, lease_seconds=lease_seconds)
     approvals = ApprovalService(factory, LOG)
-    workspaces = WorkspaceService(factory, sandbox, image="test:latest", log=LOG)
+    workspaces = WorkspaceService(factory, sandbox, image=image, log=LOG)
     deps = AgentDeps(
         factory,
         LOG,
@@ -128,7 +137,8 @@ async def build_world(
     runner = SessionRunner(deps)
     scheduler = InlineScheduler()
     scheduler.runner = runner
-    commands = AgentCommands(factory, LOG, control, approvals, runner, scheduler)
+    api_control = SessionControl(factory, LOG, "api-1")  # the API process is not the worker
+    commands = AgentCommands(factory, LOG, api_control, approvals, runner, scheduler)
     return World(
         factory,
         ctx,
@@ -143,6 +153,7 @@ async def build_world(
         approvals,
         control,
         workspaces,
+        store,
     )
 
 

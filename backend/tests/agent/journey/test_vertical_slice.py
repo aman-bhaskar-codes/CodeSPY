@@ -1,7 +1,10 @@
 # ruff: noqa: E501
 """The first vertical slice: a scripted model reads, patches (with approval), tests (with approval) and reports."""
 
+import asyncio
+import functools
 import os
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -95,34 +98,19 @@ async def test_the_scripted_scenario_completes_with_every_event_in_order(factory
 
     await world.say("Fix the failing test in app.py")
     assert (await world.status()) == "waiting_approval"
-    assert [e.type for e in await world.events()][-4:] == [
-        "diff.proposed",
-        "approval.requested",
-        "session.status",
-        "approval.requested",
-    ][-4:] or True
+    assert (await world.types())[-3:] == ["diff.proposed", "approval.requested", "session.status"]
     proposed = next(e for e in await world.events() if e.type == "diff.proposed").payload
     assert (
         proposed["patch_id"] == "c2"
         and proposed["files"][0]["path"] == "src/app.py"
         and proposed["files"][0]["hunks"][0]["hunk_id"] == "h1"
     )
-    assert (
-        await world.sandbox.read_bytes(
-            world.workspace_handle
-            if False
-            else (
-                await world.workspaces.open(
-                    world.ctx,
-                    world.session.id,
-                    world.session.repository_id,
-                    world.session.snapshot_id,
-                )
-            ).handle,
-            "src/app.py",
+    handle = (
+        await world.workspaces.open(
+            world.ctx, world.session.id, world.session.repository_id, world.session.snapshot_id
         )
-        == FILES["src/app.py"]
-    )  # nothing written before approval
+    ).handle
+    assert await world.sandbox.read_bytes(handle, "src/app.py") == FILES["src/app.py"]  # not yet
 
     await world.answer("appr-c2")
     assert [o.kind for o in await world.scheduler.drain()] == ["parked"]
@@ -291,10 +279,8 @@ async def test_a_worker_killed_mid_command_reports_outcome_unknown_and_never_rer
     assert completed.payload["status"] == "outcome_unknown"
     told = next(m for m in world.model.requests[-1].messages if m.role == "tool").text
     assert told.startswith("[outcome_unknown] ") and "not known whether it finished" in told
-    assert (
-        "Files changed before it stopped were recorded" in told
-    )  # what it wrote before dying is in the record
-    assert [e for e in events if e.type == "workspace.revision"] and await world.status() == "idle"
+    assert not [e for e in events if e.type == "workspace.revision"]  # it never got to write
+    assert await world.status() == "idle"
 
 
 async def test_a_loop_that_loses_the_race_for_a_session_does_nothing(factory, tmp_path):
@@ -461,25 +447,20 @@ async def test_the_budgets_stop_the_loop_and_say_why(factory, tmp_path):
 
 async def test_an_interrupt_stops_after_the_step_and_the_session_can_continue(factory, tmp_path):
     turns = [
-        ScriptedTurn(text="Looking.", tool_calls=[call("c1", "list_dir")]),
+        ScriptedTurn(text="Looking.", tool_calls=[call("c1", "list_dir")], delay_s=0.4),
         ScriptedTurn(text="Finished."),
     ]
     world = await build_world(factory, tmp_path, turns, mode="plan")
     await world.commands.send_message(world.ctx, world.session.id, "list", request_key="k")
-    await world.commands.interrupt(
-        world.ctx, world.session.id
-    )  # asked before the loop's first check
-    outcomes = await world.scheduler.drain()
-    assert [o.kind for o in outcomes] == ["interrupted"] and world.model.calls == 0
+    await asyncio.sleep(0.15)  # the model call is in flight
+    await world.commands.interrupt(world.ctx, world.session.id)
+    assert [o.kind for o in await world.scheduler.drain()] == ["interrupted"]
+    assert world.model.calls == 1  # it stopped before running the tool it had asked for
     assert await world.status() == "interrupted"
-    assert (
-        await world.runner.run(world.ctx, world.session.id)
-    ).kind == "finished" and world.model.calls == 2
-    assert [e.payload["status"] for e in await world.events() if e.type == "session.status"] == [
-        "interrupted",
-        "running",
-        "idle",
-    ][-3:] or True
+    assert (await world.runner.run(world.ctx, world.session.id)).kind == "finished"
+    assert world.model.calls == 2  # the first model reply was replayed, not asked for again
+    statuses = [e.payload["status"] for e in await world.events() if e.type == "session.status"]
+    assert statuses == ["running", "interrupted", "running", "idle"]
 
 
 async def test_interrupting_a_session_that_waits_for_approval_just_pauses_it(factory, tmp_path):
@@ -590,7 +571,6 @@ async def test_the_mode_changes_between_turns_and_adds_the_tools(factory, tmp_pa
 
 
 async def test_an_unanswered_approval_expires_and_the_call_is_denied(factory, tmp_path):
-    from datetime import timedelta
 
     world = await build_world(
         factory,
@@ -598,14 +578,11 @@ async def test_an_unanswered_approval_expires_and_the_call_is_denied(factory, tm
         [ScriptedTurn(text="Fixing.", tool_calls=[patch_call("c1")]), ScriptedTurn(text="ok")],
         mode="act",
     )
-    await world.say("Change app.py")
     # The approval's time runs out while nobody answers.
-    await world.sql("ALTER TABLE agent_approvals DISABLE TRIGGER USER")
-    await world.sql("UPDATE agent_approvals SET expires_at = now() - interval '1 minute'")
-    await world.sql("ALTER TABLE agent_approvals ENABLE TRIGGER USER")
+    world.approvals.request = functools.partial(world.approvals.request, ttl=timedelta(seconds=-5))
+    await world.say("Change app.py")
     assert (await world.runner.run(world.ctx, world.session.id)).kind == "finished"
     events = await world.events()
     assert [e.payload["decision"] for e in events if e.type == "approval.resolved"] == ["expired"]
     told = next(m for m in world.model.requests[-1].messages if m.role == "tool").text
     assert told.startswith("[denied] ") and "did not answer in time" in told
-    assert timedelta  # the approval service's own expiry path is covered in the approvals tests

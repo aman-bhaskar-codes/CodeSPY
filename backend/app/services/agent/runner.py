@@ -20,11 +20,14 @@ from dataclasses import dataclass
 from typing import Any, Literal
 from uuid import UUID
 
+from sqlalchemy import select
+
 from app.agents.prompts import load_prompt
 from app.contracts.agent_events import AgentEventV1
 from app.contracts.agent_tools import AgentToolResultV1
 from app.db.transaction import transaction
 from app.domain.scope import TenantContext
+from app.models.agent_tables import agent_events
 from app.ports.agent_model import (
     AgentModelPort,
     Finished,
@@ -152,6 +155,8 @@ class SessionRunner:
         turn = sum(1 for e in events if e.type == "message.user")
         if turn == 0:
             return RunOutcome("finished", "nothing to answer")
+        if row.status == "idle" and await self._turn_answered(org, session_id, turn):
+            return RunOutcome("finished")
         workspace = await self.d.workspaces.open(
             ctx, session_id, row.repository_id, row.snapshot_id
         )
@@ -194,6 +199,15 @@ class SessionRunner:
                 step += 1
         except _Parked:
             return RunOutcome("parked")
+
+    async def _turn_answered(self, org: UUID, session_id: UUID, turn: int) -> bool:
+        """True when the turn's last model reply asked for no tool, so there is nothing left to do."""
+        step, last = 0, None
+        while (
+            record := await self.d.journal.get(org, session_id, f"model:{turn}:{step}", "receipt")
+        ) is not None:
+            last, step = record, step + 1
+        return last is not None and not last["tool_calls"]
 
     async def _should_stop(self, run: _Run, step: int) -> RunOutcome | None:
         org, sid = run.ctx.org_id, run.row.id
@@ -379,6 +393,18 @@ class SessionRunner:
 
     async def _limits(self, run: _Run, step: int, eid: str) -> None:
         org, sid = run.ctx.org_id, run.row.id
+        key = f"session.limits.{eid}"
+        async with transaction(
+            self.d.factory
+        ) as s:  # replayed steps keep the event they first wrote
+            if await s.scalar(
+                select(agent_events.c.seq).where(
+                    agent_events.c.org_id == org,
+                    agent_events.c.session_id == sid,
+                    agent_events.c.event_key == key,
+                )
+            ):
+                return
         models = await self.d.journal.receipts(org, sid, "model")
         limits = run.row.limits
         await self._emit(
@@ -395,7 +421,7 @@ class SessionRunner:
                 "cost_micros_settled": sum(r["usage"]["cost_micros"] for _, r in models),
                 "cost_micros_limit": limits["cost_micros_limit"],
             },
-            key=f"session.limits.{eid}",
+            key=key,
         )
 
     # --- one tool call ---------------------------------------------------------------------------

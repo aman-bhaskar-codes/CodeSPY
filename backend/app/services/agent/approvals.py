@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, null, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -113,40 +113,41 @@ class ApprovalService:
                 raise InvalidTransition("this approval was already answered")
             if row.expired:
                 await self._close(s, org, session, approval_id, "expired", None, "system", turn)
-                raise InvalidTransition("this approval expired")
-            stored_rule = rule if decision == "approved" and scope == "session_rule" else None
-            await s.execute(
-                update(agent_approvals)
-                .where(
-                    agent_approvals.c.org_id == org,
-                    agent_approvals.c.session_id == session,
-                    agent_approvals.c.approval_id == approval_id,
+            else:
+                stored_rule = rule if decision == "approved" and scope == "session_rule" else None
+                await s.execute(
+                    update(agent_approvals)
+                    .where(
+                        agent_approvals.c.org_id == org,
+                        agent_approvals.c.session_id == session,
+                        agent_approvals.c.approval_id == approval_id,
+                    )
+                    .values(
+                        status=decision,
+                        decided_by=by,
+                        decided_at=func.clock_timestamp(),
+                        rule_json={"pattern": stored_rule} if stored_rule else null(),
+                    )
                 )
-                .values(
-                    status=decision,
-                    decided_by=by,
-                    decided_at=func.clock_timestamp(),
-                    rule_json={"pattern": stored_rule} if stored_rule else None,
+                await self.log.append(
+                    s,
+                    org,
+                    session,
+                    "approval.resolved",
+                    {
+                        "approval_id": approval_id,
+                        "decision": decision,
+                        "scope": "session_rule" if stored_rule else "once",
+                        **({"rule": stored_rule} if stored_rule else {}),
+                        "by": str(by),
+                    },
+                    turn=turn,
+                    event_key=f"approval.resolved.{approval_id}",
                 )
-            )
-            await self.log.append(
-                s,
-                org,
-                session,
-                "approval.resolved",
-                {
-                    "approval_id": approval_id,
-                    "decision": decision,
-                    "scope": "session_rule" if stored_rule else "once",
-                    **({"rule": stored_rule} if stored_rule else {}),
-                    "by": str(by),
-                },
-                turn=turn,
-                event_key=f"approval.resolved.{approval_id}",
-            )
-            closed = await self._row(s, org, session, approval_id)
-            assert closed is not None
-            return closed
+                closed = await self._row(s, org, session, approval_id)
+                assert closed is not None
+                return closed
+        raise InvalidTransition("this approval expired")  # after commit, so the expiry is kept
 
     async def expire_if_due(
         self, org: UUID, session: UUID, approval_id: str, turn: int = 0
