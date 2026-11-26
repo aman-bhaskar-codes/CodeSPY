@@ -671,8 +671,11 @@ export const api = {
     snapshotId: string,
     fileId: string,
     params: {
+      /** Ignored by the server, which reads byte ranges; kept so existing callers compile. */
       start_line?: number;
       end_line?: number;
+      start_byte?: number;
+      end_byte?: number;
       representation?: string;
     } = {},
     signal?: AbortSignal,
@@ -680,6 +683,10 @@ export const api = {
     const q = new URLSearchParams();
     if (params.start_line) q.set("start_line", String(params.start_line));
     if (params.end_line) q.set("end_line", String(params.end_line));
+    if (params.start_byte !== undefined && params.end_byte !== undefined) {
+      q.set("start_byte", String(params.start_byte));
+      q.set("end_byte", String(params.end_byte));
+    }
     if (params.representation) q.set("representation", params.representation);
     const qs = q.toString() ? `?${q.toString()}` : "";
     return request<import("../features/retrieval/types").SourceViewResultV1>(

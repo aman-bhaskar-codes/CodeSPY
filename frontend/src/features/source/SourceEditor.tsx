@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import { InlineNotice } from "../../ui/InlineNotice";
 import { StatusBadge } from "../../ui/StatusBadge";
+import { CodeEditor } from "../editor/CodeEditor";
 import { useOpenFiles } from "./useOpenFiles";
 import styles from "./SourceEditor.module.css";
 
@@ -10,7 +11,7 @@ interface Props {
   snapshotId: string;
 }
 
-/** Read-only view of one file through the redacted source-view contract: line numbers, no editing. */
+/** Read-only view of one file through the redacted source-view contract: line numbers, no editing. The text is shown in Monaco where it can run, and as plain numbered lines elsewhere. */
 export function SourceEditor({ repositoryId, snapshotId }: Props) {
   const files = useOpenFiles((s) => s.files);
   const activeId = useOpenFiles((s) => s.activeId);
@@ -37,7 +38,6 @@ export function SourceEditor({ repositoryId, snapshotId }: Props) {
     );
   }
   const data = view.data;
-  const lines = (data?.content_text ?? "").replace(/\n$/, "").split("\n");
   return (
     <div className={styles.editor}>
       <p className={styles.path}>
@@ -66,27 +66,7 @@ export function SourceEditor({ repositoryId, snapshotId }: Props) {
         </InlineNotice>
       )}
       {data && !data.is_omitted && (
-        <div
-          className={styles.scroll}
-          role="region"
-          aria-label={`Source of ${active.path}`}
-          tabIndex={0}
-        >
-          <table className={styles.code}>
-            <tbody>
-              {lines.map((line, index) => (
-                <tr key={index}>
-                  <th scope="row" className={styles.gutter}>
-                    {index + 1}
-                  </th>
-                  <td>
-                    <code>{line || " "}</code>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <CodeEditor path={active.path} text={data.content_text ?? ""} />
       )}
     </div>
   );

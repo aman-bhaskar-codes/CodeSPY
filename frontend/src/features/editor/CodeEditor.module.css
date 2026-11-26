@@ -1,0 +1,10 @@
+.frame {
+  height: min(70dvh, 720px);
+  min-height: 240px;
+  border: 1px solid var(--cs-border);
+  background: var(--cs-canvas);
+}
+.frame:focus-within {
+  outline: 1px solid var(--cs-focus);
+  outline-offset: -1px;
+}
