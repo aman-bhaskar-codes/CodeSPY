@@ -10,7 +10,8 @@ applies atomically: if any part fails, no file changes. Applying twice is a no-o
 import base64
 import difflib
 import json
-from dataclasses import dataclass
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
 from typing import Annotated, Any
 
 from pydantic import Field
@@ -105,11 +106,32 @@ def _counts(old: list[str], new: list[str]) -> tuple[int, int]:
     return added, removed
 
 
+def _number_hunks(files: list[PlannedFile]) -> list[PlannedFile]:
+    """Give every hunk of a patch its own id (``h1``, ``h2``, ... across all files).
+
+    Hunks are numbered per file when they are cut, so ids would repeat across files; the person's
+    choice of hunks names them, so within a patch each id means one hunk.
+    """
+    number = 0
+    out: list[PlannedFile] = []
+    for planned in files:
+        numbered = []
+        for hunk in planned.hunks:
+            number += 1
+            numbered.append(hunk.model_copy(update={"hunk_id": f"h{number}"}))
+        out.append(replace(planned, hunks=tuple(numbered)))
+    return out
+
+
 def _plan(
     changes: list[FileChangeV1],
     files: list[PlannedFile],
     previews: list[tuple[str, int]],
+    *,
+    renumber: bool = True,
 ) -> EditPlan:
+    if renumber:
+        files = _number_hunks(files)
     added = sum(f.added for f in files)
     removed = sum(f.removed for f in files)
     names = ", ".join(f.path for f in files[:3]) + (
@@ -587,4 +609,107 @@ def edit_plan_from_json(data: dict[str, Any]) -> EditPlan:
         summary=data["summary"],
         preview=data["preview"],
         redactions=data["redactions"],
+    )
+
+
+def _apply_groups(old: list[str], new: list[str], picked: set[int]) -> list[str]:
+    """``old`` with only the chosen groups of changes made, numbered as ``_hunks`` numbers them (0-based)."""
+    matcher = difflib.SequenceMatcher(a=old, b=new, autojunk=False)
+    # Copy first: get_grouped_opcodes trims the matcher's own list of opcodes in place.
+    opcodes = list(matcher.get_opcodes())
+    spans = [(g[0][1], g[-1][2]) for g in matcher.get_grouped_opcodes(3)]
+    out: list[str] = []
+    for tag, i1, i2, j1, j2 in opcodes:
+        if tag == "equal":
+            out += old[i1:i2]
+            continue
+        index = next((n for n, (a, b) in enumerate(spans) if a <= i1 and i2 <= b), None)
+        out += new[j1:j2] if index in picked else old[i1:i2]
+    return out
+
+
+def partial_digest(base: str, hunks: Iterable[str]) -> str:
+    """The request digest of a patch applied in part: it differs from the whole patch's, so replaying one never matches the other."""
+    return semantic_digest({"request": base, "hunks": sorted(set(hunks))})
+
+
+async def select_hunks(
+    ctx: ToolContext, plan: EditPlan, selected: Iterable[str]
+) -> EditPlan | None:
+    """The plan restricted to the chosen hunks, or ``None`` when none of the chosen hunks are in it.
+
+    A modified file with several hunks gets just those hunks; a file that is created, deleted or
+    renamed is taken whole when any of its hunks is chosen (a pure move has no hunks and goes with
+    any choice). Choosing every hunk returns the plan itself.
+    """
+    every = {h.hunk_id for f in plan.files for h in f.hunks}
+    chosen = set(selected) & every
+    if not chosen:
+        return None
+    if chosen == every:
+        return plan
+    changes: list[FileChangeV1] = []
+    files: list[PlannedFile] = []
+    previews: list[tuple[str, int]] = []
+    for planned in plan.files:
+        picked = [h for h in planned.hunks if h.hunk_id in chosen]
+        mine = [
+            c
+            for c in plan.changes
+            if c.path in {planned.path, planned.renamed_from} or c.move_to == planned.path
+        ]
+        whole = len(picked) == len(planned.hunks) and (picked or not planned.hunks)
+        if planned.change == "modify" and picked and not whole:
+            write = next((c for c in mine if c.op == "write" and c.content is not None), None)
+            if write is None or ctx.sandbox is None:
+                return None
+            old_data = await ctx.sandbox.read_bytes(ctx.handle, planned.path)
+            if content_hash(old_data) != write.expected_hash:
+                return None  # the file changed since the plan: the whole patch is stale
+            old, new = _lines(old_data), _lines(write.content or b"")
+            if len(
+                list(difflib.SequenceMatcher(a=old, b=new, autojunk=False).get_grouped_opcodes(3))
+            ) != len(planned.hunks):
+                # More changes than hunks were cut: the file cannot be split, so it goes whole.
+                kept = mine
+                files.append(planned)
+            else:
+                indexes = {i for i, h in enumerate(planned.hunks) if h.hunk_id in chosen}
+                partial = "".join(_apply_groups(old, new, indexes)).encode()
+                added, removed = _counts(old, _lines(partial))
+                kept = [replace_change(write, partial)]
+                files.append(
+                    PlannedFile(
+                        planned.path,
+                        "modify",
+                        planned.before_hash,
+                        content_hash(partial),
+                        tuple(picked),
+                        None,
+                        added,
+                        removed,
+                    )
+                )
+            changes += kept
+        elif picked or (not planned.hunks and chosen):
+            changes += mine
+            files.append(planned)
+        else:
+            continue
+        shown = list(files[-1].hunks)
+        previews.append(
+            (
+                f"--- a/{planned.path}\n+++ b/{planned.path}\n"
+                + "".join(h.preview or "" for h in shown),
+                0,
+            )
+        )
+    if not files:
+        return None
+    return _plan(changes, files, previews, renumber=False)
+
+
+def replace_change(change: FileChangeV1, content: bytes) -> FileChangeV1:
+    return FileChangeV1(
+        op="write", path=change.path, expected_hash=change.expected_hash, content=content
     )

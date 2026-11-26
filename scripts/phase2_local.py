@@ -39,6 +39,7 @@ from app.contracts.persistence import RepositoryCreate
 from app.models.phase2_tables import PHASE2_TABLES
 from app.repositories.identity_repository import IdentityRepository
 from app.repositories.repository_repository import RepositoryRepository
+from app.services.agent.local_runtime import build_local_agent
 from app.services.ast_finalization import AstFactsFinalizer
 from app.services.github_acquisition import GitHubAcquisitionService
 from app.services.job_finalization import JobFinalizer
@@ -220,6 +221,13 @@ async def run(args: argparse.Namespace) -> None:
                 sessions, store, None, policy=policy, public=public_github
             )
 
+        # Opt-in: a scripted agent over a demo workspace (no model provider, no container runtime),
+        # so the agent panel can be exercised end to end. Never part of a deployed API.
+        local_agent = (
+            build_local_agent(broker)
+            if os.environ.get("CODESPY_AGENT_LOCAL") == "scripted"
+            else None
+        )
         app = create_app(
             ApiSettings(
                 origin="http://127.0.0.1:5173",
@@ -234,6 +242,8 @@ async def run(args: argparse.Namespace) -> None:
                 github=github_service(api_factory),
                 admission_policy=policy_class() if extended else AdmissionPolicyV1(),
                 readiness=ready,
+                agent_event_cipher=local_agent.cipher if local_agent else None,
+                agent_commands=local_agent.commands if local_agent else None,
             ),
         )
         if args.check:
@@ -287,6 +297,8 @@ async def run(args: argparse.Namespace) -> None:
         finally:
             stop.set()
             await worker
+            if local_agent is not None:
+                await local_agent.scheduler.aclose()
     finally:
         for engine in engines:
             await engine.dispose()

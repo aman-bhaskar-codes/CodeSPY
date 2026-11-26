@@ -8,6 +8,7 @@ from app.contracts.agent_session import (
     AgentApprovalDecisionV1,
     AgentMessageRequestV1,
     AgentModeRequestV1,
+    AgentPatchDecisionV1,
     AgentSessionCreateRequestV1,
 )
 from app.domain.scope import TenantContext
@@ -119,6 +120,15 @@ def register_agent_routes(
             row = await commands.resolve_approval(
                 ctx, session_id, approval_id, body.decision, scope=body.scope, rule=body.rule
             )
+            return {"approval_id": row.approval_id, "status": row.status}
+
+        @app.post("/api/v1/agent-sessions/{session_id}/patches/{patch_id}")
+        async def decide_agent_patch(
+            request: Request, session_id: UUID, patch_id: str
+        ) -> dict[str, Any]:
+            body = await json_body(request, AgentPatchDecisionV1)
+            ctx = await resource_context(request, agent_sessions, session_id, write=True)
+            row = await commands.decide_patch(ctx, session_id, patch_id, body.decision, body.hunks)
             return {"approval_id": row.approval_id, "status": row.status}
 
         @app.post("/api/v1/agent-sessions/{session_id}/interrupt", status_code=202)

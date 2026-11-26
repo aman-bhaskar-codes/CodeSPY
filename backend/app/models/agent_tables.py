@@ -80,6 +80,7 @@ agent_approvals = sa.Table(
     col("status", default="'pending'"),
     col("reason", default="''"),
     sa.Column("rule_json", _JSON, nullable=True),
+    sa.Column("hunks_json", _JSON, nullable=True),
     col("requested_seq", "bigint"),
     col("decided_by", "uuid", nullable=True),
     col("decided_at", "time", nullable=True),

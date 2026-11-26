@@ -6,7 +6,7 @@ never waits for a person: these commands are how a parked session wakes.
 """
 
 import hashlib
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 from uuid import UUID
 
@@ -106,6 +106,7 @@ class AgentCommands:
         *,
         scope: str = "once",
         rule: str | None = None,
+        hunks: Sequence[str] | None = None,
     ) -> ApprovalRow:
         await self._own(ctx, session_id)
         row = await self.approvals.resolve(
@@ -116,9 +117,35 @@ class AgentCommands:
             by=ctx.principal_id,
             scope=scope,
             rule=rule,
+            hunks=hunks,
         )
         await self.schedule(ctx, session_id)
         return row
+
+    async def decide_patch(
+        self,
+        ctx: TenantContext,
+        session_id: UUID,
+        patch_id: str,
+        decision: str,
+        hunks: Sequence[str] | None = None,
+    ) -> ApprovalRow:
+        """Answer the approval of a patch: apply all of it, apply the chosen hunks, or reject it."""
+        await self._own(ctx, session_id)
+        pending = [
+            a
+            for a in await self.approvals.pending(ctx.org_id, session_id)
+            if a.subject_kind == "patch" and a.subject_ref == patch_id
+        ]
+        if not pending:
+            raise InvalidTransition("no approval is waiting for that patch")
+        return await self.resolve_approval(
+            ctx,
+            session_id,
+            pending[0].approval_id,
+            "approved" if decision == "apply" else "rejected",
+            hunks=hunks if decision == "apply" else None,
+        )
 
     async def interrupt(self, ctx: TenantContext, session_id: UUID) -> None:
         """Stop after the current step. A session waiting on a person simply pauses."""

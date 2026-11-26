@@ -1,0 +1,281 @@
+# ruff: noqa: E501
+"""A runnable agent for the local stack: a rule-based stand-in for the model, a demo workspace, and the wiring.
+
+It exists so the whole agent path (HTTP commands, the loop, the journal, approvals, the event stream and
+the browser) can be exercised end to end on a developer machine without a model provider or a
+container runtime. The model follows a fixed script over a small demo workspace; the sandbox is the
+in-memory one, and "running the tests" reports a failure until the demo's bug is fixed in the files.
+It is opt-in and never part of a deployed API.
+"""
+
+import asyncio
+import hashlib
+import json
+import logging
+import os
+import re
+from collections.abc import AsyncIterator, Mapping
+from dataclasses import dataclass, field
+from uuid import UUID
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.adapters.sandbox.fake import FakeSandbox, ScriptedExec
+from app.contracts.workspace import ExecRequestV1, SnapshotRefV1
+from app.domain.scope import TenantContext
+from app.ports.agent_model import (
+    Finished,
+    ModelEvent,
+    ModelRequest,
+    ModelToolCall,
+    ModelUsage,
+    TextDelta,
+    ToolCallRequested,
+)
+from app.services.agent.approvals import ApprovalService
+from app.services.agent.commands import AgentCommands
+from app.services.agent.control import SessionControl
+from app.services.agent.event_log import AgentEventLog, EventCipher
+from app.services.agent.journal import AgentJournal, JournalCipher
+from app.services.agent.runner import AgentDeps, SessionRunner
+from app.services.agent.tools.runners import REPORT_MARKER
+from app.services.workspace.service import WorkspaceService
+
+logger = logging.getLogger(__name__)
+
+TEST_FILE = "backend/tests/test_auth.py"
+AUTH_FILE = "backend/app/auth.py"
+TOKENS_FILE = "backend/app/tokens.py"
+
+DEMO_FILES: dict[str, bytes] = {
+    "pyproject.toml": b'[tool.pytest.ini_options]\ntestpaths = ["backend/tests"]\n',
+    TEST_FILE: (
+        b"from backend.app.auth import is_expired, too_old\n"
+        b"from backend.app.tokens import lifetime\n\n\n"
+        b"def test_expiry_includes_the_boundary():\n    assert is_expired(10, 10)\n\n\n"
+        b"def test_age_limit_includes_the_boundary():\n    assert too_old(5, 5)\n\n\n"
+        b"def test_token_lifetime():\n    assert lifetime(3600) == 3600\n"
+    ),
+    AUTH_FILE: (
+        b'"""Session expiry rules."""\n\n\n'
+        b"def is_expired(now, exp):\n"
+        b'    """A token is expired from the moment of its expiry."""\n'
+        b"    if now > exp:\n"
+        b"        return True\n"
+        b"    return False\n\n\n"
+        b"# The limits below are checked on every request.\n"
+        b"# Keep them cheap: no I/O, no logging.\n"
+        b"# They are part of the public behaviour of the API.\n"
+        b"# Changing them needs a note in the changelog.\n"
+        b"# The age is measured in whole seconds.\n"
+        b"# A negative age is treated as zero by the caller.\n\n\n"
+        b"def too_old(age, limit):\n"
+        b"    return age > limit\n"
+    ),
+    TOKENS_FILE: (
+        b'"""Token lifetimes."""\n\n\ndef lifetime(base):\n    ttl = base - 1\n    return ttl\n'
+    ),
+}
+
+
+def _sha(path: str) -> str:
+    return hashlib.sha256(DEMO_FILES[path]).hexdigest()
+
+
+def _edit(path: str, search: str, replace: str) -> dict[str, str]:
+    return {"path": path, "expected_hash": _sha(path), "search": search, "replace": replace}
+
+
+def _call(call_id: str, name: str, **arguments: object) -> ToolCallRequested:
+    return ToolCallRequested(ModelToolCall(call_id, name, json.dumps(arguments)))
+
+
+_USAGE = ModelUsage(1200, 40, 0, 0, 4000)
+
+
+class DemoAgentModel:
+    """Follows one script, decided only by the conversation it is shown, so a restarted loop agrees with itself.
+
+    Read the test and the code, propose a three-hunk patch, run the tests, and (if they still fail) propose
+    the last hunk and run them again; answer in a sentence when done or when something was refused.
+    """
+
+    def stream(self, request: ModelRequest) -> AsyncIterator[ModelEvent]:
+        return self._stream(request)
+
+    async def _stream(self, request: ModelRequest) -> AsyncIterator[ModelEvent]:
+        messages = request.messages
+        tag = f"d{sum(1 for m in messages if m.role == 'assistant') + 1}"
+        since = 0
+        for message in reversed(messages):
+            if message.role == "user":
+                break
+            since += message.role == "assistant"
+        last = messages[-1].text if messages[-1].role == "tool" else ""
+        text, calls = self._decide(tag, since, last)
+        for start in range(0, len(text), 30):
+            yield TextDelta(text[start : start + 30])
+            await asyncio.sleep(0.02)
+        for call in calls:
+            yield call
+        yield Finished("tool_use" if calls else "end_turn", _USAGE)
+
+    @staticmethod
+    def _decide(tag: str, since: int, last: str) -> tuple[str, list[ToolCallRequested]]:
+        refused = last.startswith(("[denied]", "[invalid]"))
+        if since == 0:
+            return (
+                "I'll read the failing test and the code it covers.",
+                [
+                    _call(f"{tag}a", "read_file", path=TEST_FILE),
+                    _call(f"{tag}b", "read_file", path=AUTH_FILE),
+                ],
+            )
+        if since == 1:
+            return (
+                "The checks use `>` where they must use `>=`, in **three places**:\n\n- `auth.py`: the expiry check and the age check\n- `tokens.py`: the lifetime",
+                [
+                    _call(
+                        f"{tag}p",
+                        "apply_patch",
+                        edits=[
+                            _edit(AUTH_FILE, "    if now > exp:\n", "    if now >= exp:\n"),
+                            _edit(
+                                AUTH_FILE, "    return age > limit\n", "    return age >= limit\n"
+                            ),
+                            _edit(TOKENS_FILE, "    ttl = base - 1\n", "    ttl = base\n"),
+                        ],
+                    )
+                ],
+            )
+        if since == 2:
+            if refused:
+                return "Understood. I changed nothing.", []
+            return "Running the tests now.", [_call(f"{tag}t", "run_tests")]
+        failing = re.search(r"\b[1-9]\d* failed", last) is not None
+        if since == 3:
+            if refused:
+                return "Understood. I did not run the tests.", []
+            if not failing:
+                return "All the tests pass.", []
+            return (
+                "One test still fails: the lifetime in `tokens.py` is off by one. I'll fix that last hunk.",
+                [
+                    _call(
+                        f"{tag}q",
+                        "apply_patch",
+                        edits=[_edit(TOKENS_FILE, "    ttl = base - 1\n", "    ttl = base\n")],
+                    )
+                ],
+            )
+        if since == 4:
+            if refused:
+                return "Understood. The remaining test still fails.", []
+            return "Running the tests again.", [_call(f"{tag}u", "run_tests")]
+        return (
+            "Fixed. The checks now include the boundary and the tests pass."
+            if not failing
+            else "The tests still fail."
+        ), []
+
+
+def _junit(failing: bool) -> str:
+    cases = (
+        '<testcase classname="backend.tests.test_auth" name="test_expiry_includes_the_boundary" time="0.01"/>'
+        '<testcase classname="backend.tests.test_auth" name="test_age_limit_includes_the_boundary" time="0.01"/>'
+    )
+    if failing:
+        cases += (
+            '<testcase classname="backend.tests.test_auth" name="test_token_lifetime" time="0.01">'
+            '<failure message="assert 3599 == 3600">AssertionError: assert 3599 == 3600</failure></testcase>'
+        )
+    else:
+        cases += (
+            '<testcase classname="backend.tests.test_auth" name="test_token_lifetime" time="0.01"/>'
+        )
+    tests, failures = 3, 1 if failing else 0
+    return f'<testsuites><testsuite tests="{tests}" failures="{failures}" time="0.03">{cases}</testsuite></testsuites>'
+
+
+def _run(request: ExecRequestV1, files: Mapping[str, bytes]) -> ScriptedExec:
+    """The demo's "tests": they fail while the lifetime is off by one, and pass once the files are fixed."""
+    failing = b"base - 1" in files.get(TOKENS_FILE, b"")
+    tally = "1 failed, 2 passed" if failing else "3 passed"
+    return ScriptedExec(
+        stdout=f"{tally} in 0.03s\n\n{REPORT_MARKER}\n{_junit(failing)}\n",
+        exit_code=1 if failing else 0,
+    )
+
+
+class DemoSnapshots:
+    """Every snapshot is the demo workspace: the local agent works on it whatever the snapshot is."""
+
+    async def files(self, ref: SnapshotRefV1) -> AsyncIterator[tuple[str, bytes]]:
+        for path, data in DEMO_FILES.items():
+            yield path, data
+
+
+class LocalScheduler:
+    """Runs the loop in the API process, one task per wake-up, as a queue would elsewhere."""
+
+    def __init__(self, runner: SessionRunner) -> None:
+        self._runner = runner
+        self._tasks: set[asyncio.Task[object]] = set()
+
+    async def __call__(self, ctx: TenantContext, session_id: UUID) -> None:
+        task = asyncio.create_task(self._runner.run(ctx, session_id))
+        self._tasks.add(task)
+        task.add_done_callback(self._finished)
+
+    def _finished(self, task: "asyncio.Task[object]") -> None:
+        self._tasks.discard(task)
+        if not task.cancelled() and task.exception() is not None:
+            logger.error("the local agent loop failed", exc_info=task.exception())
+
+    async def aclose(self) -> None:
+        for task in list(self._tasks):
+            task.cancel()
+        await asyncio.gather(*self._tasks, return_exceptions=True)
+
+
+@dataclass
+class LocalAgent:
+    commands: AgentCommands
+    cipher: EventCipher
+    scheduler: LocalScheduler
+    sandbox: FakeSandbox = field(repr=False)
+
+
+def build_local_agent(
+    factory: async_sessionmaker[AsyncSession], key: bytes | None = None
+) -> LocalAgent:
+    """The agent loop, its commands and its scheduler over one database role.
+
+    The commands and the loop use separate lease owners, as an API process and a worker would. The key
+    protects the events and the journal; with no key a fresh one is made, so a restart cannot read the
+    previous run's sessions (fine for local use).
+    """
+    key = key or os.urandom(32)
+    cipher = EventCipher(key)
+    log = AgentEventLog(cipher)
+    sandbox = FakeSandbox(DemoSnapshots())
+    sandbox.script_all(_run)
+    journal = AgentJournal(factory, JournalCipher(hashlib.sha256(key + b"journal").digest()))
+    approvals = ApprovalService(factory, log)
+    workspaces = WorkspaceService(factory, sandbox, image="local-demo", log=log)
+    deps = AgentDeps(
+        factory,
+        log,
+        journal,
+        SessionControl(factory, log, "local-worker"),
+        approvals,
+        DemoAgentModel(),
+        sandbox,
+        workspaces,
+    )
+    runner = SessionRunner(deps)
+    scheduler = LocalScheduler(runner)
+    commands = AgentCommands(
+        factory, log, SessionControl(factory, log, "local-api"), approvals, runner, scheduler
+    )
+    return LocalAgent(commands, cipher, scheduler, sandbox)

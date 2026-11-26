@@ -53,6 +53,8 @@ from app.services.agent.tools.edit_tools import (
     EditTool,
     edit_plan_from_json,
     edit_plan_to_json,
+    partial_digest,
+    select_hunks,
 )
 from app.services.agent.tools.exec_tools import (
     ExecPlan,
@@ -530,6 +532,28 @@ class SessionRunner:
             )
             await self._finish_tool(run, call, verdict.result)
             return
+        every = [h.hunk_id for f in plan.files for h in f.hunks]
+        chosen, to_apply = await self._chosen(run, call, tool, plan, every)
+        if to_apply is None:
+            await self._emit(
+                run,
+                "diff.decided",
+                {"patch_id": call.id, "decision": "rejected", "by": await self._decider(run, call)},
+                key=f"diff.decided.{call.id}",
+                parent=f"patch:{call.id}",
+            )
+            await self._finish_tool(
+                run,
+                call,
+                fail(
+                    "invalid",
+                    "selection_unusable",
+                    "The hunks the person chose could not be applied: they name nothing in this patch, or "
+                    "the files changed since it was proposed. Nothing was changed. Read the files again and "
+                    "propose the patch again.",
+                ),
+            )
+            return
         await self._emit(
             run,
             "tool.call.started",
@@ -537,21 +561,41 @@ class SessionRunner:
             key=f"tool.started.{call.id}",
             parent=f"tool_call:{call.id}",
         )
+        base_digest = tool.request_digest(call.name, args)
         result = await guarded(
             call.name,
             lambda: tool.apply(
-                run.tool_ctx, plan, request_digest=tool.request_digest(call.name, args)
+                run.tool_ctx,
+                to_apply,
+                request_digest=base_digest
+                if chosen is None
+                else partial_digest(base_digest, chosen),
             ),
         )
         applied = result.status == "ok"
+        partial = chosen is not None and len(chosen) < len(every)
+        if applied and partial and chosen is not None:
+            left = [h for h in every if h not in chosen]
+            note = (
+                f"Only {len(chosen)} of {len(every)} hunks were applied; the person left out "
+                f"{', '.join(left)}. The files do not contain those changes.\n"
+            )
+            result = result.model_copy(
+                update={
+                    "content": note + result.content,
+                    "summary": f"applied {len(chosen)} of {len(every)} hunks",
+                }
+            )
         by = "policy" if intent["verdict"] == "allow" else (await self._decider(run, call))
         await self._emit(
             run,
             "diff.decided",
             {
                 "patch_id": call.id,
-                "decision": "applied" if applied else "rejected",
-                "hunks_applied": [h.hunk_id for f in plan.files for h in f.hunks][:1000]
+                "decision": ("partially_applied" if partial else "applied")
+                if applied
+                else "rejected",
+                "hunks_applied": (chosen if chosen is not None else every)[:1000]
                 if applied
                 else [],
                 "by": by,
@@ -560,6 +604,36 @@ class SessionRunner:
             parent=f"patch:{call.id}",
         )
         await self._finish_tool(run, call, result)
+
+    async def _chosen(
+        self, run: _Run, call: ModelToolCall, tool: EditTool, plan: EditPlan, every: list[str]
+    ) -> tuple[list[str] | None, EditPlan | None]:
+        """The hunks to apply and the plan for them: ``(None, plan)`` for the whole patch.
+
+        The person's choice is read once, turned into a plan against the files as they are, and kept in
+        the journal, so a loop that restarts after the apply began applies exactly the same thing. A
+        choice that names nothing usable gives ``(chosen, None)``.
+        """
+        org, sid = run.ctx.org_id, run.row.id
+        eid = f"tool:{call.id}:selection"
+        record = await self.d.journal.get(org, sid, eid, "intent")
+        if record is None:
+            row = await self.d.approvals.get(org, sid, f"appr-{call.id}")
+            asked = row.hunks if row else None
+            if asked is None or set(every) <= set(asked):
+                record = {"hunks": None, "plan": None}
+            else:
+                reduced = await select_hunks(run.tool_ctx, plan, asked)
+                record = {
+                    "hunks": [h for h in every if h in set(asked)],
+                    "plan": edit_plan_to_json(reduced) if reduced is not None else None,
+                }
+            await self.d.journal.put(org, sid, eid, "intent", "tool", record)
+        if record["hunks"] is None:
+            return None, plan
+        return record["hunks"], (
+            edit_plan_from_json(record["plan"]) if record["plan"] is not None else None
+        )
 
     async def _exec(
         self,

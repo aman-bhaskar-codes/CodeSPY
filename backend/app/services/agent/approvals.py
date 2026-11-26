@@ -6,6 +6,7 @@ its ``approval.resolved`` event, and the loop is started again. An approval that
 its expiry is closed as expired and the tool call is treated as denied.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -32,6 +33,8 @@ class ApprovalRow:
     rule: str | None
     expired: bool
     decided_by: str | None = None
+    #: The hunks chosen when a patch was answered; ``None`` means the whole patch.
+    hunks: tuple[str, ...] | None = None
 
 
 class ApprovalService:
@@ -102,15 +105,21 @@ class ApprovalService:
         by: UUID,
         scope: str = "once",
         rule: str | None = None,
+        hunks: Sequence[str] | None = None,
         turn: int = 0,
     ) -> ApprovalRow:
-        """Record the person's answer. Answering twice, or after expiry, is refused."""
+        """Record the person's answer. Answering twice, or after expiry, is refused.
+
+        ``hunks`` chooses part of a patch; it is refused for anything else.
+        """
         async with transaction(self.factory) as s:
             row = await self._row(s, org, session, approval_id, lock=True)
             if row is None:
                 raise ScopeViolation("approval unavailable")
             if row.status != "pending":
                 raise InvalidTransition("this approval was already answered")
+            if hunks is not None and row.subject_kind != "patch":
+                raise InvalidTransition("only a patch can be answered with hunks")
             if row.expired:
                 await self._close(s, org, session, approval_id, "expired", None, "system", turn)
             else:
@@ -127,6 +136,9 @@ class ApprovalService:
                         decided_by=by,
                         decided_at=func.clock_timestamp(),
                         rule_json={"pattern": stored_rule} if stored_rule else null(),
+                        hunks_json=list(dict.fromkeys(hunks))
+                        if hunks is not None and decision == "approved"
+                        else null(),
                     )
                 )
                 await self.log.append(
@@ -245,6 +257,7 @@ class ApprovalService:
             agent_approvals.c.subject_ref,
             agent_approvals.c.status,
             agent_approvals.c.rule_json,
+            agent_approvals.c.hunks_json,
             agent_approvals.c.decided_by,
             (agent_approvals.c.expires_at < func.clock_timestamp()).label("expired"),
         ).where(
@@ -266,6 +279,7 @@ class ApprovalService:
             rule,
             bool(row.expired),
             str(row.decided_by) if row.decided_by else None,
+            tuple(row.hunks_json) if row.hunks_json is not None else None,
         )
 
 

@@ -33,14 +33,30 @@ the panel and a running backend. The panel itself is in [the agent panel](agent-
 236 unit tests and 38 browser tests pass (typecheck, lint and build clean). The first bundle is 526.28 kB (153.23 kB gzip);
 the agent's code is a separate 66 kB gzip chunk loaded on demand.
 
-## Not done: running against the real backend
+## Server side of the connection
 
-The acceptance test for this step is the backend's scripted vertical slice driven through the browser. It cannot run yet:
+Built for this step (migration `0053_patch_selection`, `agent/local_runtime.py`, the patches route):
 
-1. **The agent loop is only built inside tests.** No application entry point creates the model, the sandbox, the job
-   scheduler and the command services, so a running API has no `agent_commands`. A local composition with the scripted model
-   and the fake sandbox is needed first.
-2. **Applying only some hunks has no server route.** `POST /agent-sessions/{id}/patches/{patchId}` (contract
-   `AgentPatchDecisionV1`) is not served, and the loop applies a whole patch. The panel falls back to approve or reject.
-3. **A database is required** to run the backend's tests and the connected browser test, and the disposable one cannot start
-   until Docker's broken container record is cleared.
+- **Applying part of a patch.** `POST /agent-sessions/{id}/patches/{patchId}` with `{decision, hunks}` answers the patch's
+  approval. The chosen hunks are stored with the answer (`agent_approvals.hunks_json`, only for a patch); the loop builds the
+  plan for those hunks against the files as they are, keeps it in the journal so a restart applies the same thing, applies
+  it under a request digest that differs from the whole patch's, and tells the model which hunks were left out.
+  `diff.decided` says `partially_applied` with the hunks applied. A choice that names no hunk of the patch, or files that
+  changed since the proposal, changes nothing and is reported to the model as invalid.
+- **Hunk ids are unique within a patch** (`h1`, `h2`, ... across files); they used to restart in every file.
+- **A runnable local agent** (`CODESPY_AGENT_LOCAL=scripted` on `scripts/phase2_local.py`): a rule-based stand-in for the
+  model over a demo workspace and the in-memory sandbox, whose tests fail until the demo's off-by-one is fixed in the files.
+  It makes the commands, the loop, the journal, approvals and the stream reachable from a browser without a model provider
+  or a container runtime. Not for a deployed API.
+- **Connected browser test** `frontend/tests/e2e/agent-connected.spec.ts`: skipped unless `CODESPY_E2E_REPOSITORY`,
+  `CODESPY_E2E_SNAPSHOT` and `CODESPY_E2E_AGENT=scripted` are set, like the existing connected test.
+
+## Verified and not yet verified
+
+Lint, format and types are clean across the backend, and the tests that need no database pass (selecting hunks from a plan,
+the demo model's script, the demo's tests). **The PostgreSQL tests for this step have not been run**: the migration, the
+stored selection, the loop's partial apply, the patches route, a whole session through the local wiring, and the connected
+browser test all need the disposable database, which cannot start until Docker's broken container record is cleared. Until
+they have run, treat the loop's changed edit path as unproven.
+
+The job queue still does not start the loop: the local scheduler runs it inside the API process.

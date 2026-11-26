@@ -65,6 +65,7 @@ CODESPY_TEST_SCHEMA_TARGET=head CODESPY_SANDBOX_IMAGE=codespy-sandbox:dev uv run
 
 - **The loop is not yet started by the job queue.** A DB lease and a scheduler hook stand in for the worker operation;
   adding the queue operation needs a new job-operation constraint and contracts, and the loop needs no change for it.
+- Applying part of a patch is described in [the agent client and the server](agent-client-connection.md).
 - No checkpoints or restore points, no planning mode that writes a plan, no sub-agents, no real model (the scripted model
   only), and no cost reservation (usage is settled after each model reply).
 - Approvals are answered through the API; the browser side is a later step.

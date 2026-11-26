@@ -3,7 +3,7 @@ import { defineConfig } from "@playwright/test";
 export default defineConfig({
   testDir: "./tests/e2e",
   testMatch: "**/*.spec.ts",
-  testIgnore: "**/indexing.spec.ts",
+  testIgnore: ["**/indexing.spec.ts", "**/agent-connected.spec.ts"],
   outputDir: "./test-results",
   workers: 1,
   retries: 0,
