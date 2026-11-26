@@ -1,6 +1,16 @@
 import type { AgentEvent } from "../protocol";
 
+/** An event before it has a sequence number or a time: what a scenario writes. */
+export interface EventDraft {
+  type: string;
+  turn: number;
+  payload: Record<string, unknown>;
+  parent?: string;
+}
+
 export interface FakeAgentOptions {
+  /** The session id for events a scenario enqueues (recorded scripts carry their own). */
+  sessionId?: string;
   /** Hold the script at each approval until `resolveApproval` is called, as the real loop does. */
   gateApprovals?: boolean;
 }
@@ -14,6 +24,7 @@ type Listener = (event: AgentEvent) => void;
  */
 export class FakeAgent {
   readonly delivered: AgentEvent[] = [];
+  private readonly events: AgentEvent[];
   readonly connections: string[] = [];
   private position = 0;
   private gate: string | null = null;
@@ -22,16 +33,51 @@ export class FakeAgent {
   private readonly drops = new Set<() => void>();
 
   constructor(
-    readonly script: readonly AgentEvent[],
+    script: readonly AgentEvent[] = [],
     private readonly options: FakeAgentOptions = {},
-  ) {}
+  ) {
+    this.events = [...script];
+  }
+
+  get script(): readonly AgentEvent[] {
+    return this.events;
+  }
 
   get sessionId(): string {
-    return this.script[0]?.session_id ?? "";
+    return this.options.sessionId ?? this.events[0]?.session_id ?? "";
+  }
+
+  /** Adds events to the end of the script, numbered after those already in it. */
+  enqueue(drafts: readonly EventDraft[]): void {
+    for (const draft of drafts) {
+      const seq = this.events.length + 1;
+      this.events.push({
+        v: 1,
+        session_id: this.sessionId,
+        seq,
+        type: draft.type,
+        ts: new Date(
+          Date.UTC(2026, 10, 25, 10, 0, 0) + seq * 250,
+        ).toISOString(),
+        turn: draft.turn,
+        ...(draft.parent ? { parent: draft.parent } : {}),
+        payload: draft.payload,
+      } as AgentEvent);
+    }
+  }
+
+  /** Drops events that have not been delivered yet, as stopping a turn does. */
+  discardPending(): void {
+    this.events.length = this.position;
+  }
+
+  /** How many scripted events have not gone out yet. */
+  get pending(): number {
+    return this.events.length - this.position;
   }
 
   get finished(): boolean {
-    return this.position >= this.script.length;
+    return this.position >= this.events.length;
   }
 
   /** The approval the script is waiting on, if any. */
@@ -52,7 +98,7 @@ export class FakeAgent {
   /** Delivers the next scripted event, or nothing when the script is over or held at an approval. */
   step(): AgentEvent | null {
     if (this.gate !== null || this.finished) return null;
-    const event = this.script[this.position++]!;
+    const event = this.events[this.position++]!;
     this.delivered.push(event);
     if (this.options.gateApprovals) this.holdAtApproval(event);
     for (const listener of [...this.listeners]) listener(event);
@@ -68,7 +114,7 @@ export class FakeAgent {
       this.pendingGate = (event.payload as { approval_id: string }).approval_id;
     }
     if (this.pendingGate === null) return;
-    const upcoming = this.script[this.position];
+    const upcoming = this.events[this.position];
     const statusFollows =
       event.type === "approval.requested" &&
       upcoming?.type === "session.status";

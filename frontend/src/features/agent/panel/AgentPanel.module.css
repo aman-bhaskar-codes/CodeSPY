@@ -1,0 +1,175 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  color: var(--cs-text);
+  font-size: var(--cs-ui-size, 13px);
+}
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--cs-border);
+}
+.title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.status {
+  margin: 0;
+  flex-basis: 100%;
+}
+.muted {
+  margin: 0;
+  color: var(--cs-muted);
+  font-size: 12px;
+}
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.timeline {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 8px 12px;
+  list-style: none;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.timeline:focus-visible {
+  outline: 1px solid var(--cs-focus);
+  outline-offset: -1px;
+}
+.empty {
+  color: var(--cs-muted);
+}
+.user {
+  align-self: flex-end;
+  max-width: 92%;
+  padding: 6px 10px;
+  border-radius: var(--cs-radius);
+  background: var(--cs-info-bg);
+}
+.user p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.assistant {
+  padding: 0;
+}
+.claims {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.claim {
+  padding: 4px 8px;
+  border: 1px solid var(--cs-border);
+  border-radius: var(--cs-radius);
+  background: var(--cs-raised);
+  font-size: 12px;
+}
+.card {
+  padding: 8px 10px;
+  border: 1px solid var(--cs-border);
+  border-radius: var(--cs-radius);
+  background: var(--cs-raised);
+}
+.card p {
+  margin: 4px 0 0;
+}
+.cardHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.args {
+  display: block;
+  margin-top: 4px;
+  font-family: var(--cs-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.paths {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+}
+.link {
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--cs-action);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.output {
+  margin: 4px 0 0;
+  padding: 8px;
+  max-height: 200px;
+  overflow: auto;
+  border: 1px solid var(--cs-border);
+  background: var(--cs-canvas);
+  font-family: var(--cs-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.approval {
+  padding: 8px 10px;
+  border: 1px solid var(--cs-warning);
+  border-radius: var(--cs-radius);
+  background: var(--cs-warning-bg);
+}
+.approval p {
+  margin: 0 0 6px;
+}
+.approvalTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.composer {
+  padding: 8px 12px 12px;
+  border-top: 1px solid var(--cs-border);
+}
+.composer textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  font: inherit;
+}
+.logList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.logCommand {
+  margin: 8px 0 0;
+  font-family: var(--cs-mono);
+  font-size: 12px;
+}

@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent } from "react";
+import { useRef, type KeyboardEvent, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { Splitter } from "./Splitter";
 import { PANEL_MAX, PANEL_MIN, type PanelTab } from "./useWorkbenchLayout";
@@ -14,9 +14,11 @@ interface Props {
   onHeight: (height: number) => void;
   onResetHeight: () => void;
   onClose: () => void;
+  /** Extra tabs supplied by features (the agent's command output), each with its own content. */
+  extraTabs?: readonly { id: PanelTab; label: string; content: ReactNode }[];
 }
 
-const TABS: { id: PanelTab; label: string }[] = [
+const BASE_TABS: { id: PanelTab; label: string }[] = [
   { id: "problems", label: "Problems" },
   { id: "output", label: "Output" },
 ];
@@ -31,7 +33,12 @@ export function BottomPanel({
   onHeight,
   onResetHeight,
   onClose,
+  extraTabs = [],
 }: Props) {
+  const TABS = [
+    ...BASE_TABS,
+    ...extraTabs.map(({ id, label }) => ({ id, label })),
+  ];
   const refs = useRef(new Map<PanelTab, HTMLButtonElement>());
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     const index = TABS.findIndex((t) => t.id === tab);
@@ -103,7 +110,9 @@ export function BottomPanel({
         tabIndex={0}
         className={styles.body}
       >
-        {tab === "problems" ? (
+        {extraTabs.find((t) => t.id === tab) ? (
+          extraTabs.find((t) => t.id === tab)!.content
+        ) : tab === "problems" ? (
           problems.length === 0 ? (
             <p className={styles.empty}>No problems have been detected.</p>
           ) : (

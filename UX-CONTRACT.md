@@ -35,6 +35,10 @@ Do not expose credentials, raw provider payloads or source-bearing diagnostics.
 | Panels                        | `frontend/src/ui/Panel.tsx`                              | `DESIGN.md`                                          | Labelled section, optional actions                         | Browser checks of session recovery                        |
 | Status                        | `frontend/src/ui/StatusBadge.tsx`                        | `DESIGN.md`                                          | Neutral, success, warning, danger                          | Shell and browser checks                                  |
 | Global scrollbar              | `frontend/src/styles/app.css`                            | Runtime tokens                                       | Theme and forced colors                                    | Narrow browser layout checks; forced colors remain manual |
+| Source editor | `frontend/src/features/editor/CodeEditor.tsx` | Redacted source-view contract | Read-only Monaco, loaded on first use; numbered lines where Monaco cannot run | Editor browser tests (origin, axe, 50,000 lines), source tests |
+| Agent panel | `frontend/src/features/agent/panel/AgentPanel.tsx` | The session's event stream, folded by `features/agent/state` | Right side bar, shown for `?agent=<id>`; Ctrl+Alt+B hides it; Esc stops a running turn | Panel component tests, `agent-slice.spec.ts` (keyboard, axe, reconnect) |
+| Agent markdown | `frontend/src/ui/MarkdownView.tsx` | The model's text, sanitised | The only place agent text becomes markup; https and in-app links only; no images or raw HTML | Markdown component tests with injection cases |
+| Diff review | `frontend/src/features/agent/panel/DiffReview.tsx` | The proposed patch's hunks | Shared dialog; per-hunk apply, Enter accepts, Delete rejects, Alt+F5 moves | Review component tests, `agent-slice.spec.ts` |
 | Existing form/table workflows | Current feature components                               | Existing feature contracts                           | Shared semantic tokens; existing transport contracts       | Feature tests and browser checks                          |
 | Select/Listbox                | Native HTML select, used in panes and feature forms      | Browser/OS keyboard and popup behavior               | OS-owned popup; labels required                            | App and workbench tests                                   |
 | Form                          | Native forms in panes and feature components             | Generated API constraints and local field validation | noValidate, inline correction, disabled pending submission | Upload, triage and memory tests                           |
@@ -59,7 +63,7 @@ pagination; section navigation preserves local form input. The home link targets
 the mounted overview rather than reloading the application. URLs never contain
 source, questions or memory text. Backend authorization remains authoritative.
 Browser navigation alone must not cancel durable jobs. Pane links use validated hashes; dedicated repository paths are not
-implemented. The workbench's only resizable parts are the explorer and the bottom panel (separators with keyboard resizing). Saved investigation and finding/run identifiers also restore
+implemented. The workbench's only resizable parts are the explorer and the bottom panel (separators with keyboard resizing). An agent session (`?agent=<id>`), saved investigation and finding/run identifiers also restore
 from the URL, scoped to the selected repository and snapshot.
 
 ## Interaction and failure

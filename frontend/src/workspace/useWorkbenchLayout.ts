@@ -7,7 +7,7 @@ export const SIDEBAR_STEP = 16;
 export const PANEL_MIN = 80;
 export const PANEL_MAX = 480;
 export const PANEL_DEFAULT = 180;
-export type PanelTab = "problems" | "output";
+export type PanelTab = "problems" | "output" | "agent-log";
 const KEY = "codespy.workbench.layout";
 
 export interface WorkbenchLayout {
@@ -16,6 +16,7 @@ export interface WorkbenchLayout {
   panelVisible: boolean;
   panelHeight: number;
   panelTab: PanelTab;
+  agentVisible: boolean;
   setPanelHeight: (height: number) => void;
   resetPanelHeight: () => void;
   togglePanel: () => void;
@@ -23,6 +24,8 @@ export interface WorkbenchLayout {
   setSidebarWidth: (width: number) => void;
   resetSidebarWidth: () => void;
   toggleSidebar: () => void;
+  toggleAgent: () => void;
+  showAgent: () => void;
 }
 
 export function clampSidebar(width: number): number {
@@ -42,6 +45,7 @@ type Saved = Pick<
   | "panelVisible"
   | "panelHeight"
   | "panelTab"
+  | "agentVisible"
 >;
 
 function load(): Saved {
@@ -51,6 +55,7 @@ function load(): Saved {
     panelVisible: false,
     panelHeight: PANEL_DEFAULT,
     panelTab: "problems",
+    agentVisible: true,
   };
   try {
     const raw = window.localStorage.getItem(KEY);
@@ -65,7 +70,12 @@ function load(): Saved {
       panelVisible:
         typeof parsed.panelVisible === "boolean" ? parsed.panelVisible : false,
       panelHeight: clampPanel(Number(parsed.panelHeight ?? PANEL_DEFAULT)),
-      panelTab: parsed.panelTab === "output" ? "output" : "problems",
+      panelTab:
+        parsed.panelTab === "output" || parsed.panelTab === "agent-log"
+          ? parsed.panelTab
+          : "problems",
+      agentVisible:
+        typeof parsed.agentVisible === "boolean" ? parsed.agentVisible : true,
     };
   } catch {
     return fallback; // storage can be blocked or hold anything
@@ -82,6 +92,7 @@ function save(state: Saved) {
         panelVisible: state.panelVisible,
         panelHeight: state.panelHeight,
         panelTab: state.panelTab,
+        agentVisible: state.agentVisible,
       }),
     );
   } catch {
@@ -117,6 +128,14 @@ export const useWorkbenchLayout = create<WorkbenchLayout>((set, get) => ({
   },
   toggleSidebar: () => {
     set({ sidebarVisible: !get().sidebarVisible });
+    save(get());
+  },
+  toggleAgent: () => {
+    set({ agentVisible: !get().agentVisible });
+    save(get());
+  },
+  showAgent: () => {
+    set({ agentVisible: true });
     save(get());
   },
 }));

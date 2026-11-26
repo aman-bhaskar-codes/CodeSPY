@@ -1,0 +1,83 @@
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import { agentIdFromLocation } from "./agentLocation";
+import { createAgentCommands, type AgentCommands } from "./commands";
+
+const Connector = lazy(() =>
+  import("./slots").then((m) => ({ default: m.AgentConnector })),
+);
+const PanelSlot = lazy(() =>
+  import("./slots").then((m) => ({ default: m.AgentPanelSlot })),
+);
+const LogSlot = lazy(() =>
+  import("./slots").then((m) => ({ default: m.AgentLogSlot })),
+);
+const StatusSlot = lazy(() =>
+  import("./slots").then((m) => ({ default: m.AgentStatusSlot })),
+);
+
+export interface AgentSlots {
+  /** The conversation, for the right-hand side bar. */
+  panel: ReactNode;
+  /** Command output, for the bottom panel. */
+  log: ReactNode;
+  /** A short state ("Ready", "Waiting for your approval") for the status bar. */
+  statusLabel: ReactNode;
+  /** Keeps the session current; render it once, anywhere, whether or not the panel is shown. */
+  connector: ReactNode;
+}
+
+/**
+ * What the workbench needs to show the agent, or nothing when the address names no session
+ * (`?agent=<id>`, an identifier only). Only this small file is in the first bundle; the panel, the
+ * stream client, markdown and the review dialog load when a session is named.
+ */
+export function useAgentWorkbench(
+  csrf: string | undefined,
+  commandsOverride?: AgentCommands,
+): AgentSlots | undefined {
+  const [sessionId, setSessionId] = useState(() => agentIdFromLocation());
+  useEffect(() => {
+    const update = () => setSessionId(agentIdFromLocation());
+    window.addEventListener("popstate", update);
+    window.addEventListener("hashchange", update);
+    return () => {
+      window.removeEventListener("popstate", update);
+      window.removeEventListener("hashchange", update);
+    };
+  }, []);
+  const commands = useMemo(
+    () => commandsOverride ?? (csrf ? createAgentCommands(csrf) : undefined),
+    [commandsOverride, csrf],
+  );
+  if (!sessionId || !csrf || !commands) return undefined;
+  const loading = <p role="status">Loading the agent…</p>;
+  return {
+    connector: (
+      <Suspense fallback={null}>
+        <Connector sessionId={sessionId} />
+      </Suspense>
+    ),
+    panel: (
+      <Suspense fallback={loading}>
+        <PanelSlot sessionId={sessionId} commands={commands} />
+      </Suspense>
+    ),
+    log: (
+      <Suspense fallback={loading}>
+        <LogSlot sessionId={sessionId} />
+      </Suspense>
+    ),
+    statusLabel: (
+      <Suspense fallback="Connecting">
+        <StatusSlot sessionId={sessionId} />
+      </Suspense>
+    ),
+  };
+}

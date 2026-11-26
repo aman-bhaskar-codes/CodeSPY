@@ -70,7 +70,11 @@ export function themeFromTokens(): monaco.editor.IStandaloneThemeData {
     base: "vs-dark",
     inherit: true,
     // The stock comment colour is 4.2:1 on the canvas; AA needs 4.5:1 (this one is about 6:1).
-    rules: [{ token: "comment", foreground: "7ca668" }],
+    rules: [
+      { token: "comment", foreground: "7ca668" },
+      // The stock keyword blue is 3.8:1 on the diff editor's green; this is 5.6:1 there.
+      { token: "keyword", foreground: "80bdf0" },
+    ],
     colors: {
       "editor.background": token("--cs-canvas", "#1e1e1e"),
       "editor.foreground": token("--cs-text", "#cccccc"),

@@ -55,6 +55,12 @@ interface Props {
   explorer?: ReactNode;
   onSignOut?: () => void;
   signingOut?: boolean;
+  /** The agent: its panel (right side bar), its command log (bottom panel tab) and a status bar label. */
+  agent?: {
+    panel: ReactNode;
+    log: ReactNode;
+    statusLabel: ReactNode;
+  };
 }
 const icons = {
   "workspace-home": LayoutDashboard,
@@ -158,6 +164,7 @@ function ShellContent({
   commands = [],
   onSignOut,
   signingOut,
+  agent,
 }: Props) {
   const [active, setActive] = useState(() =>
     window.location.hash.slice(1) in icons
@@ -197,6 +204,11 @@ function ShellContent({
     layout.togglePanel,
     layout.panelVisible,
     () => setPaletteOpen(true),
+    {
+      available: !!agent,
+      visible: layout.agentVisible,
+      toggle: layout.toggleAgent,
+    },
   );
   const paletteCommands: Command[] = [
     ...destinations
@@ -229,6 +241,21 @@ function ShellContent({
       title: "View: Show output",
       run: () => layout.showPanel("output"),
     },
+    ...(agent
+      ? [
+          {
+            id: "toggle-agent",
+            title: "View: Toggle agent panel",
+            shortcut: "Ctrl+Alt+B",
+            run: layout.toggleAgent,
+          },
+          {
+            id: "show-agent-log",
+            title: "View: Show agent log",
+            run: () => layout.showPanel("agent-log"),
+          },
+        ]
+      : []),
     {
       id: "toggle-theme",
       title: `Preferences: Switch to ${theme.theme === "dark" ? "light" : "dark"} theme`,
@@ -245,9 +272,12 @@ function ShellContent({
         className={styles.shell}
         data-workbench=""
         data-sidebar={layout.sidebarVisible ? "open" : "closed"}
+        data-agent={agent ? (layout.agentVisible ? "open" : "closed") : "none"}
         style={
           {
             "--workbench-sidebar": `${layout.sidebarWidth}px`,
+            "--workbench-agent-width":
+              agent && layout.agentVisible ? "380px" : "0px",
           } as React.CSSProperties
         }
       >
@@ -377,7 +407,22 @@ function ShellContent({
           {layout.panelVisible && (
             <BottomPanel
               height={layout.panelHeight}
-              tab={layout.panelTab}
+              tab={
+                layout.panelTab === "agent-log" && !agent
+                  ? "problems"
+                  : layout.panelTab
+              }
+              extraTabs={
+                agent
+                  ? [
+                      {
+                        id: "agent-log",
+                        label: "Agent log",
+                        content: agent.log,
+                      },
+                    ]
+                  : []
+              }
               problems={problems}
               output={output}
               onTab={layout.showPanel}
@@ -387,6 +432,16 @@ function ShellContent({
             />
           )}
         </div>
+        {agent && layout.agentVisible && (
+          <aside
+            className={styles.agent}
+            aria-label="Agent"
+            data-part="agent"
+            tabIndex={-1}
+          >
+            {agent.panel}
+          </aside>
+        )}
         <footer className={styles.footer} data-part="status" tabIndex={-1}>
           <span className={styles.statusItems}>
             <span>{sessionLabel}</span>
@@ -395,6 +450,18 @@ function ShellContent({
             {activeLabel && <span>{activeLabel}</span>}
           </span>
           <span className={styles.statusActions}>
+            {agent && (
+              <button
+                type="button"
+                onClick={
+                  layout.agentVisible ? layout.toggleAgent : layout.showAgent
+                }
+                aria-expanded={layout.agentVisible}
+                title="Toggle agent panel (Ctrl+Alt+B)"
+              >
+                Agent: {agent.statusLabel}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => layout.showPanel("problems")}

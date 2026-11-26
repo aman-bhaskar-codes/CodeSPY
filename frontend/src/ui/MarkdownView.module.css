@@ -1,0 +1,41 @@
+.markdown {
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+.markdown > :first-child {
+  margin-top: 0;
+}
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+.markdown p,
+.markdown ul,
+.markdown ol,
+.markdown blockquote {
+  margin: 0 0 8px;
+}
+.markdown ul,
+.markdown ol {
+  padding-left: 20px;
+}
+.markdown pre {
+  margin: 0 0 8px;
+  padding: 8px;
+  overflow: auto;
+  border: 1px solid var(--cs-border);
+  background: var(--cs-canvas);
+  font-family: var(--cs-mono);
+  font-size: 12px;
+}
+.markdown code {
+  font-family: var(--cs-mono);
+  font-size: 12px;
+}
+.markdown blockquote {
+  padding-left: 8px;
+  border-left: 2px solid var(--cs-border);
+  color: var(--cs-muted);
+}
+.markdown a {
+  color: var(--cs-action);
+}

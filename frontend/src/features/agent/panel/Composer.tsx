@@ -1,0 +1,82 @@
+import { useId, useState, type FormEvent, type KeyboardEvent } from "react";
+import { Button } from "../../../ui/Button";
+import { InlineNotice } from "../../../ui/InlineNotice";
+import styles from "./AgentPanel.module.css";
+
+interface Props {
+  /** Why the box is closed, if it is: shown instead of failing silently. */
+  closedReason: string | null;
+  running: boolean;
+  onSend: (text: string) => Promise<void>;
+  onStop: () => void;
+}
+
+/** The message box. Ctrl or Cmd with Enter sends; Esc, while the agent works, stops it. */
+export function Composer({ closedReason, running, onSend, onStop }: Props) {
+  const [text, setText] = useState("");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const hintId = useId();
+  const disabled = closedReason !== null || pending;
+
+  async function submit(event?: FormEvent) {
+    event?.preventDefault();
+    const value = text.trim();
+    if (!value || disabled) return;
+    setPending(true);
+    setError(null);
+    try {
+      await onSend(value);
+      setText("");
+    } catch {
+      setError("The message could not be sent. Try again.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      void submit();
+    }
+  }
+
+  return (
+    <form className={styles.composer} onSubmit={submit}>
+      <label htmlFor={`${hintId}-box`} className={styles.srOnly}>
+        Message the agent
+      </label>
+      <textarea
+        id={`${hintId}-box`}
+        rows={3}
+        value={text}
+        disabled={disabled}
+        aria-describedby={hintId}
+        placeholder="Ask the agent to change or explain something"
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={onKeyDown}
+      />
+      <p id={hintId} className={styles.muted}>
+        {closedReason ??
+          "Ctrl+Enter sends. Esc stops the agent while it works."}
+      </p>
+      {error && <InlineNotice tone="danger">{error}</InlineNotice>}
+      <div className={styles.actions}>
+        <Button
+          type="submit"
+          intent="primary"
+          pending={pending}
+          disabled={disabled || text.trim() === ""}
+        >
+          Send
+        </Button>
+        {running && (
+          <Button onClick={onStop} aria-keyshortcuts="Escape">
+            Stop
+          </Button>
+        )}
+      </div>
+    </form>
+  );
+}

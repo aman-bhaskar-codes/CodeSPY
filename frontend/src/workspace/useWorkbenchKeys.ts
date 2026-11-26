@@ -1,6 +1,13 @@
 import { useEffect } from "react";
 
-const PARTS = ["activity", "sidebar", "editor", "panel", "status"] as const;
+const PARTS = [
+  "activity",
+  "sidebar",
+  "editor",
+  "agent",
+  "panel",
+  "status",
+] as const;
 export type WorkbenchPart = (typeof PARTS)[number];
 
 function editable(target: EventTarget | null): boolean {
@@ -42,7 +49,13 @@ export function useWorkbenchKeys(
   togglePanel: () => void,
   panelVisible: boolean,
   openPalette: () => void,
+  agent: { available: boolean; visible: boolean; toggle: () => void } = {
+    available: false,
+    visible: false,
+    toggle: () => {},
+  },
 ) {
+  const { available, visible, toggle } = agent;
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       const root = rootRef.current;
@@ -85,6 +98,18 @@ export function useWorkbenchKeys(
         togglePanel();
         return;
       }
+      if (
+        available &&
+        (event.ctrlKey || event.metaKey) &&
+        event.altKey &&
+        !event.shiftKey &&
+        event.code === "KeyB" &&
+        !editable(event.target)
+      ) {
+        event.preventDefault();
+        toggle();
+        return;
+      }
       if (event.key === "F6" && !event.ctrlKey && !event.metaKey) {
         if (
           event.target instanceof HTMLElement &&
@@ -94,7 +119,8 @@ export function useWorkbenchKeys(
         const parts = PARTS.filter(
           (p) =>
             (p !== "sidebar" || sidebarVisible) &&
-            (p !== "panel" || panelVisible),
+            (p !== "panel" || panelVisible) &&
+            (p !== "agent" || (available && visible)),
         );
         const now = currentPart(root);
         const index = now ? parts.indexOf(now) : -1;
@@ -115,5 +141,8 @@ export function useWorkbenchKeys(
     togglePanel,
     panelVisible,
     openPalette,
+    available,
+    visible,
+    toggle,
   ]);
 }

@@ -13,7 +13,7 @@ export function supportsMonaco(): boolean {
   return typeof Worker !== "undefined" && typeof window !== "undefined";
 }
 
-class LoadBoundary extends Component<
+export class LoadBoundary extends Component<
   { fallback: ReactNode; children: ReactNode },
   { failed: boolean }
 > {

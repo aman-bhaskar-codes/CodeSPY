@@ -1,11 +1,15 @@
 import { create } from "zustand";
 import type { AgentEvent } from "../protocol";
 import { clearResync, reduceAgentEvent } from "./reduceAgentEvent";
+import type { ConnectionStatus } from "./sessionConnection";
 import { emptyView, type AgentViewModel } from "./viewModel";
 
 interface AgentSessionsState {
   /** One event-derived view per session the client has opened. Server state, not preferences. */
   sessions: Record<string, AgentViewModel>;
+  /** How each session's stream is doing, for the "Reconnecting…" banner. */
+  connections: Record<string, ConnectionStatus>;
+  setConnection: (sessionId: string, status: ConnectionStatus) => void;
   apply: (sessionId: string, events: readonly AgentEvent[]) => void;
   markSynced: (sessionId: string) => void;
   forget: (sessionId: string) => void;
@@ -14,6 +18,11 @@ interface AgentSessionsState {
 
 export const useAgentSessions = create<AgentSessionsState>((set) => ({
   sessions: {},
+  connections: {},
+  setConnection: (sessionId, status) =>
+    set((state) => ({
+      connections: { ...state.connections, [sessionId]: status },
+    })),
   apply: (sessionId, events) =>
     set((state) => {
       const before = state.sessions[sessionId] ?? emptyView(sessionId);
@@ -36,7 +45,7 @@ export const useAgentSessions = create<AgentSessionsState>((set) => ({
       delete rest[sessionId];
       return { sessions: rest };
     }),
-  clear: () => set({ sessions: {} }),
+  clear: () => set({ sessions: {}, connections: {} }),
 }));
 
 export function selectSession(sessionId: string) {

@@ -1,3 +1,4 @@
+import { useAgentWorkbench } from "./features/agent/useAgentWorkbench";
 import { SessionBoundary } from "./workspace/SessionBoundary";
 import { FileTree } from "./features/explorer/FileTree";
 import { WorkspaceHeading, WorkspaceShell } from "./workspace/WorkspaceShell";
@@ -21,8 +22,10 @@ function WorkspaceApp() {
   const ws = useWorkspaceController();
   const { session, logout, repositoryItems, snapshot } = ws;
   const { repository } = ws.selection;
+  const agent = useAgentWorkbench(session.data?.csrf_token);
   return (
     <WorkspaceContext value={ws}>
+      {agent?.connector}
       <WorkspaceShell
         onSignOut={session.data ? () => logout.mutate() : undefined}
         signingOut={logout.isPending}
@@ -43,6 +46,7 @@ function WorkspaceApp() {
           ) : undefined
         }
         destinations={workspaceDestinations(ws)}
+        agent={agent}
       >
         <WorkspaceHeading />
         <SessionNotices />

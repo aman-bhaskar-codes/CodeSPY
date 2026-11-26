@@ -1,5 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
+import {
+  CodingScenario,
+  ScenarioRefusal,
+} from "./src/features/agent/fake/codingScenario";
 import { FakeAgent } from "./src/features/agent/fake/fakeAgent";
 import { toSseFrame } from "./src/features/agent/fake/fakeEventSource";
 import type { AgentEvent } from "./src/features/agent/protocol";
@@ -7,21 +11,24 @@ import happyPath from "./src/features/agent/fixtures/happy-path.json";
 import crashResume from "./src/features/agent/fixtures/crash-resume.json";
 import rejection from "./src/features/agent/fixtures/rejection.json";
 
-const SCRIPTS: Record<string, { session_id: string; events: AgentEvent[] }> = {
+const RECORDED: Record<string, { session_id: string; events: AgentEvent[] }> = {
   "happy-path": happyPath as never,
   rejection: rejection as never,
   "crash-resume": crashResume as never,
 };
+const CODING_ID = "10000000-0000-4000-8000-0000000000c1";
 const API =
-  /^\/api\/v1\/agent-sessions\/([^/]+)\/(events|stream|approvals\/[^/]+)$/;
+  /^\/api\/v1\/agent-sessions\/([^/]+)\/(events|stream|messages|interrupt|cancel|mode|approvals\/[^/]+|patches\/[^/]+)$/;
 
 /**
  * Serves a scripted agent from the fixture dev server, with the routes and frames of the real one.
- * Control routes (fixture server only): `POST /__fake-agent/start/<name>` begins a script,
- * `POST /__fake-agent/disconnect` cuts open streams, `POST /__fake-agent/reset` sends `stream.reset`.
+ * Control routes (fixture server only): `POST /__fake-agent/start/<name>` begins a script (a recorded
+ * session, or `coding` for the interactive one), `POST /__fake-agent/disconnect` cuts open streams,
+ * `POST /__fake-agent/reset` sends `stream.reset`.
  */
 export function fixtureAgent(stepMs = 40): Plugin {
   const agents = new Map<string, FakeAgent>();
+  const scenarios = new Map<string, CodingScenario>();
   const timers = new Map<string, ReturnType<typeof setInterval>>();
   const sockets = new Set<ServerResponse>();
 
@@ -30,10 +37,7 @@ export function fixtureAgent(stepMs = 40): Plugin {
     timers.set(
       id,
       setInterval(() => {
-        const agent = agents.get(id);
-        if (!agent || !agent.step()) {
-          if (agent?.finished) clearInterval(timers.get(id));
-        }
+        agents.get(id)?.step();
       }, stepMs),
     );
   };
@@ -43,6 +47,19 @@ export function fixtureAgent(stepMs = 40): Plugin {
     res.setHeader("content-type", "application/json");
     res.end(JSON.stringify(body));
   };
+
+  const readJson = (req: IncomingMessage): Promise<Record<string, unknown>> =>
+    new Promise((resolve) => {
+      let raw = "";
+      req.on("data", (chunk) => (raw += chunk));
+      req.on("end", () => {
+        try {
+          resolve(raw ? (JSON.parse(raw) as Record<string, unknown>) : {});
+        } catch {
+          resolve({});
+        }
+      });
+    });
 
   return {
     name: "codespy-fixture-agent",
@@ -57,7 +74,14 @@ export function fixtureAgent(stepMs = 40): Plugin {
           if (control && req.method === "POST") {
             const [, action, name] = control;
             if (action === "start") {
-              const script = SCRIPTS[name ?? ""];
+              if (name === "coding") {
+                const scenario = new CodingScenario(CODING_ID);
+                scenarios.set(CODING_ID, scenario);
+                agents.set(CODING_ID, scenario.agent);
+                pump(CODING_ID);
+                return json(res, 202, { session_id: CODING_ID });
+              }
+              const script = RECORDED[name ?? ""];
               if (!script) return json(res, 404, { code: "unknown_script" });
               agents.set(
                 script.session_id,
@@ -79,20 +103,12 @@ export function fixtureAgent(stepMs = 40): Plugin {
           const agent = agents.get(id);
           if (!agent)
             return json(res, 404, { code: "agent_session_unavailable" });
+          const scenario = scenarios.get(id);
 
           if (route === "events" && req.method === "GET") {
             const after = Number(url.searchParams.get("after") ?? 0);
             const limit = Number(url.searchParams.get("limit") ?? 200);
             return json(res, 200, { items: agent.eventsAfter(after, limit) });
-          }
-          if (route.startsWith("approvals/") && req.method === "POST") {
-            const approvalId = route.slice("approvals/".length);
-            if (!agent.resolveApproval(approvalId))
-              return json(res, 409, { code: "invalid_transition" });
-            return json(res, 200, {
-              approval_id: approvalId,
-              status: "approved",
-            });
           }
           if (route === "stream" && req.method === "GET") {
             const header = Number(req.headers["last-event-id"] ?? 0);
@@ -118,7 +134,69 @@ export function fixtureAgent(stepMs = 40): Plugin {
             });
             return;
           }
-          return json(res, 405, { code: "method_not_allowed" });
+          if (req.method !== "POST")
+            return json(res, 405, { code: "method_not_allowed" });
+
+          void (async () => {
+            const body = await readJson(req);
+            try {
+              if (route.startsWith("approvals/")) {
+                const approvalId = route.slice("approvals/".length);
+                if (scenario) {
+                  scenario.resolveApproval(approvalId, {
+                    decision:
+                      body.decision === "rejected" ? "rejected" : "approved",
+                    scope:
+                      body.scope === "session_rule" ? "session_rule" : "once",
+                    rule: typeof body.rule === "string" ? body.rule : null,
+                  });
+                } else if (!agent.resolveApproval(approvalId)) {
+                  throw new ScenarioRefusal(409, "invalid_transition");
+                }
+                return json(res, 200, {
+                  approval_id: approvalId,
+                  status:
+                    body.decision === "rejected" ? "rejected" : "approved",
+                });
+              }
+              if (!scenario)
+                return json(res, 405, {
+                  code: "not_supported_for_this_script",
+                });
+              if (route === "messages") {
+                const key = String(req.headers["idempotency-key"] ?? "");
+                if (!key)
+                  return json(res, 422, { code: "idempotency_key_required" });
+                return json(
+                  res,
+                  202,
+                  scenario.sendMessage(String(body.text ?? ""), key),
+                );
+              }
+              if (route.startsWith("patches/")) {
+                scenario.decidePatch(route.slice("patches/".length), {
+                  decision: body.decision === "reject" ? "reject" : "apply",
+                  hunks: Array.isArray(body.hunks)
+                    ? (body.hunks as string[])
+                    : null,
+                });
+                return json(res, 200, {});
+              }
+              if (route === "interrupt") {
+                scenario.interrupt();
+                return json(res, 202, {});
+              }
+              if (route === "cancel") {
+                scenario.cancel();
+                return json(res, 202, {});
+              }
+              return json(res, 200, { mode: body.mode });
+            } catch (error) {
+              if (error instanceof ScenarioRefusal)
+                return json(res, error.status, { code: error.code });
+              throw error;
+            }
+          })();
         },
       );
     },
