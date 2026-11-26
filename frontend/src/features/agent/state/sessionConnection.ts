@@ -1,4 +1,6 @@
 import type { AgentEvent } from "../protocol";
+import { request } from "../../../api/client";
+import { describeProblem } from "../errors";
 import { useAgentSessions } from "./agentSessionStore";
 import {
   openAgentStream,
@@ -18,6 +20,8 @@ export interface ConnectionStatus {
   state: "connecting" | "live" | "reconnecting" | "closed";
   /** Shown as "Reconnecting… (last event N)". */
   lastSeq: number;
+  /** Why a closed connection will not come back (signed out, no access, session gone). */
+  problem?: string;
 }
 
 export interface ConnectOptions {
@@ -44,13 +48,10 @@ export const fetchEventsFromApi: FetchEvents = async (
   after,
   limit,
 ) => {
-  const response = await fetch(
-    `/api/v1/agent-sessions/${sessionId}/events?after=${after}&limit=${limit}`,
-    { credentials: "same-origin", redirect: "error" },
+  const page = await request<{ items: AgentEvent[] }>(
+    `/agent-sessions/${sessionId}/events?after=${after}&limit=${limit}`,
   );
-  if (!response.ok)
-    throw new Error("The session's events could not be loaded.");
-  return ((await response.json()) as { items: AgentEvent[] }).items;
+  return page.items;
 };
 
 /**
@@ -64,8 +65,11 @@ export function connectAgentSession(
   const { sessionId, fetchEvents } = options;
   const store = useAgentSessions.getState;
   const lastSeq = () => store().sessions[sessionId]?.lastSeq ?? 0;
-  const report = (state: ConnectionStatus["state"]) =>
-    options.onStatus?.({ state, lastSeq: lastSeq() });
+  const report = (state: ConnectionStatus["state"], problem?: string) =>
+    options.onStatus?.({ state, lastSeq: lastSeq(), problem });
+  const wait =
+    options.backoff ??
+    ((attempt: number) => Math.min(250 * 2 ** attempt, 8000));
   let closed = false;
   let handle: StreamHandle | null = null;
   let resyncing = false;
@@ -80,6 +84,27 @@ export function connectAgentSession(
     store().markSynced(sessionId);
   };
 
+  /** Stops for good: the person is signed out, may not see the session, or it is gone. */
+  const giveUp = (message: string) => {
+    closed = true;
+    handle?.close();
+    handle = null;
+    report("closed", message);
+  };
+
+  /**
+   * A broken stream says nothing about why. One small request does: if the server answers 401, 403
+   * or 404 the connection is closed with that reason instead of retrying forever.
+   */
+  const probe = async () => {
+    try {
+      await fetchEvents(sessionId, lastSeq(), 1);
+    } catch (error) {
+      const problem = describeProblem(error);
+      if (problem.fatal && !closed) giveUp(problem.message);
+    }
+  };
+
   const open = () => {
     if (closed) return;
     handle = openAgentStream({
@@ -88,12 +113,34 @@ export function connectAgentSession(
       eventSource: options.eventSource,
       backoff: options.backoff,
       onConnect: () => report("live"),
-      onDisconnect: () => report("reconnecting"),
+      onDisconnect: () => {
+        report("reconnecting");
+        void probe();
+      },
       onEvent: (event) => {
         store().apply(sessionId, [event]);
         if (event.type === "stream.reset" && !resyncing) void resync();
       },
     });
+  };
+
+  /** Loads what is stored, retrying while the server is unreachable, and stops on a fatal answer. */
+  const load = async (): Promise<boolean> => {
+    for (let attempt = 0; !closed; attempt++) {
+      try {
+        await catchUp();
+        return !closed;
+      } catch (error) {
+        const problem = describeProblem(error);
+        if (problem.fatal) {
+          giveUp(problem.message);
+          return false;
+        }
+        report("reconnecting");
+        await new Promise((resolve) => setTimeout(resolve, wait(attempt)));
+      }
+    }
+    return false;
   };
 
   const resync = async () => {
@@ -102,16 +149,15 @@ export function connectAgentSession(
     handle = null;
     report("reconnecting");
     try {
-      await catchUp();
+      if (await load()) open();
     } finally {
       resyncing = false;
     }
-    open();
   };
 
   report("connecting");
-  const ready = catchUp().then(() => {
-    open();
+  const ready = load().then((ok) => {
+    if (ok) open();
   });
 
   return {
@@ -123,4 +169,18 @@ export function connectAgentSession(
       report("closed");
     },
   };
+}
+
+/** Loads whatever the client missed, once, without touching the stream: used after a 409. */
+export async function refreshSession(
+  sessionId: string,
+  fetchEvents: FetchEvents = fetchEventsFromApi,
+): Promise<void> {
+  const store = useAgentSessions.getState;
+  for (;;) {
+    const after = store().sessions[sessionId]?.lastSeq ?? 0;
+    const page = await fetchEvents(sessionId, after, EVENT_PAGE);
+    store().apply(sessionId, page);
+    if (page.length < EVENT_PAGE) return;
+  }
 }

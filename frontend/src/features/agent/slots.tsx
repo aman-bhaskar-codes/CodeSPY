@@ -1,5 +1,8 @@
-import { useEffect, useState } from "react";
-import type { AgentCommands } from "./commands";
+import { useEffect, useMemo, useState } from "react";
+import { Button } from "../../ui/Button";
+import { InlineNotice } from "../../ui/InlineNotice";
+import { startAgentSession, type AgentCommands } from "./commands";
+import { describeProblem } from "./errors";
 import { AgentLog } from "./panel/AgentLog";
 import { AgentPanel, agentStatusLabel } from "./panel/AgentPanel";
 import { DiffReview } from "./panel/DiffReview";
@@ -7,12 +10,13 @@ import { useAgentSessions } from "./state/agentSessionStore";
 import {
   connectAgentSession,
   fetchEventsFromApi,
+  refreshSession,
 } from "./state/sessionConnection";
 
 /*
- * Everything here is loaded on demand, only when the address names an agent session, so the agent's
- * code (the reducer, markdown rendering, the review dialog) is not part of the first bundle. The
- * parts share one store: the connector fills it, the others read it.
+ * Everything here is loaded on demand, only when the address names an agent session (or a snapshot is
+ * open and a session can be started), so the agent's code is not part of the first bundle. The parts
+ * share one store: the connector fills it, the others read it.
  */
 
 /** Keeps the session's view current while mounted. Renders nothing. */
@@ -29,6 +33,29 @@ export function AgentConnector({ sessionId }: { sessionId: string }) {
   return null;
 }
 
+/** When the server says the session moved on (409), reload what the client holds, then report it. */
+function withRefresh(
+  commands: AgentCommands,
+  sessionId: string,
+): AgentCommands {
+  const guard =
+    <A extends unknown[]>(run: (...args: A) => Promise<void>) =>
+    async (...args: A) => {
+      try {
+        await run(...args);
+      } catch (error) {
+        if (describeProblem(error).stale) void refreshSession(sessionId);
+        throw error;
+      }
+    };
+  return {
+    sendMessage: guard(commands.sendMessage),
+    answerApproval: guard(commands.answerApproval),
+    decidePatch: guard(commands.decidePatch),
+    interrupt: guard(commands.interrupt),
+  };
+}
+
 export function AgentPanelSlot({
   sessionId,
   commands,
@@ -41,24 +68,45 @@ export function AgentPanelSlot({
     state: "connecting" as const,
     lastSeq: 0,
   };
+  const safe = useMemo(
+    () => withRefresh(commands, sessionId),
+    [commands, sessionId],
+  );
   const [reviewing, setReviewing] = useState<string | null>(null);
   const diff = reviewing ? view?.diffs[reviewing] : undefined;
+
+  /**
+   * Applying every hunk and rejecting the patch use the approval, which the server supports today;
+   * applying only some hunks needs the patch route.
+   */
+  async function decide(answer: Parameters<AgentCommands["decidePatch"]>[2]) {
+    const approval = Object.values(view?.approvals ?? {}).find(
+      (a) =>
+        a.kind === "patch" && a.ref === reviewing && a.status === "pending",
+    );
+    if (approval && (answer.decision === "reject" || !answer.hunks)) {
+      await safe.answerApproval(sessionId, approval.id, {
+        decision: answer.decision === "apply" ? "approved" : "rejected",
+      });
+      return;
+    }
+    await safe.decidePatch(sessionId, reviewing!, answer);
+  }
+
   return (
     <>
       <AgentPanel
         sessionId={sessionId}
         view={view}
         connection={connection}
-        commands={commands}
+        commands={safe}
         onReview={setReviewing}
       />
       <DiffReview
         open={reviewing !== null && diff !== undefined && !diff.decision}
         diff={diff}
         onClose={() => setReviewing(null)}
-        onDecide={(answer) =>
-          commands.decidePatch(sessionId, reviewing!, answer)
-        }
+        onDecide={decide}
       />
     </>
   );
@@ -71,5 +119,52 @@ export function AgentLogSlot({ sessionId }: { sessionId: string }) {
 
 export function AgentStatusSlot({ sessionId }: { sessionId: string }) {
   const view = useAgentSessions((s) => s.sessions[sessionId]);
+  const connection = useAgentSessions((s) => s.connections[sessionId]);
+  if (connection?.state === "closed" && connection.problem)
+    return <>Unavailable</>;
   return <>{agentStatusLabel(view)}</>;
+}
+
+/** Shown when a snapshot is open and no session is named: one button to start one. */
+export function AgentStartSlot({
+  csrf,
+  repositoryId,
+  snapshotId,
+}: {
+  csrf: string;
+  repositoryId: string;
+  snapshotId: string;
+}) {
+  const [pending, setPending] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  async function start() {
+    setPending(true);
+    setProblem(null);
+    try {
+      const session = await startAgentSession(csrf, repositoryId, snapshotId);
+      const url = new URL(window.location.href);
+      url.searchParams.set("agent", session.id);
+      window.history.pushState(window.history.state, "", url);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    } catch (error) {
+      setProblem(describeProblem(error).message);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <section aria-label="Agent" style={{ padding: "12px" }}>
+      <h2 style={{ margin: "0 0 8px", fontSize: "13px" }}>Agent</h2>
+      <p>
+        Start a session to ask the agent about this snapshot. It works in a
+        sandbox copy, and every change and command waits for your approval.
+      </p>
+      {problem && <InlineNotice tone="danger">{problem}</InlineNotice>}
+      <Button intent="primary" pending={pending} onClick={start}>
+        Start agent session
+      </Button>
+    </section>
+  );
 }

@@ -1,4 +1,4 @@
-import { mutationHeaders, request } from "../../api/client";
+import { ApiError, mutationHeaders, request } from "../../api/client";
 
 export interface ApprovalAnswer {
   decision: "approved" | "rejected";
@@ -29,6 +29,37 @@ export interface AgentCommands {
 }
 
 const path = (sessionId: string) => `/agent-sessions/${sessionId}`;
+
+const SESSION_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface StartedSession {
+  id: string;
+}
+
+/** Opens an agent session on a snapshot. The key makes a repeated click return the same session. */
+export function startAgentSession(
+  csrf: string,
+  repositoryId: string,
+  snapshotId: string,
+  mode: "plan" | "act" = "act",
+  key: string = crypto.randomUUID(),
+): Promise<StartedSession> {
+  return request<StartedSession>("/agent-sessions", {
+    method: "POST",
+    headers: mutationHeaders(csrf, key),
+    body: JSON.stringify({
+      repository_id: repositoryId,
+      snapshot_id: snapshotId,
+      mode,
+    }),
+  }).then((session) => {
+    // The id goes into the address, so it must be what a session id looks like.
+    if (typeof session?.id !== "string" || !SESSION_ID.test(session.id))
+      throw new ApiError(502, "invalid_response");
+    return session;
+  });
+}
 
 export function createAgentCommands(csrf: string): AgentCommands {
   const post = (url: string, body?: unknown, key?: string) =>

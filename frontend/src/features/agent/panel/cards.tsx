@@ -4,6 +4,7 @@ import { Button } from "../../../ui/Button";
 import { InlineNotice } from "../../../ui/InlineNotice";
 import { StatusBadge } from "../../../ui/StatusBadge";
 import type { AgentCommands } from "../commands";
+import { describeProblem } from "../errors";
 import type {
   AgentViewModel,
   ApprovalView,
@@ -167,8 +168,8 @@ export function ApprovalCard({
     setFailed(null);
     try {
       await run();
-    } catch {
-      setFailed("The answer could not be sent. Try again.");
+    } catch (error) {
+      setFailed(describeProblem(error).message);
     } finally {
       setBusy(null);
     }
@@ -220,8 +221,8 @@ export function ApprovalCard({
               disabled={busy !== null}
               onClick={() =>
                 answer("reject", () =>
-                  commands.decidePatch(sessionId, diff.patchId, {
-                    decision: "reject",
+                  commands.answerApproval(sessionId, approval.id, {
+                    decision: "rejected",
                   }),
                 )
               }

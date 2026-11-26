@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../../../api/client";
 import type { AgentCommands } from "../commands";
 import { CodingScenario } from "../fake/codingScenario";
 import { foldEvents } from "../state/reduceAgentEvent";
@@ -88,13 +89,13 @@ describe("the agent panel", () => {
   it("keeps the text and says so when sending fails", async () => {
     const user = userEvent.setup();
     const cmds = commands();
-    vi.mocked(cmds.sendMessage).mockRejectedValue(new Error("409"));
+    vi.mocked(cmds.sendMessage).mockRejectedValue(new ApiError(409, "invalid_transition"));
     mount(at("idle"), cmds);
     const box = screen.getByLabelText("Message the agent");
     await user.type(box, "again");
     await user.click(screen.getByRole("button", { name: "Send" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "could not be sent",
+      "no longer applies",
     );
     expect(box).toHaveValue("again");
   });
@@ -116,8 +117,8 @@ describe("the agent panel", () => {
     await user.click(
       within(approval).getByRole("button", { name: "Reject all" }),
     );
-    expect(cmds.decidePatch).toHaveBeenCalledWith(ID, "patch1", {
-      decision: "reject",
+    expect(cmds.answerApproval).toHaveBeenCalledWith(ID, "a1", {
+      decision: "rejected",
     });
     expect(screen.getByLabelText("Message the agent")).toBeDisabled();
     expect(screen.getByRole("status")).toHaveTextContent(
@@ -308,14 +309,14 @@ describe("the diff review", () => {
   it("disables Apply when nothing is ticked and keeps the dialog open on failure", async () => {
     const user = userEvent.setup();
     const diff = at("patch").diffs["patch1"]!;
-    const onDecide = vi.fn().mockRejectedValue(new Error("409"));
+    const onDecide = vi.fn().mockRejectedValue(new ApiError(422, "invalid"));
     const onClose = vi.fn();
     render(
       <DiffReview open diff={diff} onClose={onClose} onDecide={onDecide} />,
     );
     await user.click(screen.getByRole("button", { name: "Reject all" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "could not be sent",
+      "did not accept",
     );
     expect(onClose).not.toHaveBeenCalled();
     for (const box of screen.getAllByRole("checkbox")) await user.click(box);

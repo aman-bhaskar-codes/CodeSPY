@@ -11,6 +11,8 @@ export function SessionBoundary({ children }: { children: ReactNode }) {
   const lastPrincipal = useRef<string | null>(null);
   useEffect(() => {
     const reset = () => {
+      // Private data held outside the query cache (an agent's conversation) goes too.
+      window.dispatchEvent(new Event("codespy:private-data-clear"));
       invalidateAccessResponses();
       setBlocked(true);
       void client.cancelQueries();

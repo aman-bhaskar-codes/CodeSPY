@@ -11,6 +11,7 @@ import { InlineNotice } from "../../../ui/InlineNotice";
 import { Modal } from "../../../ui/Modal";
 import { LoadBoundary, supportsMonaco } from "../../editor/CodeEditor";
 import type { PatchAnswer } from "../commands";
+import { describeProblem } from "../errors";
 import type { DiffView } from "../state/viewModel";
 import { hunkHeader, splitPreview } from "./hunks";
 import styles from "./DiffReview.module.css";
@@ -113,8 +114,8 @@ function ReviewBody({
     try {
       await onDecide(answer);
       onClose();
-    } catch {
-      setError("The decision could not be sent. Try again.");
+    } catch (error) {
+      setError(describeProblem(error).message);
     } finally {
       setPending(null);
     }

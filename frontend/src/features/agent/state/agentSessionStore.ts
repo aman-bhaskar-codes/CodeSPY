@@ -52,3 +52,9 @@ export function selectSession(sessionId: string) {
   return (state: AgentSessionsState): AgentViewModel | undefined =>
     state.sessions[sessionId];
 }
+
+// Signing out, losing access or switching user clears everything the client holds of any conversation.
+if (typeof window !== "undefined")
+  window.addEventListener("codespy:private-data-clear", () =>
+    useAgentSessions.getState().clear(),
+  );

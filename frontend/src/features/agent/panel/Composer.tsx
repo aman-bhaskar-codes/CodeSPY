@@ -1,4 +1,11 @@
-import { useId, useState, type FormEvent, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
+import { describeProblem } from "../errors";
 import { Button } from "../../../ui/Button";
 import { InlineNotice } from "../../../ui/InlineNotice";
 import styles from "./AgentPanel.module.css";
@@ -17,7 +24,14 @@ export function Composer({ closedReason, running, onSend, onStop }: Props) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const hintId = useId();
-  const disabled = closedReason !== null || pending;
+  // After a 429 the box waits out the time the server asked for.
+  const [holdOff, setHoldOff] = useState(0);
+  useEffect(() => {
+    if (holdOff <= 0) return;
+    const timer = setTimeout(() => setHoldOff(holdOff - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [holdOff]);
+  const disabled = closedReason !== null || pending || holdOff > 0;
 
   async function submit(event?: FormEvent) {
     event?.preventDefault();
@@ -28,8 +42,10 @@ export function Composer({ closedReason, running, onSend, onStop }: Props) {
     try {
       await onSend(value);
       setText("");
-    } catch {
-      setError("The message could not be sent. Try again.");
+    } catch (caught) {
+      const problem = describeProblem(caught);
+      setError(problem.message);
+      if (problem.retryAfter) setHoldOff(problem.retryAfter);
     } finally {
       setPending(false);
     }

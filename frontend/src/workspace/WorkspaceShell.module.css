@@ -316,6 +316,27 @@
     display: none;
   }
 }
+/* Medium screens: the agent panel stacks under the editor instead of squeezing it. */
+@media (max-width: 1100px) {
+  .shell,
+  .shell[data-sidebar="closed"] {
+    grid-template-columns: 48px var(--workbench-sidebar, 240px) minmax(0, 1fr);
+    grid-template-rows: 35px minmax(0, 1fr) auto 22px;
+    grid-template-areas:
+      "title title title"
+      "activity side editor"
+      "agent agent agent"
+      "status status status";
+  }
+  .shell[data-sidebar="closed"] {
+    grid-template-columns: 48px 0 minmax(0, 1fr);
+  }
+  .agent {
+    border-left: 0;
+    border-top: 1px solid var(--cs-border);
+    height: 45dvh;
+  }
+}
 /* Narrow screens: the activity bar becomes a strip and the explorer folds away. */
 @media (max-width: 760px) {
   .shell,

@@ -32,9 +32,16 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
+    /** Seconds the server asked the client to wait (a 429's `Retry-After`), when it said. */
+    readonly retryAfter?: number,
   ) {
     super(code);
   }
+}
+
+function retryAfterSeconds(response: Response): number | undefined {
+  const value = Number(response.headers.get("Retry-After"));
+  return Number.isFinite(value) && value > 0 ? Math.ceil(value) : undefined;
 }
 let accessRevision = 0;
 /** Invalidate responses initiated under the previous workspace identity. */
@@ -63,7 +70,11 @@ export async function request<T>(
     const value = (await response.json().catch(() => ({}))) as {
       code?: string;
     };
-    throw new ApiError(response.status, value.code ?? "request_failed");
+    throw new ApiError(
+      response.status,
+      value.code ?? "request_failed",
+      retryAfterSeconds(response),
+    );
   }
   const value = response.status === 204 ? undefined : await response.json();
   if (revision !== accessRevision)

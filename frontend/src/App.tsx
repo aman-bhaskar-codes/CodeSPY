@@ -22,7 +22,10 @@ function WorkspaceApp() {
   const ws = useWorkspaceController();
   const { session, logout, repositoryItems, snapshot } = ws;
   const { repository } = ws.selection;
-  const agent = useAgentWorkbench(session.data?.csrf_token);
+  const agent = useAgentWorkbench(session.data?.csrf_token, {
+    repositoryId: repository || undefined,
+    snapshotId: snapshot,
+  });
   return (
     <WorkspaceContext value={ws}>
       {agent?.connector}

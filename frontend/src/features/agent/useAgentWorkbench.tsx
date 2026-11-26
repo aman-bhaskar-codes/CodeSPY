@@ -18,6 +18,9 @@ const PanelSlot = lazy(() =>
 const LogSlot = lazy(() =>
   import("./slots").then((m) => ({ default: m.AgentLogSlot })),
 );
+const StartSlot = lazy(() =>
+  import("./slots").then((m) => ({ default: m.AgentStartSlot })),
+);
 const StatusSlot = lazy(() =>
   import("./slots").then((m) => ({ default: m.AgentStatusSlot })),
 );
@@ -34,12 +37,13 @@ export interface AgentSlots {
 }
 
 /**
- * What the workbench needs to show the agent, or nothing when the address names no session
- * (`?agent=<id>`, an identifier only). Only this small file is in the first bundle; the panel, the
+ * What the workbench needs to show the agent: the session named in the address (`?agent=<id>`, an
+ * identifier only), or an offer to start one when a snapshot is open, or nothing. Only this small file is in the first bundle; the panel, the
  * stream client, markdown and the review dialog load when a session is named.
  */
 export function useAgentWorkbench(
   csrf: string | undefined,
+  snapshot: { repositoryId?: string; snapshotId?: string | null } = {},
   commandsOverride?: AgentCommands,
 ): AgentSlots | undefined {
   const [sessionId, setSessionId] = useState(() => agentIdFromLocation());
@@ -56,7 +60,25 @@ export function useAgentWorkbench(
     () => commandsOverride ?? (csrf ? createAgentCommands(csrf) : undefined),
     [commandsOverride, csrf],
   );
-  if (!sessionId || !csrf || !commands) return undefined;
+  if (!csrf || !commands) return undefined;
+  if (!sessionId) {
+    // No session yet: offer to start one when a snapshot is open.
+    if (!snapshot.repositoryId || !snapshot.snapshotId) return undefined;
+    return {
+      connector: null,
+      panel: (
+        <Suspense fallback={<p role="status">Loading the agent…</p>}>
+          <StartSlot
+            csrf={csrf}
+            repositoryId={snapshot.repositoryId}
+            snapshotId={snapshot.snapshotId}
+          />
+        </Suspense>
+      ),
+      log: <p>No agent session is open.</p>,
+      statusLabel: "No session",
+    };
+  }
   const loading = <p role="status">Loading the agent…</p>;
   return {
     connector: (

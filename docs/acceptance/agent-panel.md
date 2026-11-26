@@ -56,8 +56,7 @@ evidence chips. The same panel handles rejecting the patch, denying the command,
 - **Patch decisions use `POST /agent-sessions/{id}/patches/{patchId}`** with `{decision, hunks}`, the contract the backend
   already defines (`AgentPatchDecisionV1`). The backend does not serve that route yet, and the approval route takes only
   approve or reject, so applying a subset of hunks needs backend work before the panel can be connected to it.
-- **Commands run against the fixture server only for now;** connecting to the real backend, including session creation, is the
-  next step. A session is addressed by `?agent=<id>`; no way to start one from the page exists yet.
+- **Connecting to the real backend is covered separately** in [agent client and the server](agent-client-connection.md).
 - The agent log is plain read-only text; a terminal emulator comes with the terminal work.
 - Not in this step: mode switch, model picker, checkpoints, sessions list, inline evidence in the editor.
 - The content security policy is still not verified (see the source editor note).

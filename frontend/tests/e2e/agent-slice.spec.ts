@@ -7,7 +7,8 @@ const SESSION = "10000000-0000-4000-8000-0000000000c1";
 async function authorized(page: Page) {
   await page.route("**/api/v1/**", (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path.includes("/agent-sessions/")) return route.fallback();
+    if (path.endsWith("/agent-sessions") || path.includes("/agent-sessions/"))
+      return route.fallback();
     return route.fulfill({
       contentType: "application/json",
       body: JSON.stringify(
@@ -264,4 +265,101 @@ test("Ctrl+Alt+B hides and shows the agent panel and F6 skips it while hidden", 
   expect(await page.locator('[data-part="agent"]').count()).toBe(0);
   await page.keyboard.press("Control+Alt+KeyB");
   await expect(agent(page)).toBeVisible();
+});
+
+const REPO = "20000000-0000-4000-8000-000000000001";
+const SNAP = "20000000-0000-4000-8000-000000000002";
+
+test("a session starts from an open snapshot, and applying every hunk uses the approval route", async ({
+  page,
+}) => {
+  await authorized(page);
+  const calls: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === "POST" && path.includes("/agent-sessions"))
+      calls.push(path.replace(SESSION, "{id}"));
+  });
+  await page.goto(`/?repository=${REPO}&snapshot=${SNAP}`);
+  await expect(
+    page.getByRole("button", { name: "Agent: No session" }),
+  ).toBeVisible();
+  await agent(page)
+    .getByRole("button", { name: "Start agent session" })
+    .click();
+  await expect(page).toHaveURL(new RegExp(`agent=${SESSION}`));
+  await expect(
+    agent(page).getByRole("status").filter({ hasText: "Ready" }),
+  ).toBeVisible();
+
+  await agent(page)
+    .getByLabel("Message the agent")
+    .fill("fix the failing test");
+  await page.keyboard.press("Control+Enter");
+  const approval = agent(page).getByRole("region", { name: "Approval needed" });
+  await approval.getByRole("button", { name: "Review changes" }).click();
+  const dialog = page.getByRole("dialog", { name: "Review changes" });
+  await dialog.getByRole("button", { name: "Apply 3 of 3 hunks" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(
+    agent(page).getByRole("article", { name: "Proposed changes" }).first(),
+  ).toContainText("applied");
+  await expect(
+    agent(page).getByRole("article", { name: "Proposed changes" }).first(),
+  ).not.toContainText("of 3 hunks");
+  expect(calls).toContain("/api/v1/agent-sessions");
+  expect(calls.some((c) => c.endsWith("/approvals/a1"))).toBe(true);
+  expect(calls.some((c) => c.includes("/patches/"))).toBe(false);
+});
+
+test("a 429 holds the message box for the time the server asked", async ({
+  page,
+}) => {
+  await open(page);
+  await page.route("**/agent-sessions/*/messages", (route) =>
+    route.fulfill({
+      status: 429,
+      headers: { "Retry-After": "2" },
+      contentType: "application/json",
+      body: JSON.stringify({ code: "rate_limited" }),
+    }),
+  );
+  const box = agent(page).getByLabel("Message the agent");
+  await box.fill("hello");
+  await page.keyboard.press("Control+Enter");
+  await expect(agent(page).getByRole("alert")).toContainText(
+    "Try again in 2 seconds",
+  );
+  await expect(box).toBeDisabled();
+  await expect(box).toBeEnabled({ timeout: 6000 });
+  await expect(box).toHaveValue("hello");
+});
+
+test("a session the server refuses is reported and not retried", async ({
+  page,
+}) => {
+  await authorized(page);
+  let streams = 0;
+  await page.route("**/agent-sessions/*/events**", (route) =>
+    route.fulfill({
+      status: 403,
+      contentType: "application/json",
+      body: JSON.stringify({ code: "forbidden" }),
+    }),
+  );
+  await page.route("**/agent-sessions/*/stream**", (route) => {
+    streams += 1;
+    return route.fulfill({ status: 403, body: "" });
+  });
+  await page.goto(`/?agent=${SESSION}`);
+  await expect(agent(page).getByRole("alert")).toContainText(
+    "do not have access",
+  );
+  await expect(
+    page
+      .getByRole("contentinfo")
+      .getByRole("button", { name: "Agent: Unavailable" }),
+  ).toBeVisible();
+  await expect(agent(page).getByLabel("Message the agent")).toBeDisabled();
+  expect(streams).toBe(0);
 });

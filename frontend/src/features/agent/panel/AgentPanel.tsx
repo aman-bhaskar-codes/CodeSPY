@@ -62,13 +62,16 @@ export function AgentPanel({
   const running = status === "running";
   const over =
     status === "completed" || status === "failed" || status === "cancelled";
-  const closedReason = over
-    ? "This session has ended."
-    : status === "waiting_approval"
-      ? "Answer the approval above, or stop the agent."
-      : running
-        ? "The agent is working. Stop it to send a new message."
-        : null;
+  const unreachable = connection.state === "closed" && connection.problem;
+  const closedReason = unreachable
+    ? "This session cannot be reached."
+    : over
+      ? "This session has ended."
+      : status === "waiting_approval"
+        ? "Answer the approval above, or stop the agent."
+        : running
+          ? "The agent is working. Stop it to send a new message."
+          : null;
 
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.key !== "Escape" || !running || event.defaultPrevented) return;
@@ -111,6 +114,9 @@ export function AgentPanel({
           </p>
         )}
       </header>
+      {unreachable && (
+        <InlineNotice tone="danger">{connection.problem}</InlineNotice>
+      )}
       {connection.state === "reconnecting" && (
         <InlineNotice>
           Reconnecting… (last event {connection.lastSeq})

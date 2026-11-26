@@ -97,6 +97,21 @@ export function fixtureAgent(stepMs = 40): Plugin {
             if (action === "disconnect") for (const s of sockets) s.destroy();
             return json(res, 202, {});
           }
+          if (
+            url.pathname === "/api/v1/agent-sessions" &&
+            req.method === "POST"
+          ) {
+            // Starting a session: the fixture server answers with the interactive scripted one.
+            const scenario = new CodingScenario(CODING_ID);
+            scenarios.set(CODING_ID, scenario);
+            agents.set(CODING_ID, scenario.agent);
+            pump(CODING_ID);
+            return json(res, 201, {
+              id: CODING_ID,
+              mode: "act",
+              status: "idle",
+            });
+          }
           const match = API.exec(url.pathname);
           if (!match) return next();
           const [, id, route] = match as unknown as [string, string, string];
