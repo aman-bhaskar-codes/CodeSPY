@@ -140,7 +140,7 @@ async def test_a_patch_that_is_not_waiting_cannot_be_decided(factory, tmp_path):
 
 async def test_hunks_are_refused_for_an_approval_that_is_not_a_patch(factory, tmp_path):
     turns = [
-        ScriptedTurn(text="Tests.", tool_calls=[call("c1", "run_tests")]),
+        ScriptedTurn(text="Tests.", tool_calls=[call("c1", "run_command", argv=["build"])]),
         ScriptedTurn(text="ok"),
     ]
     world = await build_world(factory, tmp_path, turns, mode="act", files=FILES)
@@ -154,7 +154,7 @@ async def test_hunks_are_refused_for_an_approval_that_is_not_a_patch(factory, tm
 async def test_the_database_refuses_hunks_on_a_command_approval_and_oversized_lists(
     factory, tmp_path
 ):
-    turns = [ScriptedTurn(text="Tests.", tool_calls=[call("c1", "run_tests")])]
+    turns = [ScriptedTurn(text="Tests.", tool_calls=[call("c1", "run_command", argv=["build"])])]
     world = await build_world(factory, tmp_path, turns, mode="act", files=FILES)
     await world.say("run the tests")
     with pytest.raises(Exception):  # noqa: B017 - the constraint refuses it
