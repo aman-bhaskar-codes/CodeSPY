@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { describeProblem } from "../errors";
+import {
+  changedPaths,
+  WorkspaceFilesDialog,
+} from "../files/WorkspaceFilesDialog";
 import { Button } from "../../../ui/Button";
 import { InlineNotice } from "../../../ui/InlineNotice";
 import type { AgentCommands } from "../commands";
@@ -78,6 +82,8 @@ export function AgentPanel({
           ? "The agent is working. Stop it to send a new message."
           : null;
 
+  const [filesOpen, setFilesOpen] = useState(false);
+  const fileCount = changedPaths(view).length;
   const planMode = view?.mode === "plan";
   const canSwitch = status === "idle" || status === "interrupted";
   const [modeProblem, setModeProblem] = useState<string | null>(null);
@@ -124,6 +130,9 @@ export function AgentPanel({
             </button>
           ))}
         </div>
+        <Button onClick={() => setFilesOpen(true)} aria-label="Workspace files">
+          Files{fileCount > 0 ? ` (${fileCount})` : ""}
+        </Button>
         {onBack && (
           <Button onClick={onBack} aria-label="Back to sessions">
             Sessions
@@ -222,6 +231,13 @@ export function AgentPanel({
         running={running}
         onSend={(text) => commands.sendMessage(sessionId, text)}
         onStop={() => void commands.interrupt(sessionId)}
+      />
+      <WorkspaceFilesDialog
+        open={filesOpen}
+        onClose={() => setFilesOpen(false)}
+        sessionId={sessionId}
+        view={view}
+        commands={commands}
       />
     </section>
   );

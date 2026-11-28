@@ -77,9 +77,14 @@ class AgentRestoreRequestV1(Contract):
 
 
 class AgentFilePutV1(Contract):
+    """A user save. ``base_hash`` is the hash the editor read; ``None`` creates the file.
+
+    The size cap is on the encoded bytes and checked by the service (413), not by characters here.
+    """
+
     path: Annotated[str, Field(min_length=1, max_length=1024)]
-    base_hash: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
-    content: Annotated[str, Field(max_length=1_048_576)]
+    base_hash: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None
+    content: str
 
 
 class AgentToolSummaryV1(Contract):
@@ -127,3 +132,19 @@ class AgentStateV1(Contract):
     approvals: tuple[AgentApprovalViewV1, ...] = ()
     checkpoints: tuple[str, ...] = ()
     last_error_code: str | None = None
+
+
+class AgentFileV1(Contract):
+    """A workspace file as ``GET .../files`` answers: UTF-8 text, its hash, the head revision."""
+
+    path: str
+    content: str
+    sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    size: int = Field(ge=0)
+    revision: int = Field(ge=0)
+
+
+class AgentFileSavedV1(Contract):
+    path: str
+    sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    revision: int = Field(ge=0)

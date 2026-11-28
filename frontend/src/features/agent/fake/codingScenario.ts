@@ -1,5 +1,6 @@
 import { FakeAgent, type EventDraft } from "./fakeAgent";
 import { PLAN_STEPS, PLAN_TEXT, sessionTitle } from "./planScenario";
+import { sha256, WorkspaceError, WorkspaceFiles } from "./workspaceFiles";
 
 /** Thrown for a command the session cannot take now; `status` is the HTTP status to answer with. */
 export class ScenarioRefusal extends Error {
@@ -63,6 +64,20 @@ const HUNKS = {
   },
 };
 
+/** What each scripted hunk does to the virtual file it belongs to. */
+const HUNK_EDITS: Record<
+  string,
+  { path: string; search: string; replace: string }
+> = {
+  h1: { path: FILES.auth, search: "if now > exp:", replace: "if now >= exp:" },
+  h2: {
+    path: FILES.auth,
+    search: "return age > limit",
+    replace: "return age >= limit",
+  },
+  h3: { path: FILES.tokens, search: "ttl = base - 1", replace: "ttl = base" },
+};
+
 export type RestoreKind = "files" | "conversation" | "both";
 
 export interface ScenarioOptions {
@@ -98,7 +113,9 @@ export class CodingScenario {
   private turn = 0;
   private parked: Parked | null = null;
   private sessionRule: string | null = null;
-  private revision = 0;
+  /** The session's virtual files; its revision counter is the scenario's workspace revision. */
+  readonly workspace = new WorkspaceFiles();
+  private lastConflict: string | null = null;
   private mode: "plan" | "act";
   private cost = 0;
   private firstText: string | null = null;
@@ -114,6 +131,12 @@ export class CodingScenario {
     plan: 0,
     checkpoint: 0,
   };
+  private get revision(): number {
+    return this.workspace.revision;
+  }
+  private set revision(value: number) {
+    this.workspace.revision = value;
+  }
   private readonly keys = new Map<string, { seq: number; turn: number }>();
 
   constructor(
@@ -178,6 +201,84 @@ export class CodingScenario {
       decision: answer.decision === "apply" ? "approved" : "rejected",
       hunks: answer.hunks ?? undefined,
     });
+  }
+
+  // --- workspace files (allowed in any status) --------------------------------------------------
+
+  readFile(path: string) {
+    return this.workspace.read(path);
+  }
+
+  /** A user save: advances the revision and emits `workspace.revision`, or emits one `workspace.conflict`. */
+  saveFile(path: string, content: string, baseHash: string | null) {
+    try {
+      const result = this.workspace.save(path, content, baseHash);
+      this.lastConflict = null;
+      if (result.changed)
+        this.emit([
+          {
+            type: "workspace.revision",
+            turn: this.turn,
+            payload: {
+              revision: result.revision,
+              author: "user",
+              changed_paths: [path],
+              checkpoint_id: null,
+            },
+          },
+        ]);
+      return {
+        path: result.path,
+        sha256: result.sha256,
+        revision: result.revision,
+      };
+    } catch (error) {
+      if (
+        error instanceof WorkspaceError &&
+        error.code === "workspace_conflict"
+      )
+        this.noteConflict(error.extra as never);
+      throw error;
+    }
+  }
+
+  /** Test hook: the agent changes a file now; the revision event goes out on the normal timer. */
+  agentEdit(path: string, content: string) {
+    const result = this.workspace.agentWrite(path, content);
+    this.lastConflict = null;
+    this.emit([
+      {
+        type: "workspace.revision",
+        turn: this.turn,
+        payload: {
+          revision: result.revision,
+          author: "agent",
+          changed_paths: [path],
+          checkpoint_id: null,
+        },
+      },
+    ]);
+    return result;
+  }
+
+  private noteConflict(info: {
+    path: string;
+    expected_hash: string | null;
+    actual_hash: string | null;
+    author_of_actual: "agent" | "user";
+  }) {
+    // The event schema wants two hashes; an absent file counts as empty content.
+    const empty = sha256("");
+    const payload = {
+      path: info.path,
+      expected_hash: info.expected_hash ?? empty,
+      actual_hash: info.actual_hash ?? empty,
+      author_of_actual: info.author_of_actual,
+    };
+    const key = JSON.stringify(payload);
+    if (key === this.lastConflict) return;
+    this.lastConflict = key;
+    this.emit([{ type: "workspace.conflict", turn: this.turn, payload }]);
   }
 
   /** Switches between plan and act; only when nothing is running. */
@@ -642,6 +743,12 @@ export class CodingScenario {
         .map((f) => f.path);
       this.checkpoints.push({ id: checkpointId, revision: this.revision });
       this.applied.push({ revision: this.revision, paths });
+      for (const id of applied) {
+        const edit = HUNK_EDITS[id];
+        if (edit)
+          this.workspace.agentReplace(edit.path, edit.search, edit.replace);
+      }
+      this.lastConflict = null;
       out.push(
         {
           type: "workspace.revision",

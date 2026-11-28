@@ -4,6 +4,7 @@ import {
   CodingScenario,
   ScenarioRefusal,
 } from "./src/features/agent/fake/codingScenario";
+import { WorkspaceError } from "./src/features/agent/fake/workspaceFiles";
 import { scenarioSessionId } from "./src/features/agent/fake/planScenario";
 import { FakeAgent } from "./src/features/agent/fake/fakeAgent";
 import { toSseFrame } from "./src/features/agent/fake/fakeEventSource";
@@ -19,6 +20,7 @@ const RECORDED: Record<string, { session_id: string; events: AgentEvent[] }> = {
 };
 const CODING_ID = "10000000-0000-4000-8000-0000000000c1";
 const PLAN_ID = "10000000-0000-4000-8000-0000000000c2";
+const FILES_API = /^\/api\/v1\/agent-sessions\/([^/]+)\/files$/;
 const API =
   /^\/api\/v1\/agent-sessions\/([^/]+)\/(events|stream|messages|interrupt|cancel|mode|checkpoints\/[^/]+\/restore|approvals\/[^/]+|patches\/[^/]+)$/;
 
@@ -27,6 +29,8 @@ const API =
  * Control routes (fixture server only): `POST /__fake-agent/start/<name>` begins a script (a recorded
  * session, or `coding` for the interactive one), `POST /__fake-agent/disconnect` cuts open streams,
  * `POST /__fake-agent/reset` sends `stream.reset`. `start/plan` begins the coding script in plan mode.
+ * `POST /__fake-agent/agent-edit` (`{session_id?, path, content}`) makes the agent change a file at once.
+ * `GET`/`PUT /api/v1/agent-sessions/<id>/files` read and save the session's virtual workspace files.
  * `GET /api/v1/agent-sessions` lists the sessions started so far, newest first.
  */
 export function fixtureAgent(stepMs = 40): Plugin {
@@ -116,6 +120,73 @@ export function fixtureAgent(stepMs = 40): Plugin {
             }
             if (action === "disconnect") for (const s of sockets) s.destroy();
             return json(res, 202, {});
+          }
+          if (
+            url.pathname === "/__fake-agent/agent-edit" &&
+            req.method === "POST"
+          ) {
+            void readJson(req).then((body) => {
+              const id =
+                typeof body.session_id === "string"
+                  ? body.session_id
+                  : started.at(-1);
+              const scenario = id ? scenarios.get(id) : undefined;
+              if (!scenario)
+                return json(res, 404, { code: "agent_session_unavailable" });
+              try {
+                const { sha256, revision } = scenario.agentEdit(
+                  String(body.path ?? ""),
+                  String(body.content ?? ""),
+                );
+                json(res, 202, { sha256, revision });
+              } catch (error) {
+                if (error instanceof WorkspaceError)
+                  return json(res, error.status, error.body);
+                throw error;
+              }
+            });
+            return;
+          }
+          const filesMatch = FILES_API.exec(url.pathname);
+          if (filesMatch) {
+            const scenario = scenarios.get(filesMatch[1]!);
+            if (!scenario)
+              return json(res, 404, { code: "agent_session_unavailable" });
+            if (req.method === "GET") {
+              try {
+                return json(
+                  res,
+                  200,
+                  scenario.readFile(url.searchParams.get("path") ?? ""),
+                );
+              } catch (error) {
+                if (error instanceof WorkspaceError)
+                  return json(res, error.status, error.body);
+                throw error;
+              }
+            }
+            if (req.method === "PUT") {
+              void readJson(req).then((body) => {
+                try {
+                  const base = body.base_hash;
+                  json(
+                    res,
+                    200,
+                    scenario.saveFile(
+                      String(body.path ?? ""),
+                      body.content as string,
+                      typeof base === "string" ? base : null,
+                    ),
+                  );
+                } catch (error) {
+                  if (error instanceof WorkspaceError)
+                    return json(res, error.status, error.body);
+                  throw error;
+                }
+              });
+              return;
+            }
+            return json(res, 405, { code: "method_not_allowed" });
           }
           if (url.pathname === "/api/v1/agent-sessions") {
             if (req.method === "GET") {

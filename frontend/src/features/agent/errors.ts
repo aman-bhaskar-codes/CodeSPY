@@ -12,8 +12,19 @@ export interface CommandProblem {
 }
 
 /** Turns what a command or a fetch threw into one message and what the panel should do about it. */
+const BY_CODE: Record<string, string> = {
+  sensitive_path: "Credential files are not opened or changed here.",
+  file_not_found: "That file does not exist in the workspace.",
+  file_too_large: "That file is larger than 1 MiB and cannot be edited here.",
+  not_text: "That file is not text and cannot be edited here.",
+  path_rejected: "That path is not allowed in the workspace.",
+  restore_in_progress: "A restore is running. Try again in a moment.",
+};
+
 export function describeProblem(error: unknown): CommandProblem {
   if (error instanceof ApiError) {
+    const known = BY_CODE[error.code];
+    if (known) return { message: known, fatal: false, stale: false };
     switch (error.status) {
       case 401:
         return {

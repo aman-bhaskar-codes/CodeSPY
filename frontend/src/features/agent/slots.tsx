@@ -63,6 +63,8 @@ function withRefresh(
     interrupt: guard(commands.interrupt),
     setMode: guard(commands.setMode),
     restoreCheckpoint: guard(commands.restoreCheckpoint),
+    readFile: commands.readFile,
+    writeFile: commands.writeFile,
   };
 }
 

@@ -2,10 +2,13 @@
 
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from app.contracts.agent_session import (
     AgentApprovalDecisionV1,
+    AgentFilePutV1,
+    AgentFileSavedV1,
+    AgentFileV1,
     AgentMessageRequestV1,
     AgentModeRequestV1,
     AgentPatchDecisionV1,
@@ -17,6 +20,7 @@ from app.domain.scope import TenantContext
 from app.models.agent_tables import agent_sessions
 from app.services.agent.commands import AgentCommands
 from app.services.agent.event_log import AgentEventLog, Waiter, tail
+from app.services.agent.files import FileError, FileSaveConflict, WorkspaceFiles
 from app.services.agent.sessions import AgentSessionService
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -181,5 +185,60 @@ def register_agent_routes(
             ctx = await resource_context(request, agent_sessions, session_id, write=True)
             await commands.restore_checkpoint(ctx, session_id, checkpoint_id, body.restore)
             return JSONResponse(status_code=202, content={})
+
+        files = WorkspaceFiles(commands)
+
+        def refused(status: int, code: str, **extra: Any) -> JSONResponse:
+            return JSONResponse(
+                status_code=status,
+                content={
+                    "schema_version": 1,
+                    "code": code,
+                    "message": code.replace("_", " "),
+                    "request_id": str(uuid4()),
+                    "retryable": False,
+                    **extra,
+                },
+            )
+
+        @app.get("/api/v1/agent-sessions/{session_id}/files")
+        async def read_agent_file(request: Request, session_id: UUID, path: str) -> JSONResponse:
+            ctx = await resource_context(request, agent_sessions, session_id)
+            try:
+                view = await files.read(ctx, session_id, path)
+            except FileError as e:
+                return refused(e.status, e.code)
+            return JSONResponse(
+                content=AgentFileV1(
+                    path=view.path,
+                    content=view.content,
+                    sha256=view.sha256,
+                    size=view.size,
+                    revision=view.revision,
+                ).model_dump(mode="json")
+            )
+
+        @app.put("/api/v1/agent-sessions/{session_id}/files")
+        async def write_agent_file(request: Request, session_id: UUID) -> JSONResponse:
+            body = await json_body(request, AgentFilePutV1, 8 * 1024 * 1024)
+            ctx = await resource_context(request, agent_sessions, session_id, write=True)
+            try:
+                saved = await files.write(ctx, session_id, body.path, body.content, body.base_hash)
+            except FileError as e:
+                return refused(e.status, e.code)
+            except FileSaveConflict as c:
+                return refused(
+                    409,
+                    "workspace_conflict",
+                    path=c.path,
+                    expected_hash=c.expected,
+                    actual_hash=c.actual,
+                    author_of_actual=c.author,
+                )
+            return JSONResponse(
+                content=AgentFileSavedV1(
+                    path=saved.path, sha256=saved.sha256, revision=saved.revision
+                ).model_dump(mode="json")
+            )
 
     return service

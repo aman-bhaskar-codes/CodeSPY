@@ -167,3 +167,111 @@ test("a checkpoint is restored for the conversation and files, and the session l
     agent(page).getByRole("article", { name: /Checkpoint:/ }),
   ).toContainText("restored: both");
 });
+
+test("a file is edited and saved, and a stale save is refused with exactly one conflict", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  test.skip(
+    skip,
+    "Owned real-backend fixture with the local scripted agent required",
+  );
+  const PATH = "backend/app/tokens.py";
+  await startSession(page, "act");
+  const id = new URL(page.url()).searchParams.get("agent");
+  const files = `/api/v1/agent-sessions/${id}/files`;
+  const csrf = (await (await page.request.get("/api/v1/session")).json())
+    .csrf_token;
+  const headers = { "X-CSRF-Token": csrf, Origin: new URL(page.url()).origin };
+  const original = await (
+    await page.request.get(`${files}?path=${encodeURIComponent(PATH)}`)
+  ).json();
+  expect(original.content).toContain("base - 1");
+
+  await agent(page).getByRole("button", { name: "Workspace files" }).click();
+  const dialog = page.getByRole("dialog", { name: "Workspace files" });
+  await dialog.getByLabel(/Open a file by path/).fill(PATH);
+  await dialog.getByRole("button", { name: "Open" }).click();
+  const editing = page.getByRole("dialog", { name: `Edit ${PATH}` });
+  await expect(
+    editing.getByRole("region", { name: `Editing ${PATH}` }),
+  ).toBeVisible();
+  await expect(editing.getByRole("button", { name: "Save" })).toBeDisabled(); // opening changes nothing
+
+  // First save: a plain edit through the editor (wait for Monaco to show the file before typing).
+  await expect(page.locator(".monaco-editor .view-lines")).toContainText(
+    "Token lifetimes",
+  );
+  await page.locator(".monaco-editor .view-line").first().click();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.type("# first edit by the person");
+  await expect(editing.getByText("Unsaved changes")).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+S");
+  await expect(
+    editing.getByText(/Saved \(workspace revision \d+\)\./),
+  ).toBeVisible();
+  const saved = await (
+    await page.request.get(`${files}?path=${encodeURIComponent(PATH)}`)
+  ).json();
+  expect(saved.content).toBe("# first edit by the person");
+
+  // Someone else writes the file with the current hash; the open editor is now stale.
+  const other = await page.request.put(files, {
+    headers,
+    data: {
+      path: PATH,
+      content: "# written elsewhere",
+      base_hash: saved.sha256,
+    },
+  });
+  expect(other.status()).toBe(200);
+  await page.locator(".monaco-editor .view-line").first().click();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.type("# second edit, from a stale base");
+  await expect(editing.getByText("Unsaved changes")).toBeVisible();
+  await editing.getByRole("button", { name: "Save" }).click();
+  const conflict = editing.getByRole("region", {
+    name: "Resolve the conflict",
+  });
+  await expect(conflict).toBeVisible();
+  await expect(
+    conflict
+      .getByRole("heading", { name: "In the workspace now" })
+      .locator("xpath=following-sibling::pre"),
+  ).toContainText("# written elsewhere");
+  expect(
+    (
+      await (
+        await page.request.get(`${files}?path=${encodeURIComponent(PATH)}`)
+      ).json()
+    ).content,
+  ).toBe("# written elsewhere");
+
+  const events = await (
+    await page.request.get(
+      `/api/v1/agent-sessions/${id}/events?after=0&limit=500`,
+    )
+  ).json();
+  expect(
+    events.items.filter(
+      (e: { type: string }) => e.type === "workspace.conflict",
+    ),
+  ).toHaveLength(1);
+  expect(
+    events.items.filter(
+      (e: { type: string }) => e.type === "workspace.revision",
+    ),
+  ).toHaveLength(2);
+
+  await conflict.getByRole("button", { name: "Keep mine" }).click();
+  await expect(
+    editing.getByText(/Saved \(workspace revision \d+\)\./),
+  ).toBeVisible();
+  expect(
+    (
+      await (
+        await page.request.get(`${files}?path=${encodeURIComponent(PATH)}`)
+      ).json()
+    ).content,
+  ).toBe("# second edit, from a stale base");
+});

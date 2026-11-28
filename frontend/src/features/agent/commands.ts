@@ -27,11 +27,35 @@ export interface AgentCommands {
   ) => Promise<void>;
   interrupt: (sessionId: string) => Promise<void>;
   setMode: (sessionId: string, mode: "plan" | "act") => Promise<void>;
+  readFile: (sessionId: string, path: string) => Promise<WorkspaceFile>;
+  writeFile: (sessionId: string, save: FileSave) => Promise<SavedFile>;
   restoreCheckpoint: (
     sessionId: string,
     checkpointId: string,
     restore: RestoreScope,
   ) => Promise<void>;
+}
+
+/** A workspace file as the server holds it. */
+export interface WorkspaceFile {
+  path: string;
+  content: string;
+  sha256: string;
+  size: number;
+  revision: number;
+}
+
+/** A save: `base_hash` is the hash the edit started from (null creates a new file). */
+export interface FileSave {
+  path: string;
+  content: string;
+  base_hash: string | null;
+}
+
+export interface SavedFile {
+  path: string;
+  sha256: string;
+  revision: number;
 }
 
 export type RestoreScope = "files" | "conversation" | "both";
@@ -115,6 +139,16 @@ export function createAgentCommands(csrf: string): AgentCommands {
       post(`${path(sessionId)}/patches/${encodeURIComponent(patchId)}`, answer),
     interrupt: (sessionId) => post(`${path(sessionId)}/interrupt`),
     setMode: (sessionId, mode) => post(`${path(sessionId)}/mode`, { mode }),
+    readFile: (sessionId, file) =>
+      request<WorkspaceFile>(
+        `${path(sessionId)}/files?path=${encodeURIComponent(file)}`,
+      ),
+    writeFile: (sessionId, save) =>
+      request<SavedFile>(`${path(sessionId)}/files`, {
+        method: "PUT",
+        headers: mutationHeaders(csrf),
+        body: JSON.stringify(save),
+      }),
     restoreCheckpoint: (sessionId, checkpointId, restore) =>
       post(
         `${path(sessionId)}/checkpoints/${encodeURIComponent(checkpointId)}/restore`,

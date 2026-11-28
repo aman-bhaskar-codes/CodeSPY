@@ -34,6 +34,8 @@ export class ApiError extends Error {
     readonly code: string,
     /** Seconds the server asked the client to wait (a 429's `Retry-After`), when it said. */
     readonly retryAfter?: number,
+    /** The error answer's fields, for the few that carry more than a code (a save conflict names the other author). */
+    readonly body: Record<string, unknown> = {},
   ) {
     super(code);
   }
@@ -67,13 +69,15 @@ export async function request<T>(
       response.status === 401
     )
       window.dispatchEvent(new Event("codespy:access-required"));
-    const value = (await response.json().catch(() => ({}))) as {
-      code?: string;
-    };
+    const value = (await response.json().catch(() => ({}))) as Record<
+      string,
+      unknown
+    >;
     throw new ApiError(
       response.status,
-      value.code ?? "request_failed",
+      typeof value.code === "string" ? value.code : "request_failed",
       retryAfterSeconds(response),
+      value,
     );
   }
   const value = response.status === 204 ? undefined : await response.json();

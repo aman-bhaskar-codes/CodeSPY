@@ -283,6 +283,67 @@ describe("the coding scenario", () => {
     });
   });
 
+  describe("workspace files", () => {
+    it("applies only the approved hunks to the virtual files, as the agent", () => {
+      const s = start();
+      asked(s);
+      expect(s.workspace.peek("backend/app/auth.py")).toContain(
+        "if now > exp:",
+      );
+      s.decidePatch("patch1", { decision: "apply", hunks: ["h1"] });
+      s.agent.run();
+      const auth = s.workspace.peek("backend/app/auth.py")!;
+      expect(auth).toContain("if now >= exp:");
+      expect(auth).toContain("return age > limit");
+      expect(s.workspace.peek("backend/app/tokens.py")).toContain(
+        "ttl = base - 1",
+      );
+      expect(s.workspace.authorOf("backend/app/auth.py")).toBe("agent");
+      expect(s.workspace.authorOf("backend/app/tokens.py")).toBe("user");
+      expect(s.readFile("backend/app/auth.py").revision).toBe(1);
+      s.resolveApproval("a2", { decision: "approved" });
+      s.agent.run();
+      s.decidePatch("patch2", { decision: "apply" });
+      s.agent.run();
+      expect(s.workspace.peek("backend/app/tokens.py")).toContain(
+        "ttl = base\n",
+      );
+      expect(s.workspace.peek("backend/app/auth.py")).toContain(
+        "return age > limit",
+      );
+      expect(s.readFile("backend/app/tokens.py").revision).toBe(2);
+    });
+
+    it("keeps revisions consistent between agent patches and user saves and validates every event", () => {
+      const s = start();
+      asked(s);
+      s.decidePatch("patch1", { decision: "apply" });
+      s.agent.run();
+      const auth = s.readFile("backend/app/auth.py");
+      expect(auth.content).toContain("return age >= limit");
+      s.saveFile("backend/app/auth.py", auth.content + "# note\n", auth.sha256);
+      expect(() =>
+        s.saveFile("backend/app/auth.py", "stale", auth.sha256),
+      ).toThrow(expect.objectContaining({ status: 409 }));
+      s.agent.run();
+      const revisions = s.agent.delivered
+        .filter((e) => e.type === "workspace.revision")
+        .map((e) => (e.payload as { revision: number }).revision);
+      expect(revisions).toEqual([1, 2]);
+      expect(
+        s.agent.delivered.find((e) => e.type === "workspace.conflict")!.payload,
+      ).toMatchObject({ author_of_actual: "user" });
+      s.agent.delivered.forEach((event) => {
+        expect(envelope(event), JSON.stringify(envelope.errors)).toBe(true);
+        const check = payloads.get(event.type)!;
+        expect(
+          check(event.payload),
+          `${event.type} ${JSON.stringify(check.errors)}`,
+        ).toBe(true);
+      });
+    });
+  });
+
   describe("modes", () => {
     it("changes mode when idle and refuses while running", () => {
       const s = start();
