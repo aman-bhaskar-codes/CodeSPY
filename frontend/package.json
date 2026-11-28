@@ -18,6 +18,7 @@
     "test:e2e": "playwright test",
     "dev:fixture": "vite --config vite.config.fixture.ts",
     "test:e2e:fixture": "playwright test --config playwright.fixture.config.ts",
+    "test:e2e:csp": "playwright test --config playwright.csp.config.ts",
     "codegen:api": "openapi-ts -i ../backend/openapi.json -o src/api/generated -c @hey-api/client-fetch",
     "codegen:agent": "node scripts/generate-agent-types.mjs"
   },

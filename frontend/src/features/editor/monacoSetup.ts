@@ -56,12 +56,61 @@ export function setupMonaco(): typeof monaco {
   return monaco;
 }
 
+/**
+ * Monaco only accepts `#rrggbb` (or `#rrggbbaa`). The design tokens may be written short (`#ccc`, which the
+ * production build's CSS minifier produces), as `rgb(...)` or as a named colour, so they are turned into the
+ * long form first; a value that is not a colour falls back.
+ */
+export function toHex(value: string, fallback: string): string {
+  const text = value.trim();
+  if (/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(text)) return text;
+  const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])([0-9a-f])?$/i.exec(text);
+  if (short)
+    return (
+      "#" +
+      short
+        .slice(1)
+        .filter((digit) => digit !== undefined)
+        .map((digit) => digit + digit)
+        .join("")
+    );
+  const rgb = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/i.exec(text);
+  if (rgb)
+    return (
+      "#" +
+      rgb
+        .slice(1, 4)
+        .map((n) => Math.min(255, Number(n)).toString(16).padStart(2, "0"))
+        .join("")
+    );
+  if (typeof document !== "undefined" && text) {
+    // A named colour: let the browser say what it is.
+    const probe = document.createElement("span");
+    probe.style.color = text;
+    if (probe.style.color) {
+      document.body.appendChild(probe);
+      const computed = getComputedStyle(probe).color;
+      probe.remove();
+      const named = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/i.exec(computed);
+      if (named)
+        return (
+          "#" +
+          named
+            .slice(1, 4)
+            .map((n) => Number(n).toString(16).padStart(2, "0"))
+            .join("")
+        );
+    }
+  }
+  return fallback;
+}
+
 function token(name: string, fallback: string): string {
   if (typeof document === "undefined") return fallback;
   const value = getComputedStyle(document.documentElement)
     .getPropertyValue(name)
     .trim();
-  return value || fallback;
+  return toHex(value, fallback);
 }
 
 /** The editor's colours come from the design tokens, so the editor follows the workbench theme. */
