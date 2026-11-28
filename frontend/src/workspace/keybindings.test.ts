@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_BINDINGS,
   KeybindingRegistry,
+  chordFromEvent,
   displayKey,
   parseKey,
   type KeyContext,
@@ -94,4 +95,21 @@ describe("keybindings", () => {
       "file.quickOpen",
     ]);
   });
+});
+
+it("records a chord from a key press, refusing bare keys and lone modifiers", () => {
+  expect(chordFromEvent(press({ key: "e", code: "KeyE", ctrlKey: true }))).toBe(
+    "Mod+E",
+  );
+  expect(
+    chordFromEvent(
+      press({ key: "k", code: "KeyK", metaKey: true, shiftKey: true }),
+    ),
+  ).toBe("Mod+Shift+K");
+  expect(chordFromEvent(press({ key: "F4" }))).toBe("F4");
+  expect(chordFromEvent(press({ key: "e", code: "KeyE" }))).toBeNull();
+  expect(chordFromEvent(press({ key: "Control", ctrlKey: true }))).toBeNull();
+  expect(
+    chordFromEvent(press({ key: "Enter", ctrlKey: true, code: "Enter" })),
+  ).toBeNull();
 });

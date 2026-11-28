@@ -37,6 +37,7 @@ export const DEFAULT_BINDINGS: readonly BindingDefinition[] = [
   { id: "symbol.goto", keys: ["Mod+Shift+O"], when: ["!dialog", "file"] },
   { id: "search.find", keys: ["Mod+Shift+F"], when: ["!dialog"] },
   { id: "editor.split", keys: ["Mod+\\"], when: ["!dialog", "file"] },
+  { id: "settings.keyboard", keys: ["Mod+,"], when: ["!dialog"] },
   { id: "workbench.nextPart", keys: ["F6"], when: ["!dialog"] },
   { id: "workbench.previousPart", keys: ["Shift+F6"], when: ["!dialog"] },
 ];
@@ -100,6 +101,17 @@ function holds(
     const name = (negated ? term.slice(1) : term) as keyof KeyContext;
     return negated ? !context[name] : Boolean(context[name]);
   });
+}
+
+/** Whether two when-clauses can both hold at once (neither requires the opposite of a flag the other requires). */
+function overlap(
+  a: readonly string[] | undefined,
+  b: readonly string[] | undefined,
+): boolean {
+  const left = a ?? [];
+  const right = b ?? [];
+  const opposite = (x: string, y: string) => x === `!${y}` || y === `!${x}`;
+  return !left.some((x) => right.some((y) => opposite(x, y)));
 }
 
 export type Platform = "mac" | "other";
@@ -215,15 +227,48 @@ export class KeybindingRegistry {
     const out: { key: string; ids: string[] }[] = [];
     for (const [key, group] of byKey) {
       const clashing = group.filter((a, i) =>
-        group.some(
-          (b, j) =>
-            i !== j &&
-            JSON.stringify(a.when ?? []) === JSON.stringify(b.when ?? []),
-        ),
+        group.some((b, j) => i !== j && overlap(a.when, b.when)),
       );
       if (clashing.length > 1)
         out.push({ key, ids: clashing.map((b) => b.id) });
     }
     return out;
   }
+}
+
+/** What each command is called where the person can change its keys. */
+export const COMMAND_LABELS: Record<string, string> = {
+  "view.toggleSidebar": "Toggle explorer",
+  "view.togglePanel": "Toggle panel",
+  "view.toggleAgent": "Toggle agent panel",
+  "workbench.commandPalette": "Command palette",
+  "file.quickOpen": "Go to file",
+  "symbol.goto": "Go to symbol in file",
+  "search.find": "Find in files",
+  "editor.split": "Split editor",
+  "settings.keyboard": "Keyboard shortcuts",
+  "workbench.nextPart": "Next part of the workbench",
+  "workbench.previousPart": "Previous part of the workbench",
+};
+
+/**
+ * The chord a key press makes, to record as a new shortcut; null when it is only a modifier, or a plain key
+ * that would stop that key from typing (a shortcut needs Ctrl or Cmd, or is a function key).
+ */
+export function chordFromEvent(event: KeyboardEvent): string | null {
+  if (["Control", "Meta", "Alt", "Shift"].includes(event.key)) return null;
+  const mod = event.ctrlKey || event.metaKey;
+  const name = /^F\d{1,2}$/.test(event.key)
+    ? event.key
+    : /^Key[A-Z]$/.test(event.code)
+      ? event.code.slice(3)
+      : /^Digit\d$/.test(event.code)
+        ? event.code.slice(5)
+        : event.key.length === 1
+          ? event.key.toUpperCase()
+          : "";
+  if (!name) return null;
+  if (!mod && !/^F\d{1,2}$/.test(name)) return null;
+  const chord = `${mod ? "Mod+" : ""}${event.altKey ? "Alt+" : ""}${event.shiftKey ? "Shift+" : ""}${name}`;
+  return parseKey(chord) ? chord : null;
 }

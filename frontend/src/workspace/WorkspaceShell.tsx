@@ -36,10 +36,12 @@ import {
   SIDEBAR_STEP,
   useWorkbenchLayout,
 } from "./useWorkbenchLayout";
+import { KeyboardShortcuts } from "./KeyboardShortcuts";
 import {
   DEFAULT_BINDINGS,
   KeybindingRegistry,
   loadOverrides,
+  saveOverrides,
 } from "./keybindings";
 import { useWorkbenchKeys } from "./useWorkbenchKeys";
 import { useWorkbenchObserver } from "./useWorkbenchObserver";
@@ -218,9 +220,12 @@ function ShellContent({
   const theme = useTheme();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [picker, setPicker] = useState<"file" | "symbol" | null>(null);
+  const [overrides, setOverrides] =
+    useState<Record<string, readonly string[]>>(loadOverrides);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const registry = useMemo(
-    () => new KeybindingRegistry(DEFAULT_BINDINGS, loadOverrides()),
-    [],
+    () => new KeybindingRegistry(DEFAULT_BINDINGS, overrides),
+    [overrides],
   );
   const keyLabel = (id: string) => registry.display(id);
   useWorkbenchKeys(
@@ -231,6 +236,7 @@ function ShellContent({
       "view.togglePanel": layout.togglePanel,
       "view.toggleAgent": agent ? layout.toggleAgent : undefined,
       "workbench.commandPalette": () => setPaletteOpen(true),
+      "settings.keyboard": () => setSettingsOpen(true),
       "file.quickOpen": renderPicker ? () => setPicker("file") : undefined,
       "search.find": search ? showSearch : undefined,
       "editor.split": fileOpen ? onSplitEditor : undefined,
@@ -345,6 +351,13 @@ function ShellContent({
           },
         ]
       : []),
+    {
+      id: "keyboard-shortcuts",
+      title: "Preferences: Keyboard shortcuts",
+      keywords: "keybindings keys rebind",
+      shortcut: keyLabel("settings.keyboard"),
+      run: () => setSettingsOpen(true),
+    },
     {
       id: "toggle-theme",
       title: `Preferences: Switch to ${theme.theme === "dark" ? "light" : "dark"} theme`,
@@ -609,6 +622,15 @@ function ShellContent({
               document.getElementById("workspace-content")?.focus(),
             );
           })}
+        <KeyboardShortcuts
+          open={settingsOpen}
+          overrides={overrides}
+          onChange={(next) => {
+            setOverrides(next);
+            saveOverrides(next);
+          }}
+          onClose={() => setSettingsOpen(false)}
+        />
         <CommandPalette
           open={paletteOpen}
           commands={paletteCommands}
