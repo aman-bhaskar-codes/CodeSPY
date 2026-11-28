@@ -1,0 +1,246 @@
+"""The Gemini adapter for the agent, against a stand-in server: no network, no key of anyone's."""
+
+import json
+
+import httpx
+import pytest
+from app.adapters.model.gemini_agent import GeminiAgentModel, GeminiPrices, build_body
+from app.ports.agent_model import (
+    Finished,
+    ModelMessage,
+    ModelRequest,
+    ModelToolCall,
+    ModelToolSpec,
+    ModelUnavailable,
+    TextDelta,
+    ToolCallRequested,
+)
+from pydantic import SecretStr
+
+KEY = "AIza-test-key-not-real"
+TOOL = ModelToolSpec(
+    "read_file",
+    "Read a file",
+    {"type": "object", "properties": {"path": {"type": "string"}}, "additionalProperties": False},
+)
+
+
+def sse(*events: dict) -> bytes:
+    return b"".join(b"data: " + json.dumps(e).encode() + b"\r\n\r\n" for e in events)
+
+
+def model(handler, **kw) -> GeminiAgentModel:
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    return GeminiAgentModel(SecretStr(KEY), client=client, **kw)
+
+
+async def collect(m: GeminiAgentModel, request: ModelRequest):
+    return [event async for event in m.stream(request)]
+
+
+def ask(**kw) -> ModelRequest:
+    base = {
+        "system": "be brief",
+        "messages": (ModelMessage("user", "hi"),),
+        "tools": (TOOL,),
+    }
+    return ModelRequest(**{**base, **kw})
+
+
+def test_the_body_carries_system_tools_and_no_thinking():
+    body = build_body(ask(max_tokens=500))
+    assert body["systemInstruction"] == {"parts": [{"text": "be brief"}]}
+    assert body["generationConfig"] == {
+        "maxOutputTokens": 500,
+        "thinkingConfig": {"thinkingBudget": 0},
+    }
+    declaration = body["tools"][0]["functionDeclarations"][0]
+    assert declaration["name"] == "read_file"
+    assert declaration["parametersJsonSchema"]["additionalProperties"] is False
+    assert body["contents"] == [{"role": "user", "parts": [{"text": "hi"}]}]
+
+
+def test_tool_results_are_paired_with_their_calls_and_grouped():
+    messages = (
+        ModelMessage("user", "look"),
+        ModelMessage(
+            "assistant",
+            "reading",
+            tool_calls=(
+                ModelToolCall("a", "read_file", '{"path": "x"}'),
+                ModelToolCall("b", "read_file", '{"path": "y"}'),
+            ),
+        ),
+        ModelMessage("tool", "X", tool_call_id="a"),
+        ModelMessage("tool", "Y", tool_call_id="b"),
+        ModelMessage("user", "thanks"),
+    )
+    contents = build_body(ask(messages=messages))["contents"]
+    assert [c["role"] for c in contents] == ["user", "model", "user"]
+    assert contents[1]["parts"][2]["functionCall"] == {"name": "read_file", "args": {"path": "y"}}
+    answers = contents[2]["parts"]
+    assert [p["functionResponse"]["name"] for p in answers[:2]] == ["read_file", "read_file"]
+    assert answers[0]["functionResponse"]["response"] == {"result": "X"}
+    assert answers[2] == {"text": "thanks"}  # the next user turn joins the same content
+
+
+def test_a_tool_result_without_its_call_is_refused():
+    with pytest.raises(ValueError):
+        build_body(ask(messages=(ModelMessage("tool", "X", tool_call_id="nope"),)))
+
+
+async def test_text_calls_usage_and_cost_come_out_in_order():
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["url"], seen["headers"], seen["body"] = (
+            str(request.url),
+            request.headers,
+            request.content,
+        )
+        return httpx.Response(
+            200,
+            content=sse(
+                {"candidates": [{"content": {"parts": [{"text": "Let me "}]}}]},
+                {"candidates": [{"content": {"parts": [{"text": "look."}]}}]},
+                {
+                    "candidates": [
+                        {
+                            "content": {
+                                "parts": [
+                                    {
+                                        "functionCall": {
+                                            "name": "read_file",
+                                            "args": {"path": "a.py"},
+                                        }
+                                    }
+                                ]
+                            },
+                            "finishReason": "STOP",
+                        }
+                    ],
+                    "usageMetadata": {
+                        "promptTokenCount": 1000,
+                        "candidatesTokenCount": 200,
+                        "cachedContentTokenCount": 100,
+                    },
+                },
+            ),
+        )
+
+    events = await collect(model(handler, prices=GeminiPrices(1.0, 2.0)), ask(profile="fast"))
+    assert [type(e) for e in events] == [TextDelta, TextDelta, ToolCallRequested, Finished]
+    assert "".join(e.text for e in events if isinstance(e, TextDelta)) == "Let me look."
+    call = events[2].call
+    assert call.name == "read_file" and json.loads(call.arguments_json) == {"path": "a.py"}
+    done = events[3]
+    assert done.stop_reason == "tool_use" and done.model_id == "gemini-2.5-flash-lite"
+    assert (done.usage.input_tokens, done.usage.output_tokens, done.usage.cache_read_tokens) == (
+        1000,
+        200,
+        100,
+    )
+    assert done.usage.cost_micros == 1000 * 1 + 200 * 2
+    # The key travels in a header, never in the address or the body.
+    assert seen["headers"]["x-goog-api-key"] == KEY
+    assert KEY not in seen["url"] and KEY.encode() not in seen["body"]
+    assert seen["url"].endswith("gemini-2.5-flash-lite:streamGenerateContent?alt=sse")
+
+
+async def test_events_split_across_network_chunks_are_reassembled():
+    payload = sse(
+        {"candidates": [{"content": {"parts": [{"text": "héllo"}]}, "finishReason": "STOP"}]}
+    )
+
+    async def chunks():
+        for i in range(0, len(payload), 7):
+            yield payload[i : i + 7]
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=chunks())
+
+    events = await collect(model(handler), ask())
+    assert [e.text for e in events if isinstance(e, TextDelta)] == ["héllo"]
+    assert events[-1].stop_reason == "end_turn"
+
+
+async def test_thought_parts_are_not_shown_and_finish_reasons_map():
+    def reply(finish, parts=None, **extra):
+        parts = parts or [{"text": "x"}]
+        return lambda _: httpx.Response(
+            200,
+            content=sse(
+                {"candidates": [{"content": {"parts": parts}, "finishReason": finish}], **extra}
+            ),
+        )
+
+    shown = await collect(
+        model(reply("STOP", [{"text": "secret thoughts", "thought": True}, {"text": "answer"}])),
+        ask(),
+    )
+    assert [e.text for e in shown if isinstance(e, TextDelta)] == ["answer"]
+    assert (await collect(model(reply("MAX_TOKENS")), ask()))[-1].stop_reason == "max_tokens"
+    assert (await collect(model(reply("SAFETY")), ask()))[-1].stop_reason == "refusal"
+    assert (await collect(model(reply("OTHER")), ask()))[-1].stop_reason == "error"
+    blocked = model(
+        lambda _: httpx.Response(200, content=sse({"promptFeedback": {"blockReason": "SAFETY"}}))
+    )
+    assert (await collect(blocked, ask()))[-1].stop_reason == "refusal"
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "retryable"),
+    [
+        (401, "model_authentication", False),
+        (403, "model_authentication", False),
+        (429, "model_rate_limited", True),
+        (503, "model_unavailable", True),
+        (400, "model_request_rejected", False),
+    ],
+)
+async def test_failures_are_reported_without_the_key_or_the_body(status, code, retryable):
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(status, json={"error": {"message": f"bad key {KEY}"}})
+
+    with pytest.raises(ModelUnavailable) as raised:
+        await collect(model(handler), ask())
+    assert (raised.value.code, raised.value.retryable) == (code, retryable)
+    assert KEY not in str(raised.value) and KEY not in repr(raised.value)
+
+
+async def test_transport_trouble_and_in_stream_errors_and_oversize_events():
+    def timeout(_: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow")
+
+    def down(_: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("no route")
+
+    for handler, code in ((timeout, "model_timeout"), (down, "model_unreachable")):
+        with pytest.raises(ModelUnavailable) as raised:
+            await collect(model(handler), ask())
+        assert raised.value.code == code and raised.value.retryable
+
+    failed = model(lambda _: httpx.Response(200, content=sse({"error": {"code": 500}})))
+    with pytest.raises(ModelUnavailable) as raised:
+        await collect(failed, ask())
+    assert raised.value.code == "model_error"
+
+    huge = model(lambda _: httpx.Response(200, content=b"data: " + b"x" * (1024 * 1024 + 10)))
+    with pytest.raises(ModelUnavailable) as raised:
+        await collect(huge, ask())
+    assert raised.value.code == "model_response_too_large"
+
+
+async def test_a_request_that_cannot_be_built_is_not_sent():
+    sent = []
+    m = model(lambda r: sent.append(r) or httpx.Response(200))
+    bad = ask(messages=(ModelMessage("tool", "X", tool_call_id="nope"),))
+    with pytest.raises(ModelUnavailable) as raised:
+        await collect(m, bad)
+    assert raised.value.code == "model_request_invalid" and not raised.value.retryable
+    assert sent == []
+
+
+def test_an_empty_key_is_refused():
+    with pytest.raises(ValueError):
+        GeminiAgentModel(SecretStr(""))

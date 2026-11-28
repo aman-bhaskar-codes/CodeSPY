@@ -200,3 +200,32 @@ async def test_a_whole_session_runs_through_the_local_wiring(factory, tmp_path):
     )
     assert b"base - 1" not in await local.sandbox.read_bytes(handle, TOKENS_FILE)
     assert b"now >= exp" in await local.sandbox.read_bytes(handle, AUTH_FILE)
+
+
+async def test_an_injected_model_replaces_the_demo_one_and_the_real_tools_fit_gemini(
+    factory, tmp_path
+):
+    """The loop offers its real tools to whatever model it is given; Gemini's request must accept them all."""
+    from app.adapters.model.gemini_agent import build_body
+    from app.adapters.model.scripted import ScriptedAgentModel, ScriptedTurn
+
+    world = await build_world(factory, tmp_path, [], mode="act")
+    model = ScriptedAgentModel([ScriptedTurn(text="hello from the injected model")])
+    local = build_local_agent(factory, bytes(range(32)), model=model)
+    org, sid = world.ctx.org_id, world.session.id
+    try:
+        await local.commands.send_message(world.ctx, sid, "hi", request_key="k")
+        for _ in range(100):
+            if model.requests:
+                break
+            await asyncio.sleep(0.1)
+        assert model.requests, "the injected model was never asked"
+        request = model.requests[0]
+        assert {t.name for t in request.tools} >= {"read_file", "apply_patch", "run_command"}
+        body = build_body(request)  # every real tool schema goes through
+        names = [d["name"] for d in body["tools"][0]["functionDeclarations"]]
+        assert names and all(0 < len(n) <= 64 and n.replace("_", "").isalnum() for n in names)
+        json.dumps(body)
+        assert org and sid
+    finally:
+        await local.scheduler.aclose()

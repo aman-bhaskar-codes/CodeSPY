@@ -4,7 +4,7 @@ It needs just the owned PostgreSQL (no emulator, no queues, no admission image):
 database to the current head, creates one repository with a sealed demo snapshot, and serves the API with
 the scripted local agent (a rule-based stand-in for the model over a demo workspace). Not for deployment.
 
-    python scripts/agent_local.py --env-file <owned env file> [--ids-out ids.env]
+    python scripts/agent_local.py --env-file <owned env file> [--ids-out ids.env] [--model gemini]
 
 It prints ``CODESPY_E2E_REPOSITORY=... CODESPY_E2E_SNAPSHOT=...`` for the browser test, then serves on
 127.0.0.1:8000. Run the frontend with ``npm --prefix frontend run dev`` (it proxies /api to port 8000).
@@ -12,6 +12,7 @@ It prints ``CODESPY_E2E_REPOSITORY=... CODESPY_E2E_SNAPSHOT=...`` for the browse
 
 import argparse
 import asyncio
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -34,6 +35,29 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine  # no
 
 from scripts import phase2_db as harness  # noqa: E402
 from scripts.phase2_local import seed_demo_snapshot  # noqa: E402
+
+
+def agent_model(kind: str):
+    """The scripted demo model, or Gemini with the owner's own key (never read from any file here)."""
+    if kind == "scripted":
+        return None
+    from pydantic import SecretStr
+
+    from app.adapters.model.gemini_agent import DEFAULT_MODELS, GeminiAgentModel
+
+    if os.environ.get("CODESPY_LIVE_GEMINI") != "1":
+        raise SystemExit(
+            "Gemini sends the conversation and the demo repository's files to Google. "
+            "Set CODESPY_LIVE_GEMINI=1 to allow it."
+        )
+    key = os.environ.get("GEMINI_API_KEY", "")
+    if not key:
+        raise SystemExit("Set GEMINI_API_KEY in the environment (the owner's own key).")
+    models = {
+        profile: os.environ.get(f"GEMINI_MODEL_{profile.upper()}", default)
+        for profile, default in DEFAULT_MODELS.items()
+    }
+    return GeminiAgentModel(SecretStr(key), models=models)
 
 
 async def run(args: argparse.Namespace) -> None:
@@ -86,7 +110,7 @@ async def run(args: argparse.Namespace) -> None:
 
         api_factory = factory("p2_api", "CODESPY_TEST_APP_PASSWORD")
         broker = factory("p2_broker", "CODESPY_TEST_BROKER_PASSWORD")
-        local_agent = build_local_agent(broker)
+        local_agent = build_local_agent(broker, model=agent_model(args.model))
 
         async def ready() -> bool:
             async with api_factory() as session:
@@ -129,6 +153,7 @@ def main() -> None:
     parser.add_argument("--env-file", type=Path, required=True)
     parser.add_argument("--ids-out", type=Path)
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--model", choices=("scripted", "gemini"), default="scripted")
     asyncio.run(run(parser.parse_args()))
 
 

@@ -24,6 +24,7 @@ from app.adapters.sandbox.fake import FakeSandbox, ScriptedExec
 from app.contracts.workspace import ExecRequestV1, SnapshotRefV1
 from app.domain.scope import TenantContext
 from app.ports.agent_model import (
+    AgentModelPort,
     Finished,
     ModelEvent,
     ModelRequest,
@@ -276,12 +277,14 @@ class LocalAgent:
 
 
 def build_local_agent(
-    factory: async_sessionmaker[AsyncSession], key: bytes | None = None
+    factory: async_sessionmaker[AsyncSession],
+    key: bytes | None = None,
+    model: AgentModelPort | None = None,
 ) -> LocalAgent:
     """The agent loop, its commands and its scheduler over one database role.
 
     The commands and the loop use separate lease owners, as an API process and a worker would. The key
-    protects the events and the journal; with no key a fresh one is made, so a restart cannot read the
+    protects the events and the journal (``model`` replaces the scripted demo model); with no key a fresh one is made, so a restart cannot read the
     previous run's sessions (fine for local use).
     """
     key = key or os.urandom(32)
@@ -298,7 +301,7 @@ def build_local_agent(
         journal,
         SessionControl(factory, log, "local-worker"),
         approvals,
-        DemoAgentModel(),
+        model or DemoAgentModel(),
         sandbox,
         workspaces,
     )
