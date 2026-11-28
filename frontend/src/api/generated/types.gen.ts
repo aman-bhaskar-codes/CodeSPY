@@ -6320,6 +6320,44 @@ export type IndexCreateResponseV1Writable = {
     job: IndexJobRecordV5;
 };
 
+export type ListAgentSessionsApiV1AgentSessionsGetData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Repository Id
+         */
+        repository_id?: string | null;
+        /**
+         * Limit
+         */
+        limit?: number;
+    };
+    url: '/api/v1/agent-sessions';
+};
+
+export type ListAgentSessionsApiV1AgentSessionsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ListAgentSessionsApiV1AgentSessionsGetError = ListAgentSessionsApiV1AgentSessionsGetErrors[keyof ListAgentSessionsApiV1AgentSessionsGetErrors];
+
+export type ListAgentSessionsApiV1AgentSessionsGetResponses = {
+    /**
+     * Response List Agent Sessions Api V1 Agent Sessions Get
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type ListAgentSessionsApiV1AgentSessionsGetResponse = ListAgentSessionsApiV1AgentSessionsGetResponses[keyof ListAgentSessionsApiV1AgentSessionsGetResponses];
+
 export type CreateAgentSessionApiV1AgentSessionsPostData = {
     body?: never;
     path?: never;
