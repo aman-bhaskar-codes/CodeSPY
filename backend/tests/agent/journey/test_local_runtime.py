@@ -12,6 +12,7 @@ from app.ports.agent_model import (
     ModelMessage,
     ModelRequest,
     ModelToolCall,
+    ModelToolSpec,
     TextDelta,
     ToolCallRequested,
 )
@@ -29,10 +30,14 @@ from app.services.agent.tools.runners import parse_junit, split_report
 from tests.agent.journey.support import build_world
 
 
-async def turn(*messages: ModelMessage) -> tuple[str, list[ModelToolCall]]:
+def plan_tools():
+    return [ModelToolSpec("propose_plan", "plan", {})]
+
+
+async def turn(*messages: ModelMessage, tools=None) -> tuple[str, list[ModelToolCall]]:
     text, calls = "", []
     async for event in DemoAgentModel().stream(
-        ModelRequest("s", list(messages), [], 1000, "agent")
+        ModelRequest("s", list(messages), tools or [], 1000, "agent")
     ):
         if isinstance(event, TextDelta):
             text += event.text
@@ -71,6 +76,24 @@ async def test_it_proposes_a_patch_of_three_edits_over_the_real_hashes():
         e["expected_hash"] == hashlib.sha256(DEMO_FILES[e["path"]]).hexdigest() for e in edits
     )
     assert all(e["search"].encode() in DEMO_FILES[e["path"]] for e in edits)
+
+
+async def test_in_plan_mode_it_puts_a_plan_after_reading_and_acts_only_once_it_is_approved():
+    read = [USER, assistant(("d1a", "read_file")), result("x"), result("y")]
+    _, calls = await turn(*read, tools=plan_tools())
+    assert [c.name for c in calls] == ["propose_plan"]
+    assert len(json.loads(calls[0].arguments_json)["steps"]) == 3
+    planned = [*read, assistant(("d2n", "propose_plan")), result("The plan was approved.")]
+    _, calls = await turn(*planned)  # now in act mode: the usual script resumes with the patch
+    assert [c.name for c in calls] == ["apply_patch"]
+    text, calls = await turn(
+        *[
+            *read,
+            assistant(("d2n", "propose_plan")),
+            result("[denied] The person rejected the plan."),
+        ]
+    )
+    assert calls == [] and "will not act" in text
 
 
 async def test_a_refusal_ends_the_turn_with_a_sentence_and_no_tool():

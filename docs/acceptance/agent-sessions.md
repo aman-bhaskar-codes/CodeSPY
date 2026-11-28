@@ -49,8 +49,9 @@ The backend now serves these (migration `0054_agent_checkpoints`; tests need Pos
 
 ## Limits
 
-- **The browser has run the connected story** (start, partial patch, tests, reload) against the real API, but not yet the plan
-  mode, checkpoint and restore controls; those are covered by backend tests over HTTP and by the fixture browser tests.
+- **The browser has run all of it against the real API:** the connected story (start, partial patch, tests, reload), plan mode
+  with approval, checkpoint compare and restore, and the sessions list. The model there is a rule-based stand-in; a real model
+  has not been connected.
 - **Restore runs as the broker or app database role,** not the API role, which has no right to write workspace revisions.
 - **The folded session state still lists messages a conversation restore hid;** only what the model sees is rewound. The panel
   shows the full history.

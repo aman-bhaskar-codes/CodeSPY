@@ -106,19 +106,48 @@ class DemoAgentModel:
     async def _stream(self, request: ModelRequest) -> AsyncIterator[ModelEvent]:
         messages = request.messages
         tag = f"d{sum(1 for m in messages if m.role == 'assistant') + 1}"
-        since = 0
+        since, planned = 0, False
         for message in reversed(messages):
             if message.role == "user":
                 break
-            since += message.role == "assistant"
+            if message.role == "assistant":
+                since += 1
+                planned = planned or any(c.name == "propose_plan" for c in message.tool_calls)
         last = messages[-1].text if messages[-1].role == "tool" else ""
-        text, calls = self._decide(tag, since, last)
+        offers_plan = any(tool.name == "propose_plan" for tool in request.tools)
+        if offers_plan and since == 1:
+            # Plan mode: read, then put a plan to the person instead of editing.
+            text, calls = self._plan(tag)
+        elif planned and last.startswith(("[denied]", "[invalid]")) and since == 2:
+            text, calls = "Understood. I will not act on that plan.", []
+        else:
+            # An approved plan is one extra step before the usual script resumes.
+            text, calls = self._decide(tag, since - (1 if planned else 0), last)
         for start in range(0, len(text), 30):
             yield TextDelta(text[start : start + 30])
             await asyncio.sleep(0.02)
         for call in calls:
             yield call
         yield Finished("tool_use" if calls else "end_turn", _USAGE)
+
+    @staticmethod
+    def _plan(tag: str) -> tuple[str, list[ToolCallRequested]]:
+        return (
+            "Here is what I propose to do. Please approve the plan before I change anything.",
+            [
+                _call(
+                    f"{tag}n",
+                    "propose_plan",
+                    steps=[
+                        {
+                            "title": "Change the expiry and age checks in auth.py to include the boundary"
+                        },
+                        {"title": "Fix the lifetime calculation in tokens.py"},
+                        {"title": "Run the tests and report the result"},
+                    ],
+                )
+            ],
+        )
 
     @staticmethod
     def _decide(tag: str, since: int, last: str) -> tuple[str, list[ToolCallRequested]]:

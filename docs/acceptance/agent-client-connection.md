@@ -59,7 +59,12 @@ Built for this step (migration `0053_patch_selection`, `agent/local_runtime.py`,
   starts a session from an open snapshot, answers a patch of three hunks with two of them, approves a failing test run, applies
   the last hunk, approves the passing run, and reloads to find the same conversation on the server. The API log shows no errors.
 
-Run it with the agent-only server, which needs only the owned PostgreSQL (no emulator, queues or admission image):
+- **Connected controls test:** `frontend/tests/e2e/agent-connected-controls.spec.ts` also passes against the real API: a plan-mode
+  session shows no edit controls until the plan is approved, then the server switches it to act mode and the same turn goes on
+  to propose the patch; a checkpoint is compared and restored for files and conversation, the stored events include
+  `checkpoint.restored`, and the sessions list shows the sessions newest first and reopens one.
+
+Run them with the agent-only server, which needs only the owned PostgreSQL (no emulator, queues or admission image):
 
 ```
 cd backend && uv run python ../scripts/agent_local.py --env-file <owned env file> --ids-out ids.env   # serves on 127.0.0.1:8000
