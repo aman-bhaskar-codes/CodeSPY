@@ -1,0 +1,202 @@
+"""The agent runtime for real repositories, composed from settings.
+
+``local_runtime`` builds the agent over a demo workspace for trying the panel. This builds it over
+admitted snapshots: files come from the verified source reader, commands run in the Docker sandbox
+(no network, read-only root), the model is the one the settings name, and the audit trail, kill
+switches, rate limits, spending cap and retention are all wired. Secrets come from the environment
+only and never appear in a repr, a log line or an error.
+
+The loop runs in the API process through a local scheduler. A job queue and a separate worker are
+not built yet.
+"""
+
+import base64
+import binascii
+import hashlib
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Literal
+from uuid import uuid4
+
+from pydantic import SecretStr
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.adapters.sandbox.docker import DockerSandbox
+from app.contracts.workspace import SnapshotRefV1
+from app.ports.agent_model import AgentModelPort
+from app.ports.sandbox import SandboxPort
+from app.ports.source_reader import SourceReaderPort
+from app.services.agent.approvals import ApprovalService
+from app.services.agent.audit import AuditLog, KillSwitch
+from app.services.agent.commands import AgentCommands
+from app.services.agent.control import SessionControl, SessionRow
+from app.services.agent.event_log import AgentEventLog, EventCipher
+from app.services.agent.journal import AgentJournal, JournalCipher
+from app.services.agent.limits import AgentLimits, LimitService
+from app.services.agent.local_runtime import LocalScheduler
+from app.services.agent.policy import PolicyV1
+from app.services.agent.retention import AgentRetention, RetentionService
+from app.services.agent.runner import AgentDeps, SessionRunner
+from app.services.agent.snapshot_files import AdmittedBaseFiles, AdmittedSnapshotFiles
+from app.services.agent.tools.ports import BaseFilesPort
+from app.services.workspace.service import WorkspaceService
+
+
+class SettingsError(ValueError):
+    """The environment is missing something or holds something unusable. Never quotes a secret."""
+
+
+@dataclass(frozen=True)
+class AgentRuntimeSettings:
+    event_key: SecretStr = field(repr=False)
+    sandbox_image: str
+    sandbox_root: Path
+    model: Literal["gemini", "scripted"] = "gemini"
+    gemini_key: SecretStr | None = field(default=None, repr=False)
+    gemini_models: Mapping[str, str] = field(default_factory=dict)
+    limits: AgentLimits = field(default_factory=AgentLimits)
+    retention: AgentRetention = field(default_factory=AgentRetention)
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str]) -> "AgentRuntimeSettings":
+        """Read the settings from environment variables (see docs/acceptance/agent-runtime.md)."""
+        try:
+            key = base64.b64decode(env.get("AGENT_EVENT_KEY", ""), validate=True)
+        except (binascii.Error, ValueError):
+            raise SettingsError("AGENT_EVENT_KEY must be base64") from None
+        if len(key) != 32:
+            raise SettingsError("AGENT_EVENT_KEY must be 32 random bytes, base64 encoded")
+        image = env.get("AGENT_SANDBOX_IMAGE", "")
+        if not image:
+            raise SettingsError("AGENT_SANDBOX_IMAGE is required")
+        root = env.get("AGENT_SANDBOX_ROOT", "")
+        if not root or not Path(root).is_absolute():
+            raise SettingsError("AGENT_SANDBOX_ROOT must be an absolute path")
+        model = env.get("AGENT_MODEL", "gemini")
+        if model not in ("gemini", "scripted"):
+            raise SettingsError("AGENT_MODEL must be gemini or scripted")
+        gemini = env.get("GEMINI_API_KEY", "")
+        if model == "gemini":
+            if env.get("CODESPY_LIVE_GEMINI") != "1":
+                raise SettingsError(
+                    "Gemini receives the conversation and the repository's files; "
+                    "set CODESPY_LIVE_GEMINI=1 to allow that"
+                )
+            if not gemini:
+                raise SettingsError("GEMINI_API_KEY is required for AGENT_MODEL=gemini")
+        try:
+            limits = AgentLimits(
+                running_sessions=int(env.get("AGENT_RUNNING_SESSIONS", "3")),
+                daily_cost_micros=round(float(env.get("AGENT_DAILY_COST_USD", "50")) * 1_000_000),
+            )
+            retention = AgentRetention(int(env.get("AGENT_RETENTION_DAYS", "30")))
+        except ValueError as error:
+            raise SettingsError(f"unusable limit or retention setting: {error}") from None
+        models = {
+            profile: env[f"GEMINI_MODEL_{profile.upper()}"]
+            for profile in ("agent", "fast", "deep")
+            if env.get(f"GEMINI_MODEL_{profile.upper()}")
+        }
+        return cls(
+            event_key=SecretStr(env["AGENT_EVENT_KEY"]),
+            sandbox_image=image,
+            sandbox_root=Path(root),
+            model=model,  # type: ignore[arg-type]
+            gemini_key=SecretStr(gemini) if gemini else None,
+            gemini_models=models,
+            limits=limits,
+            retention=retention,
+        )
+
+
+@dataclass
+class AgentRuntime:
+    commands: AgentCommands
+    cipher: EventCipher
+    scheduler: LocalScheduler
+    deps: AgentDeps
+    retention: RetentionService
+
+    async def aclose(self) -> None:
+        await self.scheduler.aclose()
+        aclose = getattr(self.deps.model, "aclose", None)
+        if aclose is not None:
+            await aclose()
+
+
+def build_model(settings: AgentRuntimeSettings) -> AgentModelPort:
+    if settings.model == "scripted":
+        from app.services.agent.local_runtime import DemoAgentModel
+
+        return DemoAgentModel()
+    from app.adapters.model.gemini_agent import GeminiAgentModel
+
+    assert settings.gemini_key is not None  # from_env guarantees it
+    return GeminiAgentModel(settings.gemini_key, models=settings.gemini_models or None)
+
+
+def build_agent_runtime(
+    settings: AgentRuntimeSettings,
+    *,
+    api_factory: async_sessionmaker[AsyncSession],
+    worker_factory: async_sessionmaker[AsyncSession],
+    reader: SourceReaderPort,
+    sandbox: SandboxPort | None = None,
+    model: AgentModelPort | None = None,
+) -> AgentRuntime:
+    """The agent over admitted snapshots. ``api_factory`` and ``worker_factory`` are separate
+    database roles, as an API process and a worker would use; the commands use the first, the loop
+    the second."""
+    key = base64.b64decode(settings.event_key.get_secret_value())
+    cipher = EventCipher(key)
+    log = AgentEventLog(cipher)
+    audit = AuditLog()
+    limits = LimitService(worker_factory, settings.limits)
+    if sandbox is None:
+        settings.sandbox_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        sandbox = DockerSandbox(
+            settings.sandbox_root,
+            AdmittedSnapshotFiles(worker_factory, reader),
+            image=settings.sandbox_image,
+            allowed_images=frozenset({settings.sandbox_image}),
+            marker=uuid4().hex,
+        )
+    journal = AgentJournal(worker_factory, JournalCipher(hashlib.sha256(key + b"journal").digest()))
+    approvals = ApprovalService(worker_factory, log, audit)
+    workspaces = WorkspaceService(worker_factory, sandbox, image=settings.sandbox_image, log=log)
+
+    async def base_files(row: SessionRow) -> BaseFilesPort | None:
+        ref = SnapshotRefV1(
+            org_id=row.org_id, repository_id=row.repository_id, snapshot_id=row.snapshot_id
+        )
+        return AdmittedBaseFiles(worker_factory, reader, ref)
+
+    deps = AgentDeps(
+        worker_factory,
+        log,
+        journal,
+        SessionControl(worker_factory, log, "worker-" + uuid4().hex[:8]),
+        approvals,
+        model or build_model(settings),
+        sandbox,
+        workspaces,
+        base_files=base_files,
+        policy=PolicyV1(),
+        kill=KillSwitch(worker_factory),
+        audit=audit,
+        limits=limits,
+    )
+    runner = SessionRunner(deps)
+    scheduler = LocalScheduler(runner)
+    commands = AgentCommands(
+        api_factory,
+        log,
+        SessionControl(api_factory, log, "api-" + uuid4().hex[:8]),
+        ApprovalService(api_factory, log, audit),
+        runner,
+        scheduler,
+    )
+    return AgentRuntime(
+        commands, cipher, scheduler, deps, RetentionService(worker_factory, settings.retention)
+    )
