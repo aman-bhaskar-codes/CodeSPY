@@ -148,3 +148,10 @@ class AgentFileSavedV1(Contract):
     path: str
     sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
     revision: int = Field(ge=0)
+
+
+class AgentKillSwitchRequestV1(Contract):
+    """Engage or release the organisation's kill switch."""
+
+    engaged: bool
+    reason: Annotated[str, Field(max_length=500)] = ""

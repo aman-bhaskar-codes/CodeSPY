@@ -84,9 +84,15 @@ async def test_the_window_size_reaches_the_shell_and_follows_a_resize(box):
         await terminal.write(b"stty size\n")
         await until(terminal, b"30 100")
         await terminal.resize(60, 20)
-        await asyncio.sleep(0.3)
-        await terminal.write(b"stty size\n")
-        await until(terminal, b"20 60")
+        # The resize reaches the container through the Docker client, which takes a moment.
+        seen = b""
+        for _ in range(30):
+            await terminal.write(b"stty size; echo m$((6*7))\n")
+            seen += await until(terminal, b"m42", seconds=10)
+            if b"20 60" in seen:
+                break
+            await asyncio.sleep(0.3)
+        assert b"20 60" in seen
     finally:
         await terminal.close()
 

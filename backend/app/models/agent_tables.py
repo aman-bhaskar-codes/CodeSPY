@@ -125,3 +125,30 @@ agent_checkpoints = sa.Table(
         ("org_id", "id"),
     ),
 )
+
+agent_audit_events = sa.Table(
+    "agent_audit_events",
+    md,
+    orgid(),
+    col("seq", "bigint"),
+    col("session_id", "uuid", nullable=True),
+    col("principal_id", "uuid", nullable=True),
+    col("kind"),
+    col("subject"),
+    col("detail"),
+    col("prev_hash"),
+    col("event_hash"),
+    col("at", "time"),
+    pk("org_id", "seq"),
+)
+
+agent_kill_switches = sa.Table(
+    "agent_kill_switches",
+    md,
+    col("scope"),
+    col("engaged", "bool", default="false"),
+    col("reason", default="''"),
+    col("set_by", "uuid", nullable=True),
+    col("updated_at", "time", default="clock_timestamp()"),
+    pk("scope"),
+)

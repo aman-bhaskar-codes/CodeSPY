@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.db.transaction import transaction
 from app.domain.errors import InvalidTransition, ScopeViolation
 from app.models.agent_tables import agent_approvals, agent_sessions
+from app.services.agent.audit import AuditLog
 from app.services.agent.event_log import AgentEventLog, format_ts
 
 APPROVAL_TTL = timedelta(minutes=30)
@@ -38,8 +39,13 @@ class ApprovalRow:
 
 
 class ApprovalService:
-    def __init__(self, factory: async_sessionmaker[AsyncSession], log: AgentEventLog) -> None:
-        self.factory, self.log = factory, log
+    def __init__(
+        self,
+        factory: async_sessionmaker[AsyncSession],
+        log: AgentEventLog,
+        audit: AuditLog | None = None,
+    ) -> None:
+        self.factory, self.log, self.audit = factory, log, audit
 
     async def request(
         self,
@@ -156,6 +162,19 @@ class ApprovalService:
                     turn=turn,
                     event_key=f"approval.resolved.{approval_id}",
                 )
+                if self.audit is not None:
+                    await self.audit.append(
+                        s,
+                        org,
+                        "approval.decided",
+                        approval_id,
+                        {
+                            "decision": decision,
+                            "by": str(by)[:60],
+                            **({"rule": stored_rule[:200]} if stored_rule else {}),
+                        },
+                        session_id=session,
+                    )
                 closed = await self._row(s, org, session, approval_id)
                 assert closed is not None
                 return closed
@@ -247,6 +266,15 @@ class ApprovalService:
             turn=turn,
             event_key=f"approval.resolved.{approval_id}",
         )
+        if self.audit is not None:
+            await self.audit.append(
+                s,
+                org,
+                "approval.decided",
+                approval_id,
+                {"decision": decision, "by": by[:60]},
+                session_id=session,
+            )
 
     async def _row(
         self, s: AsyncSession, org: UUID, session: UUID, approval_id: str, *, lock: bool = False

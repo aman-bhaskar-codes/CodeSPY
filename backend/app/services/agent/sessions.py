@@ -25,6 +25,7 @@ from app.domain.scope import TenantContext
 from app.models.agent_tables import agent_events, agent_sessions
 from app.models.phase2_tables import PHASE2_TABLES
 from app.models.tables import memberships
+from app.services.agent.audit import AuditLog
 from app.services.agent.event_log import READ_BATCH, AgentEventLog
 from app.services.agent.state import reduce_events
 
@@ -48,8 +49,13 @@ def _view(row: Any) -> AgentSessionV1:
 
 
 class AgentSessionService:
-    def __init__(self, factory: async_sessionmaker[AsyncSession], log: AgentEventLog) -> None:
-        self.factory, self.log = factory, log
+    def __init__(
+        self,
+        factory: async_sessionmaker[AsyncSession],
+        log: AgentEventLog,
+        audit: AuditLog | None = None,
+    ) -> None:
+        self.factory, self.log, self.audit = factory, log, audit
 
     async def create(
         self, ctx: TenantContext, request: AgentSessionCreateRequestV1, idempotency_key: str
@@ -102,6 +108,16 @@ class AgentSessionService:
                 },
                 event_key="session.created",
             )
+            if self.audit is not None:
+                await self.audit.append(
+                    s,
+                    ctx.org_id,
+                    "session.created",
+                    str(session_id),
+                    {"mode": request.mode, "profile": request.model_profile},
+                    session_id=session_id,
+                    principal_id=ctx.principal_id,
+                )
             return await self._get(s, ctx, session_id)
 
     async def get(self, ctx: TenantContext, session_id: UUID) -> AgentSessionV1:

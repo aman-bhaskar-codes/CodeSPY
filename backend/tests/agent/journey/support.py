@@ -104,9 +104,11 @@ async def build_world(
     lease_seconds: int = 60,
     make_sandbox=None,
     image: str = "test:latest",
+    audit: Any = None,
+    kill: Any = None,
 ) -> World:
     ctx, snapshot, repo, store = await admitted(factory, tmp_path)
-    sessions = AgentSessionService(factory, LOG)
+    sessions = AgentSessionService(factory, LOG, audit)
     session = await sessions.create(
         ctx,
         AgentSessionCreateRequestV1(repository_id=repo, snapshot_id=snapshot, mode=mode),
@@ -121,7 +123,7 @@ async def build_world(
     model = ScriptedAgentModel(turns)
     journal = AgentJournal(factory, JournalCipher(JOURNAL_KEY))
     control = SessionControl(factory, LOG, owner, lease_seconds=lease_seconds)
-    approvals = ApprovalService(factory, LOG)
+    approvals = ApprovalService(factory, LOG, audit)
     workspaces = WorkspaceService(factory, sandbox, image=image, log=LOG)
     deps = AgentDeps(
         factory,
@@ -133,6 +135,8 @@ async def build_world(
         sandbox,
         workspaces,
         policy=policy or PolicyV1(),
+        kill=kill,
+        audit=audit,
     )
     runner = SessionRunner(deps)
     scheduler = InlineScheduler()

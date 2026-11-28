@@ -63,6 +63,9 @@ class TerminalService:
         row = await self.commands._own(ctx, session_id)
         if row.status in FINISHED:
             raise InvalidTransition("this session has ended")
+        kill = self.commands.runner.d.kill
+        if kill is not None and await kill.reason(ctx.org_id) is not None:
+            raise TerminalRefused("kill_switch_engaged")
         if (
             self._by_session.get(session_id, 0) >= MAX_TERMINALS_PER_SESSION
             or self._by_principal.get(ctx.principal_id, 0) >= MAX_TERMINALS_PER_PRINCIPAL
@@ -113,6 +116,17 @@ class TerminalService:
                 await self.commands.log.append(
                     s, ctx.org_id, session_id, kind, payload, event_key=f"{kind}.{terminal_id}"
                 )
+                audit = self.commands.runner.d.audit
+                if audit is not None:
+                    await audit.append(
+                        s,
+                        ctx.org_id,
+                        kind,
+                        terminal_id,
+                        {k: v for k, v in payload.items() if k != "terminal_id"},
+                        session_id=session_id,
+                        principal_id=ctx.principal_id,
+                    )
 
     async def _finish(self, opened: OpenTerminal) -> None:
         ctx, session_id = opened._ctx, opened._session_id

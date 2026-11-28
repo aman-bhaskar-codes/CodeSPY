@@ -172,6 +172,7 @@ from app.domain.errors import (
     CapacityExceeded,
     DuplicateConflict,
     InvalidTransition,
+    KillSwitchEngaged,
     PermissionDenied,
     PersistenceError,
     RetryRejected,
@@ -530,6 +531,8 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
             return error(409, exception.code)
         if isinstance(exception, UploadRejected):
             return error(415 if exception.code == "unsupported_format" else 422, exception.code)
+        if isinstance(exception, KillSwitchEngaged):
+            return error(503, "kill_switch_engaged")
         if isinstance(exception, (InvalidTransition, StaleAttempt)):
             return error(409, "invalid_state")
         return error(503, "storage_unavailable")

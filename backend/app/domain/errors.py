@@ -20,6 +20,10 @@ class InvalidTransition(PersistenceError):
     pass
 
 
+class KillSwitchEngaged(PersistenceError):
+    """Sessions are stopped by an administrator; nothing new may start."""
+
+
 class StaleWrite(PersistenceError):
     pass
 

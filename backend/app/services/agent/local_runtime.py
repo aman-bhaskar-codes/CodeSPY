@@ -35,6 +35,7 @@ from app.ports.agent_model import (
 )
 from app.ports.sandbox import SnapshotFilesPort
 from app.services.agent.approvals import ApprovalService
+from app.services.agent.audit import AuditLog, KillSwitch
 from app.services.agent.commands import AgentCommands
 from app.services.agent.control import SessionControl
 from app.services.agent.event_log import AgentEventLog, EventCipher
@@ -300,7 +301,9 @@ def build_local_agent(
     sandbox = FakeSandbox(snapshots or DemoSnapshots())
     sandbox.script_all(exec_script or _run)
     journal = AgentJournal(factory, JournalCipher(hashlib.sha256(key + b"journal").digest()))
-    approvals = ApprovalService(factory, log)
+    audit = AuditLog()
+    kill = KillSwitch(factory)
+    approvals = ApprovalService(factory, log, audit)
     workspaces = WorkspaceService(factory, sandbox, image="local-demo", log=log)
     deps = AgentDeps(
         factory,
@@ -312,6 +315,8 @@ def build_local_agent(
         sandbox,
         workspaces,
         policy=policy or PolicyV1(),
+        kill=kill,
+        audit=audit,
     )
     runner = SessionRunner(deps)
     scheduler = LocalScheduler(runner)

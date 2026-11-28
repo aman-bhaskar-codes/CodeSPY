@@ -42,6 +42,7 @@ from app.ports.agent_model import (
 )
 from app.ports.sandbox import SandboxPort
 from app.services.agent.approvals import ApprovalService
+from app.services.agent.audit import AuditLog, KillSwitch
 from app.services.agent.checkpoints import CheckpointService, hidden
 from app.services.agent.control import FINISHED, SessionControl, SessionRow
 from app.services.agent.event_log import AgentEventLog
@@ -102,6 +103,9 @@ class AgentDeps:
     #: Files of the snapshot the session started from, for the git tools (optional).
     base_files: Callable[[SessionRow], Awaitable[BaseFilesPort | None]] | None = None
     policy: PolicyV1 = dataclasses.field(default_factory=PolicyV1)
+    #: When set, a switch thrown by an administrator stops sessions at their next step.
+    kill: KillSwitch | None = None
+    audit: AuditLog | None = None
 
 
 @dataclass
@@ -220,6 +224,8 @@ class SessionRunner:
         org, sid = run.ctx.org_id, run.row.id
         if not await self.d.control.renew(org, sid):
             return RunOutcome("lease_lost")
+        if self.d.kill is not None and (why := await self.d.kill.reason(org)) is not None:
+            return await self._killed(run, why)
         current = await self.d.control.load(org, sid)
         if current.control == "cancel":
             return await self._cancelled(run.ctx, current)
@@ -255,6 +261,33 @@ class SessionRunner:
                 await self.d.control.set_status(org, sid, "idle", turn=run.turn, reason=reason)
                 return RunOutcome("limit", reason)
         return None
+
+    async def _killed(self, run: _Run, why: str) -> RunOutcome:
+        """An administrator stopped sessions: say so, record it, and leave the session resumable."""
+        org, sid = run.ctx.org_id, run.row.id
+        await self._emit(
+            run,
+            "error",
+            {
+                "code": "kill_switch",
+                "message": "An administrator has stopped agent sessions: " + why,
+                "retryable": False,
+                "scope": "session",
+            },
+            key=f"error.kill_switch.{run.turn}",
+        )
+        if self.d.audit is not None:
+            async with transaction(self.d.factory) as s:
+                await self.d.audit.append(
+                    s,
+                    org,
+                    "session.stopped_by_kill_switch",
+                    str(sid),
+                    {"turn": run.turn},
+                    session_id=sid,
+                )
+        await self.d.control.set_status(org, sid, "interrupted", turn=run.turn, reason=why)
+        return RunOutcome("interrupted", "kill_switch")
 
     async def _cancelled(self, ctx: TenantContext, row: SessionRow) -> RunOutcome:
         org, sid = ctx.org_id, row.id

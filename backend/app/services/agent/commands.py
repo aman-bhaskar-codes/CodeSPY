@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.contracts.agent_events import AgentEventV1
 from app.db.transaction import transaction
-from app.domain.errors import InvalidTransition, ScopeViolation
+from app.domain.errors import InvalidTransition, KillSwitchEngaged, ScopeViolation
 from app.domain.scope import TenantContext
 from app.models.agent_tables import agent_events, agent_sessions
 from app.ports.sandbox import CheckpointUnknown
@@ -59,6 +59,9 @@ class AgentCommands:
     ) -> AgentEventV1:
         """Start a turn. Sending the same request key again returns the same message."""
         row = await self._own(ctx, session_id)
+        kill = self.runner.d.kill
+        if kill is not None and (why := await kill.reason(ctx.org_id)) is not None:
+            raise KillSwitchEngaged(why)
         message_id = "u" + hashlib.sha256(f"{session_id}:{request_key}".encode()).hexdigest()[:16]
         async with transaction(self.factory) as s:
             known = await s.scalar(

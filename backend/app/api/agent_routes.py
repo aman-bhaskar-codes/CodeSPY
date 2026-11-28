@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 from uuid import UUID, uuid4
 
+from app.api.agent_admin_routes import register_agent_admin_routes
 from app.api.terminal_route import register_terminal_route
 from app.contracts.agent_session import (
     AgentApprovalDecisionV1,
@@ -61,7 +62,9 @@ def register_agent_routes(
     principal: Callable[[Request], Awaitable[UUID]] | None = None,
     origin: str | None = None,
 ) -> AgentSessionService:
-    service = AgentSessionService(factory, log)
+    service = AgentSessionService(
+        factory, log, audit=commands.runner.d.audit if commands is not None else None
+    )
 
     @app.post("/api/v1/agent-sessions", status_code=201)
     async def create_agent_session(request: Request) -> JSONResponse:
@@ -190,6 +193,16 @@ def register_agent_routes(
             return JSONResponse(status_code=202, content={})
 
         files = WorkspaceFiles(commands)
+        deps = commands.runner.d
+        if principal is not None and deps.audit is not None and deps.kill is not None:
+            register_agent_admin_routes(
+                app,
+                factory=factory,
+                principal=principal,
+                json_body=json_body,
+                audit=deps.audit,
+                kill=deps.kill,
+            )
         register_terminal_route(
             app,
             TerminalService(commands),
