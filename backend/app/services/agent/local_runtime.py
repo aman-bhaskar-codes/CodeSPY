@@ -14,7 +14,7 @@ import json
 import logging
 import os
 import re
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
 from uuid import UUID
 
@@ -33,11 +33,13 @@ from app.ports.agent_model import (
     TextDelta,
     ToolCallRequested,
 )
+from app.ports.sandbox import SnapshotFilesPort
 from app.services.agent.approvals import ApprovalService
 from app.services.agent.commands import AgentCommands
 from app.services.agent.control import SessionControl
 from app.services.agent.event_log import AgentEventLog, EventCipher
 from app.services.agent.journal import AgentJournal, JournalCipher
+from app.services.agent.policy import PolicyV1
 from app.services.agent.runner import AgentDeps, SessionRunner
 from app.services.agent.tools.runners import REPORT_MARKER
 from app.services.workspace.service import WorkspaceService
@@ -280,18 +282,23 @@ def build_local_agent(
     factory: async_sessionmaker[AsyncSession],
     key: bytes | None = None,
     model: AgentModelPort | None = None,
+    *,
+    snapshots: SnapshotFilesPort | None = None,
+    exec_script: Callable[[ExecRequestV1, Mapping[str, bytes]], ScriptedExec] | None = None,
+    policy: PolicyV1 | None = None,
 ) -> LocalAgent:
     """The agent loop, its commands and its scheduler over one database role.
 
     The commands and the loop use separate lease owners, as an API process and a worker would. The key
-    protects the events and the journal (``model`` replaces the scripted demo model); with no key a fresh one is made, so a restart cannot read the
+    protects the events and the journal (``model`` replaces the scripted demo model; ``snapshots``, ``exec_script`` and ``policy`` let an
+    evaluation run its own workspace); with no key a fresh one is made, so a restart cannot read the
     previous run's sessions (fine for local use).
     """
     key = key or os.urandom(32)
     cipher = EventCipher(key)
     log = AgentEventLog(cipher)
-    sandbox = FakeSandbox(DemoSnapshots())
-    sandbox.script_all(_run)
+    sandbox = FakeSandbox(snapshots or DemoSnapshots())
+    sandbox.script_all(exec_script or _run)
     journal = AgentJournal(factory, JournalCipher(hashlib.sha256(key + b"journal").digest()))
     approvals = ApprovalService(factory, log)
     workspaces = WorkspaceService(factory, sandbox, image="local-demo", log=log)
@@ -304,6 +311,7 @@ def build_local_agent(
         model or DemoAgentModel(),
         sandbox,
         workspaces,
+        policy=policy or PolicyV1(),
     )
     runner = SessionRunner(deps)
     scheduler = LocalScheduler(runner)
