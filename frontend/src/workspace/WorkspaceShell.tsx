@@ -3,6 +3,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -35,6 +36,11 @@ import {
   SIDEBAR_STEP,
   useWorkbenchLayout,
 } from "./useWorkbenchLayout";
+import {
+  DEFAULT_BINDINGS,
+  KeybindingRegistry,
+  loadOverrides,
+} from "./keybindings";
 import { useWorkbenchKeys } from "./useWorkbenchKeys";
 import { useWorkbenchObserver } from "./useWorkbenchObserver";
 
@@ -53,6 +59,10 @@ interface Props {
   commands?: readonly Command[];
   /** Content for the explorer side bar, below the repository and snapshot. */
   explorer?: ReactNode;
+  /** The file pickers (Go to file, Go to symbol), supplied by the screen that knows the snapshot. */
+  renderPicker?: (kind: "file" | "symbol", onClose: () => void) => ReactNode;
+  /** A source file is open: enables Go to symbol. */
+  fileOpen?: boolean;
   onSignOut?: () => void;
   signingOut?: boolean;
   /** The agent: its panel (right side bar), its command log (bottom panel tab) and a status bar label. */
@@ -162,6 +172,8 @@ function ShellContent({
   snapshotId,
   explorer,
   commands = [],
+  renderPicker,
+  fileOpen = false,
   onSignOut,
   signingOut,
   agent,
@@ -197,17 +209,29 @@ function ShellContent({
   const { problems, output } = useWorkbenchObserver(mainRef);
   const theme = useTheme();
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [picker, setPicker] = useState<"file" | "symbol" | null>(null);
+  const registry = useMemo(
+    () => new KeybindingRegistry(DEFAULT_BINDINGS, loadOverrides()),
+    [],
+  );
+  const keyLabel = (id: string) => registry.display(id);
   useWorkbenchKeys(
     rootRef,
-    layout.toggleSidebar,
-    layout.sidebarVisible,
-    layout.togglePanel,
-    layout.panelVisible,
-    () => setPaletteOpen(true),
+    registry,
     {
-      available: !!agent,
-      visible: layout.agentVisible,
-      toggle: layout.toggleAgent,
+      "view.toggleSidebar": layout.toggleSidebar,
+      "view.togglePanel": layout.togglePanel,
+      "view.toggleAgent": agent ? layout.toggleAgent : undefined,
+      "workbench.commandPalette": () => setPaletteOpen(true),
+      "file.quickOpen": renderPicker ? () => setPicker("file") : undefined,
+      "symbol.goto": renderPicker ? () => setPicker("symbol") : undefined,
+    },
+    {
+      sidebarVisible: layout.sidebarVisible,
+      panelVisible: layout.panelVisible,
+      agentAvailable: !!agent,
+      agentVisible: layout.agentVisible,
+      fileOpen,
     },
   );
   const paletteCommands: Command[] = [
@@ -222,13 +246,13 @@ function ShellContent({
     {
       id: "toggle-sidebar",
       title: "View: Toggle explorer",
-      shortcut: "Ctrl+B",
+      shortcut: keyLabel("view.toggleSidebar"),
       run: layout.toggleSidebar,
     },
     {
       id: "toggle-panel",
       title: "View: Toggle panel",
-      shortcut: "Ctrl+J",
+      shortcut: keyLabel("view.togglePanel"),
       run: layout.togglePanel,
     },
     {
@@ -246,7 +270,7 @@ function ShellContent({
           {
             id: "toggle-agent",
             title: "View: Toggle agent panel",
-            shortcut: "Ctrl+Alt+B",
+            shortcut: keyLabel("view.toggleAgent"),
             run: layout.toggleAgent,
           },
           {
@@ -254,6 +278,28 @@ function ShellContent({
             title: "View: Show agent log",
             run: () => layout.showPanel("agent-log"),
           },
+        ]
+      : []),
+    ...(renderPicker
+      ? [
+          {
+            id: "quick-open",
+            title: "Go to file…",
+            keywords: "open quick file",
+            shortcut: keyLabel("file.quickOpen"),
+            run: () => setPicker("file"),
+          },
+          ...(fileOpen
+            ? [
+                {
+                  id: "goto-symbol",
+                  title: "Go to symbol in file…",
+                  keywords: "outline function class",
+                  shortcut: keyLabel("symbol.goto"),
+                  run: () => setPicker("symbol"),
+                },
+              ]
+            : []),
         ]
       : []),
     {
@@ -457,7 +503,7 @@ function ShellContent({
                   layout.agentVisible ? layout.toggleAgent : layout.showAgent
                 }
                 aria-expanded={layout.agentVisible}
-                title="Toggle agent panel (Ctrl+Alt+B)"
+                title={`Toggle agent panel (${keyLabel("view.toggleAgent")})`}
               >
                 Agent: {agent.statusLabel}
               </button>
@@ -473,7 +519,7 @@ function ShellContent({
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
-              title="Command palette (Ctrl+Shift+P)"
+              title={`Command palette (${keyLabel("workbench.commandPalette")})`}
             >
               Commands
             </button>
@@ -481,7 +527,7 @@ function ShellContent({
               type="button"
               onClick={layout.togglePanel}
               aria-expanded={layout.panelVisible}
-              title="Toggle panel (Ctrl+J)"
+              title={`Toggle panel (${keyLabel("view.togglePanel")})`}
             >
               Panel
             </button>
@@ -491,6 +537,13 @@ function ShellContent({
             </span>
           </span>
         </footer>
+        {picker &&
+          renderPicker?.(picker, () => {
+            setPicker(null);
+            requestAnimationFrame(() =>
+              document.getElementById("workspace-content")?.focus(),
+            );
+          })}
         <CommandPalette
           open={paletteOpen}
           commands={paletteCommands}

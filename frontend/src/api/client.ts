@@ -7,6 +7,7 @@ import type {
   StructuralSummaryV1,
   StructuralSectionPageV1,
   InventoryPageV1,
+  FileFactsV1,
   AnalysisAcceptedV1,
   ArchitectureReportV1,
   ArchitectureGraphPageV1,
@@ -681,6 +682,16 @@ export const api = {
       { signal },
     );
   },
+  astFileFacts: (
+    repoId: string,
+    snapshotId: string,
+    fileId: string,
+    signal?: AbortSignal,
+  ) =>
+    request<FileFactsV1>(
+      `/repositories/${repoId}/snapshots/${snapshotId}/ast-facts/files/${fileId}`,
+      { signal },
+    ),
   sourceView: (
     repoId: string,
     snapshotId: string,

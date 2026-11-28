@@ -1,17 +1,14 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { useInfiniteQuery } from "@tanstack/react-query";
 import {
   ChevronDown,
   ChevronRight,
   File as FileIcon,
   Folder,
 } from "lucide-react";
-import { api } from "../../api/client";
+import { useInventoryFiles, MAX_PAGES } from "./useInventoryFiles";
 import { useOpenFiles } from "../source/useOpenFiles";
-import { visibleRows, type TreeFile } from "./tree";
+import { visibleRows } from "./tree";
 import styles from "./FileTree.module.css";
-
-const MAX_PAGES = 40; // 2,000 files: beyond this the tree says so instead of paging forever
 
 interface Props {
   repositoryId: string;
@@ -19,14 +16,7 @@ interface Props {
 }
 
 export function FileTree({ repositoryId, snapshotId }: Props) {
-  const query = useInfiniteQuery({
-    queryKey: ["explorer-inventory", repositoryId, snapshotId],
-    queryFn: ({ pageParam, signal }) =>
-      api.inventory(snapshotId, pageParam, signal, repositoryId),
-    initialPageParam: null as string | null,
-    getNextPageParam: (last) => last.next_cursor ?? undefined,
-    maxPages: MAX_PAGES,
-  });
+  const { query, files } = useInventoryFiles(repositoryId, snapshotId);
   const open = useOpenFiles((s) => s.open);
   const activeId = useOpenFiles((s) => s.activeId);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
@@ -34,13 +24,6 @@ export function FileTree({ repositoryId, snapshotId }: Props) {
   const refs = useRef(new Map<string, HTMLLIElement>());
   const typed = useRef({ text: "", at: 0 });
 
-  const files: TreeFile[] = useMemo(
-    () =>
-      (query.data?.pages ?? []).flatMap((p) =>
-        p.items.map((i) => ({ id: i.id, path: i.path, eligible: i.eligible })),
-      ),
-    [query.data],
-  );
   const rows = useMemo(() => visibleRows(files, expanded), [files, expanded]);
   const current = rows.find((r) => r.key === focusKey) ?? rows[0];
 

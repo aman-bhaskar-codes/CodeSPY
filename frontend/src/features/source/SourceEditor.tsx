@@ -15,6 +15,7 @@ interface Props {
 export function SourceEditor({ repositoryId, snapshotId }: Props) {
   const files = useOpenFiles((s) => s.files);
   const activeId = useOpenFiles((s) => s.activeId);
+  const reveal = useOpenFiles((s) => s.reveal);
   const active = files.find((f) => f.fileId === activeId);
   const view = useQuery({
     queryKey: ["source-editor", repositoryId, snapshotId, activeId],
@@ -66,7 +67,11 @@ export function SourceEditor({ repositoryId, snapshotId }: Props) {
         </InlineNotice>
       )}
       {data && !data.is_omitted && (
-        <CodeEditor path={active.path} text={data.content_text ?? ""} />
+        <CodeEditor
+          path={active.path}
+          text={data.content_text ?? ""}
+          reveal={reveal && reveal.fileId === active.fileId ? reveal : null}
+        />
       )}
     </div>
   );

@@ -5,10 +5,19 @@ export interface OpenFile {
   path: string;
 }
 
+/** A request to show a line of a file; `seq` makes asking for the same line twice work. */
+export interface Reveal {
+  fileId: string;
+  line: number;
+  seq: number;
+}
+
 interface OpenFiles {
   files: OpenFile[];
   activeId: string | null;
-  open: (file: OpenFile) => void;
+  reveal: Reveal | null;
+  /** Open (or switch to) a file, optionally scrolled to a 1-based line. */
+  open: (file: OpenFile, line?: number) => void;
   close: (fileId: string) => void;
   reset: () => void;
 }
@@ -16,11 +25,15 @@ interface OpenFiles {
 export const useOpenFiles = create<OpenFiles>((set, get) => ({
   files: [],
   activeId: null,
-  open: (file) => {
+  reveal: null,
+  open: (file, line) => {
     const known = get().files.some((f) => f.fileId === file.fileId);
     set({
       files: known ? get().files : [...get().files, file],
       activeId: file.fileId,
+      reveal: line
+        ? { fileId: file.fileId, line, seq: (get().reveal?.seq ?? 0) + 1 }
+        : get().reveal,
     });
   },
   close: (fileId) => {
@@ -34,5 +47,5 @@ export const useOpenFiles = create<OpenFiles>((set, get) => ({
         : get().activeId,
     });
   },
-  reset: () => set({ files: [], activeId: null }),
+  reset: () => set({ files: [], activeId: null, reveal: null }),
 }));

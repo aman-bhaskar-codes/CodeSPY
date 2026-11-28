@@ -1,5 +1,8 @@
 import { useAgentWorkbench } from "./features/agent/useAgentWorkbench";
 import { SessionBoundary } from "./workspace/SessionBoundary";
+import { QuickOpen } from "./features/explorer/QuickOpen";
+import { SymbolPicker } from "./features/source/SymbolPicker";
+import { useOpenFiles } from "./features/source/useOpenFiles";
 import { FileTree } from "./features/explorer/FileTree";
 import { WorkspaceHeading, WorkspaceShell } from "./workspace/WorkspaceShell";
 import {
@@ -26,6 +29,8 @@ function WorkspaceApp() {
     repositoryId: repository || undefined,
     snapshotId: snapshot,
   });
+  const fileOpen = useOpenFiles((s) => s.activeId !== null);
+  const pickable = !!(session.data && snapshot && repository);
   return (
     <WorkspaceContext value={ws}>
       {agent?.connector}
@@ -47,6 +52,27 @@ function WorkspaceApp() {
           session.data && snapshot && repository ? (
             <FileTree repositoryId={repository} snapshotId={snapshot} />
           ) : undefined
+        }
+        fileOpen={fileOpen}
+        renderPicker={
+          pickable
+            ? (kind, onClose) =>
+                kind === "file" ? (
+                  <QuickOpen
+                    open
+                    repositoryId={repository}
+                    snapshotId={snapshot!}
+                    onClose={onClose}
+                  />
+                ) : (
+                  <SymbolPicker
+                    open
+                    repositoryId={repository}
+                    snapshotId={snapshot!}
+                    onClose={onClose}
+                  />
+                )
+            : undefined
         }
         destinations={workspaceDestinations(ws)}
         agent={agent}
