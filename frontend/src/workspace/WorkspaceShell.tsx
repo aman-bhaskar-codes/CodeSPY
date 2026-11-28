@@ -63,6 +63,8 @@ interface Props {
   renderPicker?: (kind: "file" | "symbol", onClose: () => void) => ReactNode;
   /** A source file is open: enables Go to symbol. */
   fileOpen?: boolean;
+  /** The Find in files view, shown as a bottom panel tab (Ctrl+Shift+F). */
+  search?: ReactNode;
   /** Split the editor, or close the split (Ctrl+Backslash). */
   onSplitEditor?: () => void;
   onSignOut?: () => void;
@@ -70,6 +72,7 @@ interface Props {
   /** The agent: its panel (right side bar), its command log (bottom panel tab) and a status bar label. */
   agent?: {
     panel: ReactNode;
+    problems?: ReactNode;
     log: ReactNode;
     statusLabel: ReactNode;
   };
@@ -176,6 +179,7 @@ function ShellContent({
   commands = [],
   renderPicker,
   fileOpen = false,
+  search,
   onSplitEditor,
   onSignOut,
   signingOut,
@@ -227,6 +231,7 @@ function ShellContent({
       "view.toggleAgent": agent ? layout.toggleAgent : undefined,
       "workbench.commandPalette": () => setPaletteOpen(true),
       "file.quickOpen": renderPicker ? () => setPicker("file") : undefined,
+      "search.find": search ? showSearch : undefined,
       "editor.split": fileOpen ? onSplitEditor : undefined,
       "symbol.goto": renderPicker ? () => setPicker("symbol") : undefined,
     },
@@ -238,6 +243,12 @@ function ShellContent({
       fileOpen,
     },
   );
+  function showSearch() {
+    layout.showPanel("search");
+    requestAnimationFrame(() =>
+      document.getElementById("search-query")?.focus(),
+    );
+  }
   const paletteCommands: Command[] = [
     ...destinations
       .filter((d) => d.enabled)
@@ -314,6 +325,17 @@ function ShellContent({
             keywords: "side by side group",
             shortcut: keyLabel("editor.split"),
             run: onSplitEditor,
+          },
+        ]
+      : []),
+    ...(search
+      ? [
+          {
+            id: "find-in-files",
+            title: "Search: Find in files",
+            keywords: "grep text lexical",
+            shortcut: keyLabel("search.find"),
+            run: showSearch,
           },
         ]
       : []),
@@ -469,21 +491,32 @@ function ShellContent({
             <BottomPanel
               height={layout.panelHeight}
               tab={
-                layout.panelTab === "agent-log" && !agent
+                (layout.panelTab === "agent-log" && !agent) ||
+                (layout.panelTab === "search" && !search)
                   ? "problems"
                   : layout.panelTab
               }
-              extraTabs={
-                agent
+              problemsExtra={agent?.problems}
+              extraTabs={[
+                ...(search
                   ? [
                       {
-                        id: "agent-log",
+                        id: "search" as const,
+                        label: "Search",
+                        content: search,
+                      },
+                    ]
+                  : []),
+                ...(agent
+                  ? [
+                      {
+                        id: "agent-log" as const,
                         label: "Agent log",
                         content: agent.log,
                       },
                     ]
-                  : []
-              }
+                  : []),
+              ]}
               problems={problems}
               output={output}
               onTab={layout.showPanel}

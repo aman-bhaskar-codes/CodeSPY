@@ -35,6 +35,7 @@ export const DEFAULT_BINDINGS: readonly BindingDefinition[] = [
   },
   { id: "file.quickOpen", keys: ["Mod+P"], when: ["!dialog"] },
   { id: "symbol.goto", keys: ["Mod+Shift+O"], when: ["!dialog", "file"] },
+  { id: "search.find", keys: ["Mod+Shift+F"], when: ["!dialog"] },
   { id: "editor.split", keys: ["Mod+\\"], when: ["!dialog", "file"] },
   { id: "workbench.nextPart", keys: ["F6"], when: ["!dialog"] },
   { id: "workbench.previousPart", keys: ["Shift+F6"], when: ["!dialog"] },

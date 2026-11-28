@@ -21,6 +21,9 @@ const LogSlot = lazy(() =>
 const StartSlot = lazy(() =>
   import("./slots").then((m) => ({ default: m.AgentStartSlot })),
 );
+const ProblemsSlot = lazy(() =>
+  import("./slots").then((m) => ({ default: m.AgentProblemsSlot })),
+);
 const StatusSlot = lazy(() =>
   import("./slots").then((m) => ({ default: m.AgentStatusSlot })),
 );
@@ -30,6 +33,8 @@ export interface AgentSlots {
   panel: ReactNode;
   /** Command output, for the bottom panel. */
   log: ReactNode;
+  /** What the session reported as wrong, for the Problems tab (empty when nothing is). */
+  problems?: ReactNode;
   /** A short state ("Ready", "Waiting for your approval") for the status bar. */
   statusLabel: ReactNode;
   /** Keeps the session current; render it once, anywhere, whether or not the panel is shown. */
@@ -102,6 +107,11 @@ export function useAgentWorkbench(
     log: (
       <Suspense fallback={loading}>
         <LogSlot sessionId={sessionId} />
+      </Suspense>
+    ),
+    problems: (
+      <Suspense fallback={null}>
+        <ProblemsSlot sessionId={sessionId} />
       </Suspense>
     ),
     statusLabel: (

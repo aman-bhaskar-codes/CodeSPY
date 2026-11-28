@@ -10,6 +10,7 @@ import {
   type SessionSummary,
 } from "./commands";
 import { describeProblem } from "./errors";
+import { agentProblems } from "./problems";
 import { AgentLog } from "./panel/AgentLog";
 import { AgentPanel, agentStatusLabel } from "./panel/AgentPanel";
 import { DiffReview } from "./panel/DiffReview";
@@ -130,6 +131,33 @@ export function AgentPanelSlot({
 export function AgentLogSlot({ sessionId }: { sessionId: string }) {
   const view = useAgentSessions((s) => s.sessions[sessionId]);
   return <AgentLog view={view} />;
+}
+
+/** The session's problems, for the Problems tab: failing tests, contradicted claims, failed tools. */
+export function AgentProblemsSlot({ sessionId }: { sessionId: string }) {
+  const view = useAgentSessions((s) => s.sessions[sessionId]);
+  const problems = useMemo(() => agentProblems(view), [view]);
+  if (problems.length === 0)
+    return <p className="muted">The agent has reported no problems.</p>;
+  return (
+    <section aria-label="Agent problems">
+      <h3>Agent ({problems.length})</h3>
+      <ul>
+        {problems.map((p) => (
+          <li key={p.id}>
+            {p.message}
+            {p.path && (
+              <span className="muted">
+                {" "}
+                {p.path}
+                {p.line ? `:${p.line}` : ""}
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 export function AgentStatusSlot({ sessionId }: { sessionId: string }) {

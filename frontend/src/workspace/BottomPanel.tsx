@@ -15,6 +15,8 @@ interface Props {
   onResetHeight: () => void;
   onClose: () => void;
   /** Extra tabs supplied by features (the agent's command output), each with its own content. */
+  /** Problems from features (the agent's), listed after the ones found in the editor area. */
+  problemsExtra?: ReactNode;
   extraTabs?: readonly { id: PanelTab; label: string; content: ReactNode }[];
 }
 
@@ -34,6 +36,7 @@ export function BottomPanel({
   onResetHeight,
   onClose,
   extraTabs = [],
+  problemsExtra,
 }: Props) {
   const TABS = [
     ...BASE_TABS,
@@ -113,15 +116,20 @@ export function BottomPanel({
         {extraTabs.find((t) => t.id === tab) ? (
           extraTabs.find((t) => t.id === tab)!.content
         ) : tab === "problems" ? (
-          problems.length === 0 ? (
-            <p className={styles.empty}>No problems have been detected.</p>
-          ) : (
-            <ul aria-label="Problems">
-              {problems.map((p) => (
-                <li key={p}>{p}</li>
-              ))}
-            </ul>
-          )
+          <>
+            {problems.length === 0 ? (
+              !problemsExtra && (
+                <p className={styles.empty}>No problems have been detected.</p>
+              )
+            ) : (
+              <ul aria-label="Problems">
+                {problems.map((p) => (
+                  <li key={p}>{p}</li>
+                ))}
+              </ul>
+            )}
+            {problemsExtra}
+          </>
         ) : output.length === 0 ? (
           <p className={styles.empty}>No output yet.</p>
         ) : (

@@ -1,5 +1,6 @@
 import { useAgentWorkbench } from "./features/agent/useAgentWorkbench";
 import { SessionBoundary } from "./workspace/SessionBoundary";
+import { SearchPanel } from "./features/search/SearchPanel";
 import { QuickOpen } from "./features/explorer/QuickOpen";
 import { SymbolPicker } from "./features/source/SymbolPicker";
 import { useOpenFiles } from "./features/source/useOpenFiles";
@@ -55,6 +56,15 @@ function WorkspaceApp() {
           ) : undefined
         }
         fileOpen={fileOpen}
+        search={
+          pickable && session.data ? (
+            <SearchPanel
+              repositoryId={repository}
+              snapshotId={snapshot!}
+              csrf={session.data.csrf_token}
+            />
+          ) : undefined
+        }
         onSplitEditor={toggleSplit}
         renderPicker={
           pickable
