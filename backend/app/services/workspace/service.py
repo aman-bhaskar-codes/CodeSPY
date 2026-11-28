@@ -18,7 +18,13 @@ from uuid import UUID, uuid4
 from sqlalchemy import insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.contracts.workspace import FileChangeV1, SandboxHandleV1, SandboxSpecV1, SnapshotRefV1
+from app.contracts.workspace import (
+    CheckpointRefV1,
+    FileChangeV1,
+    SandboxHandleV1,
+    SandboxSpecV1,
+    SnapshotRefV1,
+)
 from app.db.transaction import transaction
 from app.domain.errors import ScopeViolation
 from app.domain.scope import TenantContext
@@ -131,6 +137,16 @@ class WorkspaceService:
                     )
                 )
                 or 0
+            )
+
+    async def author_of(self, workspace: OpenWorkspace, revision: int) -> str | None:
+        async with transaction(self.factory) as s:
+            return await s.scalar(
+                select(workspace_revisions.c.author).where(
+                    workspace_revisions.c.org_id == workspace.ctx.org_id,
+                    workspace_revisions.c.workspace_id == workspace.id,
+                    workspace_revisions.c.revision == revision,
+                )
             )
 
     async def apply(
@@ -265,18 +281,7 @@ class WorkspaceService:
                 return None
             if now == before:
                 return None
-            entries: list[dict[str, Any]] = []
-            for path in sorted(now.keys() | before.keys()):
-                if now.get(path) == before.get(path):
-                    continue
-                entries.append(
-                    {
-                        "op": "delete" if path not in now else "write",
-                        "path": path,
-                        "before_hash": before.get(path),
-                        "after_hash": now.get(path),
-                    }
-                )
+            entries = _diff_entries(before, now)
             view = await self.sandbox.status(workspace.handle)
             change_id = hashlib.sha256(json.dumps(entries, sort_keys=True).encode()).hexdigest()
             paths = tuple(e["path"] for e in entries)
@@ -292,6 +297,39 @@ class WorkspaceService:
                 False,
             )
             workspace.known = now
+            return Applied(revision, view.tree_hash, paths, False)
+
+    async def restore(
+        self, workspace: OpenWorkspace, checkpoint: CheckpointRefV1, *, author: str = "user"
+    ) -> Applied | None:
+        """Put the sandbox back to a checkpoint and record the difference as one revision.
+
+        ``None`` when the files already were as the checkpoint has them: nothing changed, so there
+        is no revision to record (the sandbox's own revision still advanced).
+        """
+        async with workspace.lock:
+            before = dict(await self.sandbox.file_hashes(workspace.handle))
+            view = await self.sandbox.restore(workspace.handle, checkpoint)
+            now = dict(await self.sandbox.file_hashes(workspace.handle))
+            workspace.known = now
+            entries = _diff_entries(before, now)
+            if not entries:
+                return None
+            change_id = hashlib.sha256(
+                json.dumps([entries, str(checkpoint.id)], sort_keys=True).encode()
+            ).hexdigest()
+            paths = tuple(e["path"] for e in entries)
+            revision = await self._record_entries(
+                workspace,
+                entries,
+                paths,
+                view.tree_hash,
+                view.revision,
+                change_id,
+                None,
+                author,
+                False,
+            )
             return Applied(revision, view.tree_hash, paths, False)
 
     async def _record_entries(
@@ -349,6 +387,20 @@ class WorkspaceService:
                     event_key=f"workspace.revision.{revision}",
                 )
             return revision
+
+
+def _diff_entries(before: dict[str, str], now: dict[str, str]) -> list[dict[str, Any]]:
+    """The revision entries that turn the files of ``before`` into those of ``now``."""
+    return [
+        {
+            "op": "delete" if path not in now else "write",
+            "path": path,
+            "before_hash": before.get(path),
+            "after_hash": now.get(path),
+        }
+        for path in sorted(now.keys() | before.keys())
+        if now.get(path) != before.get(path)
+    ]
 
 
 class BoundWorkspace:

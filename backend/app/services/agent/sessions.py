@@ -1,10 +1,11 @@
 """Agent session lifecycle: create (idempotent), read, state and event pages."""
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import insert, select
+from sqlalchemy import func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.contracts.agent_events import AgentEventV1
@@ -13,6 +14,7 @@ from app.contracts.agent_session import (
     DEFAULT_MAX_STEPS,
     DEFAULT_MAX_TOOL_CALLS,
     AgentSessionCreateRequestV1,
+    AgentSessionSummaryV1,
     AgentSessionV1,
     AgentStateV1,
 )
@@ -20,11 +22,15 @@ from app.db.transaction import transaction
 from app.domain.canonical_json import semantic_digest
 from app.domain.errors import DuplicateConflict, ScopeViolation
 from app.domain.scope import TenantContext
-from app.models.agent_tables import agent_sessions
+from app.models.agent_tables import agent_events, agent_sessions
+from app.models.phase2_tables import PHASE2_TABLES
+from app.models.tables import memberships
 from app.services.agent.event_log import READ_BATCH, AgentEventLog
 from app.services.agent.state import reduce_events
 
 MAX_PAGE = 500
+TITLE_CHARS = 60
+DEFAULT_TITLE = "New session"
 
 
 def _view(row: Any) -> AgentSessionV1:
@@ -135,3 +141,93 @@ class AgentSessionService:
         async with transaction(self.factory) as s:
             await self._get(s, ctx, session_id)
             return await self.log.read_after(s, ctx.org_id, session_id, after, min(limit, MAX_PAGE))
+
+    async def list_for_principal(
+        self,
+        principal_id: UUID,
+        repository_id: UUID | None,
+        limit: int,
+        org_id: UUID | None = None,
+    ) -> list[AgentSessionSummaryV1]:
+        """The caller's own sessions, newest first, with first-message title and cost."""
+        grants = PHASE2_TABLES["repository_grants"]
+        query = (
+            select(agent_sessions)
+            .join(
+                memberships,
+                (memberships.c.org_id == agent_sessions.c.org_id)
+                & (memberships.c.principal_id == agent_sessions.c.principal_id),
+            )
+            .join(
+                grants,
+                (grants.c.org_id == agent_sessions.c.org_id)
+                & (grants.c.repository_id == agent_sessions.c.repository_id)
+                & (grants.c.principal_id == agent_sessions.c.principal_id)
+                & grants.c.revoked_at.is_(None),
+            )
+            .where(agent_sessions.c.principal_id == principal_id)
+            .order_by(agent_sessions.c.updated_at.desc(), agent_sessions.c.id.desc())
+            .limit(limit)
+        )
+        if org_id is not None:
+            query = query.where(agent_sessions.c.org_id == org_id)
+        if repository_id is not None:
+            query = query.where(agent_sessions.c.repository_id == repository_id)
+        async with transaction(self.factory) as s:
+            sessions = (await s.execute(query)).all()
+            ids = [r.id for r in sessions]
+            orgs = {r.org_id for r in sessions}
+            wanted: dict[UUID, set[int]] = {i: set() for i in ids}
+            if ids:
+                for event_type, fn in (("message.user", func.min), ("session.limits", func.max)):
+                    seqs = (
+                        await s.execute(
+                            select(agent_events.c.session_id, fn(agent_events.c.seq))
+                            .where(
+                                agent_events.c.org_id.in_(orgs),
+                                agent_events.c.session_id.in_(ids),
+                                agent_events.c.type == event_type,
+                            )
+                            .group_by(agent_events.c.session_id)
+                        )
+                    ).all()
+                    for session_id, seq in seqs:
+                        wanted[session_id].add(int(seq))
+            rows: Sequence[Any] = []
+            pairs = [(i, q) for i, qs in wanted.items() for q in qs]
+            if pairs:
+                rows = (
+                    await s.execute(
+                        select(agent_events).where(
+                            agent_events.c.org_id.in_(orgs),
+                            agent_events.c.session_id.in_(ids),
+                            agent_events.c.seq.in_({q for _, q in pairs}),
+                            agent_events.c.type.in_(("message.user", "session.limits")),
+                        )
+                    )
+                ).all()
+        wanted_pairs = set(pairs)
+        titles: dict[UUID, str] = {}
+        costs: dict[UUID, int] = {}
+        for row in rows:
+            if (row.session_id, int(row.seq)) not in wanted_pairs:
+                continue
+            event = self.log._decode(row)
+            if row.type == "message.user":
+                titles[row.session_id] = str(event.payload.get("text", ""))[:TITLE_CHARS]
+            else:
+                costs[row.session_id] = int(event.payload.get("cost_micros_settled", 0))
+        updated: dict[UUID, datetime] = {r.id: r.updated_at for r in sessions}
+        return [
+            AgentSessionSummaryV1(
+                id=r.id,
+                status=r.status,
+                mode=r.mode,
+                title=titles.get(r.id) or DEFAULT_TITLE,
+                updated_at=updated[r.id].isoformat(),
+                cost_micros_settled=costs.get(r.id, 0),
+                repository_id=r.repository_id,
+                snapshot_id=r.base_snapshot_id,
+            )
+            for r in sessions
+        ]

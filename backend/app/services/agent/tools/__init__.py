@@ -3,6 +3,7 @@
 from app.services.agent.tools.edit_tools import ApplyPatch, CreateFile, DeletePath, MovePath
 from app.services.agent.tools.exec_tools import RunCommand, RunTests
 from app.services.agent.tools.git_tools import GitDiff, GitStatus
+from app.services.agent.tools.plan_tools import ProposePlan
 from app.services.agent.tools.registry import ToolRegistry
 from app.services.agent.tools.search_tools import FindSymbol, SearchSemantic
 from app.services.agent.tools.workspace_tools import Glob, Grep, ListDir, ReadFile
@@ -35,8 +36,7 @@ def exec_tools() -> ToolRegistry:
 
 
 def tools_for_mode(mode: str) -> ToolRegistry:
-    """Plan mode offers the read tools only; act mode adds the edit and exec tools."""
-    act = mode == "act"
-    return ToolRegistry(
-        [*read_tools().tools(), *(edit_tools().tools() + exec_tools().tools() if act else [])]
-    )
+    """Plan mode: the read tools and ``propose_plan``. Act mode: read, edit and exec tools."""
+    if mode == "act":
+        return ToolRegistry([*read_tools().tools(), *edit_tools().tools(), *exec_tools().tools()])
+    return ToolRegistry([*read_tools().tools(), ProposePlan()])

@@ -104,3 +104,24 @@ agent_effects = sa.Table(
     pk("org_id", "session_id", "effect_id", "phase"),
     fk("fk_agent_effect_session", ("org_id", "session_id"), "agent_sessions", ("org_id", "id")),
 )
+
+agent_checkpoints = sa.Table(
+    "agent_checkpoints",
+    md,
+    orgid(),
+    col("session_id", "uuid"),
+    col("cp_number", "int"),
+    col("revision", "bigint"),
+    col("boundary_seq", "bigint"),
+    col("turn", "int"),
+    col("ref_ciphertext", "bytes"),
+    created(),
+    pk("org_id", "session_id", "cp_number"),
+    uq("uq_agent_checkpoint_revision", "org_id", "session_id", "revision"),
+    fk(
+        "fk_agent_checkpoint2_session",
+        ("org_id", "session_id"),
+        "agent_sessions",
+        ("org_id", "id"),
+    ),
+)

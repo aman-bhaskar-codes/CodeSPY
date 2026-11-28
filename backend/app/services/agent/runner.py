@@ -20,14 +20,14 @@ from dataclasses import dataclass
 from typing import Any, Literal
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.agents.prompts import load_prompt
 from app.contracts.agent_events import AgentEventV1
 from app.contracts.agent_tools import AgentToolResultV1
 from app.db.transaction import transaction
 from app.domain.scope import TenantContext
-from app.models.agent_tables import agent_events
+from app.models.agent_tables import agent_events, agent_sessions
 from app.ports.agent_model import (
     AgentModelPort,
     Finished,
@@ -42,12 +42,13 @@ from app.ports.agent_model import (
 )
 from app.ports.sandbox import SandboxPort
 from app.services.agent.approvals import ApprovalService
+from app.services.agent.checkpoints import CheckpointService, hidden
 from app.services.agent.control import FINISHED, SessionControl, SessionRow
 from app.services.agent.event_log import AgentEventLog
 from app.services.agent.journal import AgentJournal
 from app.services.agent.policy import PolicyV1
 from app.services.agent.tools import tools_for_mode
-from app.services.agent.tools.base import Tool, ToolContext, fail
+from app.services.agent.tools.base import Tool, ToolContext, fail, succeed
 from app.services.agent.tools.edit_tools import (
     EditPlan,
     EditTool,
@@ -63,6 +64,7 @@ from app.services.agent.tools.exec_tools import (
     exec_plan_to_json,
 )
 from app.services.agent.tools.output import OutputBatch, OutputCoalescer
+from app.services.agent.tools.plan_tools import ProposePlan, ProposePlanArgs
 from app.services.agent.tools.ports import BaseFilesPort
 from app.services.agent.tools.registry import ToolRegistry, guarded
 from app.services.agent.tools.runners import event_payload
@@ -120,7 +122,10 @@ class _Parked(Exception):  # noqa: N818 -- control flow, not an error
 class SessionRunner:
     def __init__(self, deps: AgentDeps) -> None:
         self.d = deps
-        self._prompt = load_prompt("coding_agent", "v1")
+        self.checkpoints = CheckpointService(
+            deps.factory, deps.log, deps.journal.cipher, deps.sandbox
+        )
+        self._prompt = load_prompt("coding_agent", "v2")
 
     # --- entry points ----------------------------------------------------------------------------
 
@@ -367,7 +372,15 @@ class SessionRunner:
             for eid, r in await self.d.journal.receipts(org, sid, "tool")
         }
         messages: list[ModelMessage] = []
+        ranges = await self.checkpoints.hidden_ranges(org, sid, events)
+        unseen = {  # calls first proposed after a restored checkpoint were never made, as far as the model knows
+            e.payload["tool_call_id"]
+            for e in events
+            if e.type == "tool.call.proposed" and hidden(e.seq, ranges)
+        }
         for event in events:
+            if hidden(event.seq, ranges):
+                continue
             if event.type == "message.user":
                 messages.append(ModelMessage("user", text=event.payload["text"]))
             elif event.type == "message.completed" and event.payload["message_id"] in models:
@@ -375,6 +388,7 @@ class SessionRunner:
                 calls = tuple(
                     ModelToolCall(c["id"], c["name"], c["arguments_json"])
                     for c in record["tool_calls"]
+                    if c["id"] not in unseen
                 )
                 messages.append(ModelMessage("assistant", text=record["text"], tool_calls=calls))
                 for call in calls:
@@ -438,6 +452,9 @@ class SessionRunner:
                 call,
                 AgentToolResultV1.model_validate_json(json.dumps(phases["receipt"]["result"])),
             )
+            return
+        if call.name == ProposePlan.name:
+            await self._plan(run, call, phases)
             return
         parsed = run.registry.parse(call.name, call.arguments_json)
         if isinstance(parsed, AgentToolResultV1):
@@ -586,6 +603,12 @@ class SessionRunner:
                     "summary": f"applied {len(chosen)} of {len(every)} hunks",
                 }
             )
+        if applied:
+            await self._checkpoint(
+                run,
+                result.data.get("revision"),
+                f"After applying {len(chosen) if chosen is not None else len(every)} hunk(s)",
+            )
         by = "policy" if intent["verdict"] == "allow" else (await self._decider(run, call))
         await self._emit(
             run,
@@ -649,6 +672,13 @@ class SessionRunner:
         if "started" in phases:  # it began and never reported: do not run it again
             await self._proposed_replay(run, call, phases)
             changed = await run.tool_ctx.workspace.sync() if run.tool_ctx.workspace else None
+            await self._checkpoint(  # the run may have died before its checkpoint was made
+                run,
+                changed.revision if changed else await self._unchecked_agent_head(run),
+                _after_running(
+                    phases.get("intent", {}).get("plan", {}).get("display", "a command")
+                ),
+            )
             note = (
                 f" Files changed before it stopped were recorded (workspace revision {changed.revision})."
                 if changed
@@ -714,7 +744,111 @@ class SessionRunner:
 
         streaming = dataclasses.replace(run.tool_ctx, on_output=sink)
         result = await guarded(call.name, lambda: tool.run_plan(streaming, plan))
+        await self._checkpoint(
+            run, result.data.get("workspace_revision"), _after_running(plan.display)
+        )
         await self._finish_tool(run, call, result)
+
+    async def _plan(
+        self, run: _Run, call: ModelToolCall, phases: dict[str, dict[str, Any]]
+    ) -> None:
+        """A plan put to the person: park on their answer, and on approval move to act mode.
+
+        A plan is offered in plan mode only. The journaled intent also lets a restart after the
+        approval (when the session is already in act mode) finish the same call without repeating
+        any event.
+        """
+        org, sid = run.ctx.org_id, run.row.id
+        plan_id = call.id
+        intent: dict[str, Any]
+        if "intent" not in phases:
+            parsed = run.registry.parse(call.name, call.arguments_json)
+            if isinstance(parsed, AgentToolResultV1):  # unknown in act mode, or invalid
+                await self._proposed(run, call, "read", call.arguments_json, "low")
+                await self._finish_tool(run, call, parsed)
+                return
+            args = parsed[1]
+            assert isinstance(args, ProposePlanArgs)
+            decision = run.policy.decide("plan", call.name, mode=run.row.mode)
+            note = redact(args.summary)[0] if args.summary else ""
+            intent = {
+                "tool": call.name,
+                "arguments_json": call.arguments_json,
+                "steps": [redact(step.title)[0] for step in args.steps],
+                "verdict": decision.verdict,
+                "reason": f"{decision.reason}. {note}".strip()[:512] if note else decision.reason,
+                "rule": decision.rule,
+            }
+            await self.d.journal.put(org, sid, f"tool:{call.id}", "intent", "tool", intent)
+            phases["intent"] = intent
+        intent = phases["intent"]
+        steps: list[str] = intent["steps"]
+        await self._proposed(run, call, "read", "; ".join(steps)[:2000], "low")
+        await self._emit(
+            run,
+            "plan.proposed",
+            {
+                "plan_id": plan_id,
+                "steps": [
+                    {"id": f"s{n}", "title": title, "status": "pending"}
+                    for n, title in enumerate(steps, 1)
+                ],
+                "requires_approval": True,
+            },
+            key=f"plan.proposed.{plan_id}",
+            parent=f"plan:{plan_id}",
+        )
+        verdict = await self._authorise(run, call, "plan", intent, f"{len(steps)}-step plan")
+        if verdict is not None:
+            await self._emit(
+                run,
+                "plan.decided",
+                {"plan_id": plan_id, "decision": "rejected", "by": verdict.by},
+                key=f"plan.decided.{plan_id}",
+                parent=f"plan:{plan_id}",
+            )
+            result = verdict.result
+            if result.error_code == "rejected_by_user":
+                result = fail(
+                    "denied",
+                    "rejected_by_user",
+                    "The person rejected the plan. Do not act; ask what they want.",
+                )
+            await self._finish_tool(run, call, result)
+            return
+        await self._emit(
+            run,
+            "plan.decided",
+            {"plan_id": plan_id, "decision": "approved", "by": await self._decider(run, call)},
+            key=f"plan.decided.{plan_id}",
+            parent=f"plan:{plan_id}",
+        )
+        async with transaction(self.d.factory) as s:  # the mode and its event, or neither
+            await s.execute(
+                update(agent_sessions)
+                .where(agent_sessions.c.org_id == org, agent_sessions.c.id == sid)
+                .values(mode="act")
+            )
+            await self.d.log.append(
+                s,
+                org,
+                sid,
+                "session.mode.changed",
+                {"mode": "act", "by": "user"},
+                turn=run.turn,
+                event_key=f"session.mode.changed.plan:{plan_id}",
+            )
+        run.row = dataclasses.replace(run.row, mode="act")
+        run.registry = tools_for_mode("act")
+        await self._finish_tool(
+            run,
+            call,
+            succeed(
+                "The plan was approved. You are now in act mode and may change files and run "
+                "commands; follow the plan.",
+                summary="plan approved; the session is now in act mode",
+            ),
+        )
 
     # --- approvals -------------------------------------------------------------------------------
 
@@ -839,6 +973,18 @@ class SessionRunner:
                 key=f"test.result.{call.id}",
             )
 
+    async def _checkpoint(self, run: _Run, revision: Any, label: str) -> None:
+        """Checkpoint the workspace after an agent revision (once per revision, replays included)."""
+        if isinstance(revision, int):
+            await self.checkpoints.ensure(run.workspace, revision, label, run.turn)
+
+    async def _unchecked_agent_head(self, run: _Run) -> int | None:
+        """The head revision when the agent made it and it has no checkpoint yet, else ``None``."""
+        head = await self.d.workspaces.head(run.workspace)
+        if head < 1 or await self.checkpoints.has(run.ctx.org_id, run.row.id, head):
+            return None
+        return head if await self.d.workspaces.author_of(run.workspace, head) == "agent" else None
+
     async def _emit(
         self, run: _Run, kind: str, payload: dict[str, Any], *, key: str, parent: str | None = None
     ) -> AgentEventV1:
@@ -911,6 +1057,10 @@ async def _guard_plan(name: str, work: Callable[[], Awaitable[Any]]) -> Any:
 
     outcome = await guarded(name, run)
     return holder["plan"] if outcome.status == "ok" and "plan" in holder else outcome
+
+
+def _after_running(display: str) -> str:
+    return "After running " + redact(" ".join(display.split()))[0][:200]
 
 
 def _for_model(record: dict[str, Any]) -> str:

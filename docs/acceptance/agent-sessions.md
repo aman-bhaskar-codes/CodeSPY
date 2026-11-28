@@ -31,13 +31,29 @@ Scope: the panel's controls around a session, built against the scripted agent. 
   start panel with its list.
 - 269 unit tests and 42 browser tests pass; typecheck, lint and build are clean. The first bundle moves from 526.28 to 526.83 kB.
 
+## Server side
+
+The backend now serves these (migration `0054_agent_checkpoints`; tests need PostgreSQL):
+
+- **Sessions list:** `GET /api/v1/agent-sessions?repository_id=&limit=` returns the caller's own sessions, newest first, with
+  title (the first message), mode, state, cost and ids. Another principal's or organisation's sessions never appear.
+- **Mode:** `POST /agent-sessions/{id}/mode` switches plan and act between turns (409 while the agent works).
+- **Plan mode with plan approval:** in plan mode the agent reads and calls `propose_plan`; the session parks on an approval of
+  kind plan; approving emits `plan.decided` then `session.mode.changed` (act) and the same turn continues with the act tools;
+  rejecting leaves plan mode and tells the model. The coding prompt moved to a new version for this; the old one is unchanged.
+- **Checkpoints:** after every revision the agent makes (an applied patch or a command's file changes) a sandbox checkpoint is
+  taken and `checkpoint.created` follows the `workspace.revision` event. The sandbox reference is stored encrypted.
+- **Restore:** `POST /agent-sessions/{id}/checkpoints/{checkpointId}/restore` with `files`, `conversation` or `both`, only
+  between turns (409 otherwise, 404 for an unknown checkpoint). Files go back and are recorded as a user revision; a
+  conversation restore hides what followed the checkpoint from the model.
+
 ## Limits
 
-- **The server side does not exist yet.** The scripted agent serves checkpoints, restore, plan mode, mode changes and the session
-  list; the real backend serves none of them. They need: checkpoint creation and restore (files, conversation, both), plan mode
-  with plan approval, `POST /agent-sessions/{id}/mode`, and `GET /agent-sessions`. Until then the sessions list is empty on a
-  real server and the other controls report what the server answers.
+- **Running against the real API in a browser is still untested:** the connected browser test has not run. The backend routes
+  are covered by tests over HTTP against PostgreSQL.
+- **Restore runs as the broker or app database role,** not the API role, which has no right to write workspace revisions.
+- **The folded session state still lists messages a conversation restore hid;** only what the model sees is rewound. The panel
+  shows the full history.
 - **The model is chosen when a session starts.** Changing it during a session needs a server route.
 - **Compare shows paths, not diffs:** the stream carries which files changed in each revision, not their content.
 - **In the scripted agent, a restore is cosmetic:** it emits the events but the script's own state only partly rewinds.
-- The budget meter already shows the settled cost against the limit; showing reserved cost comes with the cost reservation.

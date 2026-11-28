@@ -34,6 +34,21 @@ class AgentSessionV1(Contract):
     created_at: str
 
 
+class AgentSessionSummaryV1(Contract):
+    id: UUID
+    status: SessionStatus
+    mode: Mode
+    title: str
+    updated_at: str
+    cost_micros_settled: int = Field(ge=0)
+    repository_id: UUID
+    snapshot_id: UUID
+
+
+class AgentSessionListV1(Contract):
+    items: tuple[AgentSessionSummaryV1, ...]
+
+
 class AgentMessageRequestV1(Contract):
     text: Annotated[str, Field(min_length=1, max_length=32768)]
     context: tuple[ContextChip, ...] = Field(default=(), max_length=50)

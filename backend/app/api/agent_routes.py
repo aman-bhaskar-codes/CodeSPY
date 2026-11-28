@@ -9,7 +9,9 @@ from app.contracts.agent_session import (
     AgentMessageRequestV1,
     AgentModeRequestV1,
     AgentPatchDecisionV1,
+    AgentRestoreRequestV1,
     AgentSessionCreateRequestV1,
+    AgentSessionListV1,
 )
 from app.domain.scope import TenantContext
 from app.models.agent_tables import agent_sessions
@@ -50,6 +52,7 @@ def register_agent_routes(
     idempotency_key: Callable[[Request], str],
     poll_seconds: float = 2.0,
     commands: AgentCommands | None = None,
+    principal: Callable[[Request], Awaitable[UUID]] | None = None,
 ) -> AgentSessionService:
     service = AgentSessionService(factory, log)
 
@@ -59,6 +62,23 @@ def register_agent_routes(
         ctx = await repository_context(request, body.repository_id, write=True)
         created = await service.create(ctx, body, idempotency_key(request))
         return JSONResponse(status_code=201, content=created.model_dump(mode="json"))
+
+    @app.get("/api/v1/agent-sessions")
+    async def list_agent_sessions(
+        request: Request, repository_id: UUID | None = None, limit: int = 50
+    ) -> dict[str, Any]:
+        if not 1 <= limit <= 100:
+            raise HTTPException(422)
+        if repository_id is not None:
+            ctx = await repository_context(request, repository_id)
+            items = await service.list_for_principal(
+                ctx.principal_id, repository_id, limit, org_id=ctx.org_id
+            )
+        else:
+            if principal is None:
+                raise HTTPException(404)
+            items = await service.list_for_principal(await principal(request), None, limit)
+        return AgentSessionListV1(items=tuple(items)).model_dump(mode="json")
 
     @app.get("/api/v1/agent-sessions/{session_id}")
     async def read_agent_session(request: Request, session_id: UUID) -> dict[str, Any]:
@@ -149,5 +169,17 @@ def register_agent_routes(
             ctx = await resource_context(request, agent_sessions, session_id, write=True)
             await commands.set_mode(ctx, session_id, body.mode)
             return {"mode": body.mode}
+
+        @app.post(
+            "/api/v1/agent-sessions/{session_id}/checkpoints/{checkpoint_id}/restore",
+            status_code=202,
+        )
+        async def restore_agent_checkpoint(
+            request: Request, session_id: UUID, checkpoint_id: str
+        ) -> JSONResponse:
+            body = await json_body(request, AgentRestoreRequestV1)
+            ctx = await resource_context(request, agent_sessions, session_id, write=True)
+            await commands.restore_checkpoint(ctx, session_id, checkpoint_id, body.restore)
+            return JSONResponse(status_code=202, content={})
 
     return service
