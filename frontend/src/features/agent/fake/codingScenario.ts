@@ -1,4 +1,5 @@
 import { FakeAgent, type EventDraft } from "./fakeAgent";
+import { PLAN_STEPS, PLAN_TEXT, sessionTitle } from "./planScenario";
 
 /** Thrown for a command the session cannot take now; `status` is the HTTP status to answer with. */
 export class ScenarioRefusal extends Error {
@@ -23,7 +24,7 @@ export interface PatchAnswer {
 
 interface Parked {
   approvalId: string;
-  kind: "patch" | "tool_call";
+  kind: "patch" | "tool_call" | "plan";
   ref: string;
   resume: (answer: ApprovalAnswer & { hunks?: string[] }) => void;
 }
@@ -62,6 +63,27 @@ const HUNKS = {
   },
 };
 
+export type RestoreKind = "files" | "conversation" | "both";
+
+export interface ScenarioOptions {
+  mode?: "plan" | "act";
+  modelProfile?: string;
+}
+
+export interface ScenarioSummary {
+  id: string;
+  status: string;
+  mode: "plan" | "act";
+  title: string;
+  updated_at: string;
+  cost_micros_settled: number;
+}
+
+interface Checkpoint {
+  id: string;
+  revision: number;
+}
+
 const utf16 = (text: string) => text.length;
 
 /**
@@ -77,19 +99,37 @@ export class CodingScenario {
   private parked: Parked | null = null;
   private sessionRule: string | null = null;
   private revision = 0;
-  private counters = { message: 0, tool: 0, approval: 0, patch: 0, claim: 0 };
+  private mode: "plan" | "act";
+  private cost = 0;
+  private firstText: string | null = null;
+  private readonly checkpoints: Checkpoint[] = [];
+  /** Applied patches in order: the workspace revision they produced and the paths they changed. */
+  private readonly applied: { revision: number; paths: string[] }[] = [];
+  private counters = {
+    message: 0,
+    tool: 0,
+    approval: 0,
+    patch: 0,
+    claim: 0,
+    plan: 0,
+    checkpoint: 0,
+  };
   private readonly keys = new Map<string, { seq: number; turn: number }>();
 
-  constructor(readonly sessionId: string) {
+  constructor(
+    readonly sessionId: string,
+    options: ScenarioOptions = {},
+  ) {
+    this.mode = options.mode ?? "act";
     this.agent = new FakeAgent([], { sessionId });
     this.emit([
       {
         type: "session.created",
         turn: 0,
         payload: {
-          mode: "act",
+          mode: this.mode,
           base_snapshot_id: "30000000-0000-4000-8000-000000000001",
-          model_profile: "agent",
+          model_profile: options.modelProfile ?? "agent",
           limits: {
             max_steps: 60,
             max_tool_calls: 150,
@@ -108,6 +148,7 @@ export class CodingScenario {
     if (this.status !== "idle" && this.status !== "interrupted")
       throw new ScenarioRefusal(409, "invalid_transition");
     this.turn += 1;
+    this.firstText ??= text;
     const id = `u${this.turn}`;
     this.emit([
       {
@@ -119,7 +160,8 @@ export class CodingScenario {
     const result = { seq: this.agent.script.length, turn: this.turn };
     this.keys.set(key, result);
     this.setStatus("running");
-    this.firstTurn();
+    if (this.mode === "plan") this.planTurn();
+    else this.firstTurn();
     return result;
   }
 
@@ -136,6 +178,71 @@ export class CodingScenario {
       decision: answer.decision === "apply" ? "approved" : "rejected",
       hunks: answer.hunks ?? undefined,
     });
+  }
+
+  /** Switches between plan and act; only when nothing is running. */
+  setMode(mode: "plan" | "act"): void {
+    if (this.status !== "idle" && this.status !== "interrupted")
+      throw new ScenarioRefusal(409, "invalid_transition");
+    this.mode = mode;
+    this.emit([
+      {
+        type: "session.mode.changed",
+        turn: this.turn,
+        payload: { mode, by: "user" },
+      },
+    ]);
+  }
+
+  /**
+   * Restores a checkpoint. "files" and "both" emit a user-authored `workspace.revision` listing the
+   * files changed after the checkpoint and forget those patches. The rest of the script's state is
+   * deliberately cosmetic: the revision counter keeps rising (revisions never repeat), and the next
+   * message replays the same script from its start whatever was restored, so "conversation" changes
+   * nothing but the event it emits.
+   */
+  restoreCheckpoint(checkpointId: string, restore: RestoreKind): void {
+    const checkpoint = this.checkpoints.find((c) => c.id === checkpointId);
+    if (!checkpoint) throw new ScenarioRefusal(404, "checkpoint_not_found");
+    if (this.status !== "idle" && this.status !== "interrupted")
+      throw new ScenarioRefusal(409, "invalid_transition");
+    this.emit([
+      {
+        type: "checkpoint.restored",
+        turn: this.turn,
+        payload: { checkpoint_id: checkpointId, restore },
+      },
+    ]);
+    if (restore === "conversation") return;
+    const after = this.applied.filter((a) => a.revision > checkpoint.revision);
+    this.applied.splice(this.applied.length - after.length, after.length);
+    this.revision += 1;
+    this.emit([
+      {
+        type: "workspace.revision",
+        turn: this.turn,
+        payload: {
+          revision: this.revision,
+          author: "user",
+          changed_paths: [...new Set(after.flatMap((a) => a.paths))],
+          checkpoint_id: null,
+        },
+      },
+    ]);
+  }
+
+  /** The row the session list shows, from the scenario's current state. */
+  summary(): ScenarioSummary {
+    const last = this.agent.script.at(-1);
+    return {
+      id: this.sessionId,
+      status: this.status,
+      mode: this.mode,
+      title: sessionTitle(this.firstText),
+      updated_at:
+        last?.ts ?? new Date(Date.UTC(2026, 10, 25, 10)).toISOString(),
+      cost_micros_settled: this.cost,
+    };
   }
 
   interrupt(): void {
@@ -160,6 +267,56 @@ export class CodingScenario {
   }
 
   // --- the script -------------------------------------------------------------------------------
+
+  /** Plan mode: read, then propose a plan and wait. No patch, no command. */
+  private planTurn() {
+    const t = this.turn;
+    this.assistant(t, "I'll read the failing test and the code it covers.");
+    this.tool(t, "read_file", "read", FILES.test, "low", "42 lines");
+    this.tool(t, "read_file", "read", FILES.auth, "low", "120 lines");
+    this.assistant(t, PLAN_TEXT);
+    this.counters.plan += 1;
+    const planId = `p${this.counters.plan}`;
+    this.emit([
+      {
+        type: "plan.proposed",
+        turn: t,
+        payload: {
+          plan_id: planId,
+          steps: PLAN_STEPS.map((s) => ({ ...s })),
+          requires_approval: true,
+        },
+      },
+    ]);
+    this.park(t, "plan", planId, "the plan needs approval", (answer) => {
+      const approved = answer.decision === "approved";
+      this.emit([
+        {
+          type: "plan.decided",
+          turn: t,
+          payload: {
+            plan_id: planId,
+            decision: approved ? "approved" : "rejected",
+            by: "user",
+          },
+        },
+      ]);
+      if (approved) {
+        this.mode = "act";
+        this.emit([
+          {
+            type: "session.mode.changed",
+            turn: t,
+            payload: { mode: "act", by: "user" },
+          },
+        ]);
+        this.assistant(t, "Plan approved. Switching to act mode.");
+      } else {
+        this.assistant(t, "Understood. I will not proceed.");
+      }
+      this.finish(t);
+    });
+  }
 
   private firstTurn() {
     const t = this.turn;
@@ -245,6 +402,7 @@ export class CodingScenario {
   }
 
   private finish(t: number) {
+    this.cost = 42000;
     this.emit([
       {
         type: "session.limits",
@@ -477,24 +635,42 @@ export class CodingScenario {
     ];
     if (applied.length > 0) {
       this.revision += 1;
-      out.push({
-        type: "workspace.revision",
-        turn: t,
-        payload: {
-          revision: this.revision,
-          author: "agent",
-          changed_paths: files
-            .filter((f) => f.hunks.some((h) => applied.includes(h.hunk_id)))
-            .map((f) => f.path),
+      this.counters.checkpoint += 1;
+      const checkpointId = `cp${this.counters.checkpoint}`;
+      const paths = files
+        .filter((f) => f.hunks.some((h) => applied.includes(h.hunk_id)))
+        .map((f) => f.path);
+      this.checkpoints.push({ id: checkpointId, revision: this.revision });
+      this.applied.push({ revision: this.revision, paths });
+      out.push(
+        {
+          type: "workspace.revision",
+          turn: t,
+          payload: {
+            revision: this.revision,
+            author: "agent",
+            changed_paths: paths,
+            checkpoint_id: checkpointId,
+          },
         },
-      });
+        {
+          type: "checkpoint.created",
+          turn: t,
+          payload: {
+            checkpoint_id: checkpointId,
+            label: `After applying ${applied.length} hunk(s)`,
+            revision: this.revision,
+            turn: t,
+          },
+        },
+      );
     }
     this.emit(out);
   }
 
   private park(
     t: number,
-    kind: "patch" | "tool_call",
+    kind: "patch" | "tool_call" | "plan",
     ref: string,
     reason: string,
     resume: Parked["resume"],

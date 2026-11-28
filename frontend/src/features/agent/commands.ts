@@ -26,6 +26,39 @@ export interface AgentCommands {
     answer: PatchAnswer,
   ) => Promise<void>;
   interrupt: (sessionId: string) => Promise<void>;
+  setMode: (sessionId: string, mode: "plan" | "act") => Promise<void>;
+  restoreCheckpoint: (
+    sessionId: string,
+    checkpointId: string,
+    restore: RestoreScope,
+  ) => Promise<void>;
+}
+
+export type RestoreScope = "files" | "conversation" | "both";
+
+export type ModelProfile = "agent" | "fast" | "deep";
+
+/** One row of the sessions list. */
+export interface SessionSummary {
+  id: string;
+  status: string;
+  mode: "plan" | "act";
+  title: string;
+  updated_at: string;
+  cost_micros_settled: number;
+}
+
+/** The person's sessions, newest first; optionally only those on one repository. */
+export async function listAgentSessions(
+  repositoryId?: string,
+): Promise<SessionSummary[]> {
+  const query = repositoryId
+    ? `?repository_id=${encodeURIComponent(repositoryId)}`
+    : "";
+  const page = await request<{ items: SessionSummary[] }>(
+    `/agent-sessions${query}`,
+  );
+  return page.items;
 }
 
 const path = (sessionId: string) => `/agent-sessions/${sessionId}`;
@@ -44,6 +77,7 @@ export function startAgentSession(
   snapshotId: string,
   mode: "plan" | "act" = "act",
   key: string = crypto.randomUUID(),
+  profile: ModelProfile = "agent",
 ): Promise<StartedSession> {
   return request<StartedSession>("/agent-sessions", {
     method: "POST",
@@ -52,6 +86,7 @@ export function startAgentSession(
       repository_id: repositoryId,
       snapshot_id: snapshotId,
       mode,
+      model_profile: profile,
     }),
   }).then((session) => {
     // The id goes into the address, so it must be what a session id looks like.
@@ -79,5 +114,11 @@ export function createAgentCommands(csrf: string): AgentCommands {
     decidePatch: (sessionId, patchId, answer) =>
       post(`${path(sessionId)}/patches/${encodeURIComponent(patchId)}`, answer),
     interrupt: (sessionId) => post(`${path(sessionId)}/interrupt`),
+    setMode: (sessionId, mode) => post(`${path(sessionId)}/mode`, { mode }),
+    restoreCheckpoint: (sessionId, checkpointId, restore) =>
+      post(
+        `${path(sessionId)}/checkpoints/${encodeURIComponent(checkpointId)}/restore`,
+        { restore },
+      ),
   };
 }

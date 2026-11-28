@@ -7,3 +7,12 @@ export function agentIdFromLocation(
   const value = new URL(href).searchParams.get("agent");
   return value && uuid.test(value) ? value : null;
 }
+
+/** Opens a session (or, with `null`, the sessions list) by changing the address, which the workbench follows. */
+export function showAgentSession(id: string | null): void {
+  const url = new URL(window.location.href);
+  if (id) url.searchParams.set("agent", id);
+  else url.searchParams.delete("agent");
+  window.history.pushState(window.history.state, "", url);
+  window.dispatchEvent(new PopStateEvent("popstate"));
+}

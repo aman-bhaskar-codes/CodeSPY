@@ -4,6 +4,7 @@ import {
   CodingScenario,
   ScenarioRefusal,
 } from "./src/features/agent/fake/codingScenario";
+import { scenarioSessionId } from "./src/features/agent/fake/planScenario";
 import { FakeAgent } from "./src/features/agent/fake/fakeAgent";
 import { toSseFrame } from "./src/features/agent/fake/fakeEventSource";
 import type { AgentEvent } from "./src/features/agent/protocol";
@@ -17,18 +18,22 @@ const RECORDED: Record<string, { session_id: string; events: AgentEvent[] }> = {
   "crash-resume": crashResume as never,
 };
 const CODING_ID = "10000000-0000-4000-8000-0000000000c1";
+const PLAN_ID = "10000000-0000-4000-8000-0000000000c2";
 const API =
-  /^\/api\/v1\/agent-sessions\/([^/]+)\/(events|stream|messages|interrupt|cancel|mode|approvals\/[^/]+|patches\/[^/]+)$/;
+  /^\/api\/v1\/agent-sessions\/([^/]+)\/(events|stream|messages|interrupt|cancel|mode|checkpoints\/[^/]+\/restore|approvals\/[^/]+|patches\/[^/]+)$/;
 
 /**
  * Serves a scripted agent from the fixture dev server, with the routes and frames of the real one.
  * Control routes (fixture server only): `POST /__fake-agent/start/<name>` begins a script (a recorded
  * session, or `coding` for the interactive one), `POST /__fake-agent/disconnect` cuts open streams,
- * `POST /__fake-agent/reset` sends `stream.reset`.
+ * `POST /__fake-agent/reset` sends `stream.reset`. `start/plan` begins the coding script in plan mode.
+ * `GET /api/v1/agent-sessions` lists the sessions started so far, newest first.
  */
 export function fixtureAgent(stepMs = 40): Plugin {
   const agents = new Map<string, FakeAgent>();
   const scenarios = new Map<string, CodingScenario>();
+  const started: string[] = []; // session ids, oldest first
+  let created = 2; // c1 and c2 are the named ones; created sessions follow from c3
   const timers = new Map<string, ReturnType<typeof setInterval>>();
   const sockets = new Set<ServerResponse>();
 
@@ -40,6 +45,16 @@ export function fixtureAgent(stepMs = 40): Plugin {
         agents.get(id)?.step();
       }, stepMs),
     );
+  };
+
+  const register = (scenario: CodingScenario) => {
+    const id = scenario.sessionId;
+    scenarios.set(id, scenario);
+    agents.set(id, scenario.agent);
+    const at = started.indexOf(id);
+    if (at >= 0) started.splice(at, 1);
+    started.push(id);
+    pump(id);
   };
 
   const json = (res: ServerResponse, status: number, body: unknown) => {
@@ -74,12 +89,17 @@ export function fixtureAgent(stepMs = 40): Plugin {
           if (control && req.method === "POST") {
             const [, action, name] = control;
             if (action === "start") {
-              if (name === "coding") {
-                const scenario = new CodingScenario(CODING_ID);
-                scenarios.set(CODING_ID, scenario);
-                agents.set(CODING_ID, scenario.agent);
-                pump(CODING_ID);
-                return json(res, 202, { session_id: CODING_ID });
+              if (name === "coding" || name === "plan") {
+                // Starting a script begins a fresh world: earlier sessions leave the list.
+                started.length = 0;
+                created = 2;
+                const id = name === "plan" ? PLAN_ID : CODING_ID;
+                register(
+                  new CodingScenario(id, {
+                    mode: name === "plan" ? "plan" : "act",
+                  }),
+                );
+                return json(res, 202, { session_id: id });
               }
               const script = RECORDED[name ?? ""];
               if (!script) return json(res, 404, { code: "unknown_script" });
@@ -97,20 +117,35 @@ export function fixtureAgent(stepMs = 40): Plugin {
             if (action === "disconnect") for (const s of sockets) s.destroy();
             return json(res, 202, {});
           }
-          if (
-            url.pathname === "/api/v1/agent-sessions" &&
-            req.method === "POST"
-          ) {
-            // Starting a session: the fixture server answers with the interactive scripted one.
-            const scenario = new CodingScenario(CODING_ID);
-            scenarios.set(CODING_ID, scenario);
-            agents.set(CODING_ID, scenario.agent);
-            pump(CODING_ID);
-            return json(res, 201, {
-              id: CODING_ID,
-              mode: "act",
-              status: "idle",
-            });
+          if (url.pathname === "/api/v1/agent-sessions") {
+            if (req.method === "GET") {
+              const items = [...started]
+                .reverse()
+                .map((id) => scenarios.get(id)!.summary());
+              return json(res, 200, { items });
+            }
+            if (req.method === "POST") {
+              void readJson(req).then((body) => {
+                created += 1;
+                const mode = body.mode === "plan" ? "plan" : "act";
+                const modelProfile =
+                  typeof body.model_profile === "string" && body.model_profile
+                    ? body.model_profile
+                    : "agent";
+                const scenario = new CodingScenario(
+                  scenarioSessionId(created),
+                  { mode, modelProfile },
+                );
+                register(scenario);
+                json(res, 201, {
+                  id: scenario.sessionId,
+                  mode,
+                  status: "idle",
+                  model_profile: modelProfile,
+                });
+              });
+              return;
+            }
           }
           const match = API.exec(url.pathname);
           if (!match) return next();
@@ -205,7 +240,25 @@ export function fixtureAgent(stepMs = 40): Plugin {
                 scenario.cancel();
                 return json(res, 202, {});
               }
-              return json(res, 200, { mode: body.mode });
+              if (route === "mode") {
+                if (body.mode !== "plan" && body.mode !== "act")
+                  return json(res, 422, { code: "invalid_request" });
+                scenario.setMode(body.mode);
+                return json(res, 200, { mode: body.mode });
+              }
+              if (route.startsWith("checkpoints/")) {
+                const restore = body.restore;
+                if (
+                  restore !== "files" &&
+                  restore !== "conversation" &&
+                  restore !== "both"
+                )
+                  return json(res, 422, { code: "invalid_request" });
+                const checkpointId = route.split("/")[1]!;
+                scenario.restoreCheckpoint(checkpointId, restore);
+                return json(res, 202, {});
+              }
+              return json(res, 404, { code: "not_found" });
             } catch (error) {
               if (error instanceof ScenarioRefusal)
                 return json(res, error.status, { code: error.code });

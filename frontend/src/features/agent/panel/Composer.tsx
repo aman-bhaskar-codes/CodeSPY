@@ -13,13 +13,21 @@ import styles from "./AgentPanel.module.css";
 interface Props {
   /** Why the box is closed, if it is: shown instead of failing silently. */
   closedReason: string | null;
+  /** In plan mode the agent reads and plans only; the hint says so. */
+  planMode?: boolean;
   running: boolean;
   onSend: (text: string) => Promise<void>;
   onStop: () => void;
 }
 
 /** The message box. Ctrl or Cmd with Enter sends; Esc, while the agent works, stops it. */
-export function Composer({ closedReason, running, onSend, onStop }: Props) {
+export function Composer({
+  closedReason,
+  planMode = false,
+  running,
+  onSend,
+  onStop,
+}: Props) {
   const [text, setText] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -75,7 +83,9 @@ export function Composer({ closedReason, running, onSend, onStop }: Props) {
       />
       <p id={hintId} className={styles.muted}>
         {closedReason ??
-          "Ctrl+Enter sends. Esc stops the agent while it works."}
+          (planMode
+            ? "Plan mode: the agent reads and plans, and changes nothing. Ctrl+Enter sends."
+            : "Ctrl+Enter sends. Esc stops the agent while it works.")}
       </p>
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
       <div className={styles.actions}>

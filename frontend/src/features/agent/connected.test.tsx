@@ -220,7 +220,14 @@ describe("starting a session", () => {
       screen.getByRole("button", { name: "Start agent session" }),
     );
     await waitFor(() => expect(popped).toHaveBeenCalled());
-    expect(start).toHaveBeenCalledWith("tok", "r1", "s1");
+    expect(start).toHaveBeenCalledWith(
+      "tok",
+      "r1",
+      "s1",
+      "act",
+      undefined,
+      "agent",
+    );
     expect(new URL(window.location.href).searchParams.get("agent")).toBe(
       "10000000-0000-4000-8000-0000000000d1",
     );

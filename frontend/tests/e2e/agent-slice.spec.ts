@@ -278,7 +278,9 @@ test("a session starts from an open snapshot, and applying every hunk uses the a
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
     if (request.method() === "POST" && path.includes("/agent-sessions"))
-      calls.push(path.replace(SESSION, "{id}"));
+      calls.push(
+        path.replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, "{id}"),
+      );
   });
   await page.goto(`/?repository=${REPO}&snapshot=${SNAP}`);
   await expect(
@@ -287,7 +289,7 @@ test("a session starts from an open snapshot, and applying every hunk uses the a
   await agent(page)
     .getByRole("button", { name: "Start agent session" })
     .click();
-  await expect(page).toHaveURL(new RegExp(`agent=${SESSION}`));
+  await expect(page).toHaveURL(/agent=10000000-0000-4000-8000-0000000000c\w/);
   await expect(
     agent(page).getByRole("status").filter({ hasText: "Ready" }),
   ).toBeVisible();

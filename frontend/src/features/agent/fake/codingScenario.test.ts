@@ -174,4 +174,128 @@ describe("the coding scenario", () => {
       ).toBe(true);
     });
   });
+
+  describe("checkpoints", () => {
+    const patched = () => {
+      const s = start();
+      asked(s);
+      s.decidePatch("patch1", { decision: "apply", hunks: ["h1", "h2"] });
+      s.agent.run();
+      s.resolveApproval("a2", { decision: "approved" });
+      s.agent.run();
+      s.decidePatch("patch2", { decision: "apply" });
+      s.agent.run();
+      s.resolveApproval("a4", { decision: "approved" });
+      s.agent.run();
+      return s;
+    };
+    const types = (s: CodingScenario, from: number) =>
+      s.agent.delivered.slice(from).map((e) => e.type);
+
+    it("creates a checkpoint right after each applied patch's revision event", () => {
+      const s = patched();
+      const events = s.agent.delivered;
+      const at = events.findIndex((e) => e.type === "checkpoint.created");
+      expect(events[at - 1]).toMatchObject({
+        type: "workspace.revision",
+        payload: { revision: 1, checkpoint_id: "cp1" },
+      });
+      expect(events[at]!.payload).toEqual({
+        checkpoint_id: "cp1",
+        label: "After applying 2 hunk(s)",
+        revision: 1,
+        turn: 1,
+      });
+      const v = view(s);
+      expect(Object.keys(v.checkpoints)).toEqual(["cp1", "cp2"]);
+      expect(v.status).toBe("idle");
+    });
+
+    it("creates no checkpoint when nothing is applied", () => {
+      const s = start();
+      asked(s);
+      s.decidePatch("patch1", { decision: "reject" });
+      s.agent.run();
+      expect(view(s).checkpoints).toEqual({});
+    });
+
+    it("restores files with a user revision listing the files changed afterwards", () => {
+      const s = patched();
+      const from = s.agent.delivered.length;
+      s.restoreCheckpoint("cp1", "files");
+      s.agent.run();
+      expect(types(s, from)).toEqual([
+        "checkpoint.restored",
+        "workspace.revision",
+      ]);
+      expect(s.agent.delivered.at(-1)!.payload).toEqual({
+        revision: 3,
+        author: "user",
+        changed_paths: [FILES_TOKENS],
+        checkpoint_id: null,
+      });
+      expect(view(s).checkpoints["cp1"]!.restored).toBe("files");
+    });
+
+    it("restores both like files, and conversation without a revision", () => {
+      const s = patched();
+      let from = s.agent.delivered.length;
+      s.restoreCheckpoint("cp1", "both");
+      s.agent.run();
+      expect(types(s, from)).toEqual([
+        "checkpoint.restored",
+        "workspace.revision",
+      ]);
+      from = s.agent.delivered.length;
+      s.restoreCheckpoint("cp2", "conversation");
+      s.agent.run();
+      expect(types(s, from)).toEqual(["checkpoint.restored"]);
+    });
+
+    it("refuses an unknown checkpoint and a restore while running", () => {
+      const s = patched();
+      expect(() => s.restoreCheckpoint("cp9", "files")).toThrow(
+        expect.objectContaining({ status: 404, code: "checkpoint_not_found" }),
+      );
+      s.sendMessage("again", "k2");
+      s.agent.run();
+      expect(view(s).status).toBe("waiting_approval");
+      expect(() => s.restoreCheckpoint("cp1", "files")).toThrow(
+        expect.objectContaining({ status: 409, code: "invalid_transition" }),
+      );
+    });
+
+    it("lets a later message replay after a restore, and validates every event", () => {
+      const s = patched();
+      s.restoreCheckpoint("cp1", "both");
+      s.agent.run();
+      s.sendMessage("try again", "k2");
+      s.agent.run();
+      expect(view(s).status).toBe("waiting_approval");
+      s.agent.delivered.forEach((event) => {
+        expect(envelope(event), JSON.stringify(envelope.errors)).toBe(true);
+        const check = payloads.get(event.type)!;
+        expect(
+          check(event.payload),
+          `${event.type} ${JSON.stringify(check.errors)}`,
+        ).toBe(true);
+      });
+    });
+  });
+
+  describe("modes", () => {
+    it("changes mode when idle and refuses while running", () => {
+      const s = start();
+      s.setMode("plan");
+      s.agent.run();
+      expect(view(s).mode).toBe("plan");
+      s.setMode("act");
+      asked(s);
+      expect(() => s.setMode("plan")).toThrow(
+        expect.objectContaining({ status: 409, code: "invalid_transition" }),
+      );
+    });
+  });
 });
+
+const FILES_TOKENS = "backend/app/tokens.py";

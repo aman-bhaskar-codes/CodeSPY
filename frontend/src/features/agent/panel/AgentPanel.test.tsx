@@ -21,6 +21,8 @@ function commands(): AgentCommands {
     answerApproval: vi.fn().mockResolvedValue(undefined),
     decidePatch: vi.fn().mockResolvedValue(undefined),
     interrupt: vi.fn().mockResolvedValue(undefined),
+    setMode: vi.fn().mockResolvedValue(undefined),
+    restoreCheckpoint: vi.fn().mockResolvedValue(undefined),
   };
 }
 
@@ -89,7 +91,9 @@ describe("the agent panel", () => {
   it("keeps the text and says so when sending fails", async () => {
     const user = userEvent.setup();
     const cmds = commands();
-    vi.mocked(cmds.sendMessage).mockRejectedValue(new ApiError(409, "invalid_transition"));
+    vi.mocked(cmds.sendMessage).mockRejectedValue(
+      new ApiError(409, "invalid_transition"),
+    );
     mount(at("idle"), cmds);
     const box = screen.getByLabelText("Message the agent");
     await user.type(box, "again");

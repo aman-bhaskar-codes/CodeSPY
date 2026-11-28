@@ -6,7 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { agentIdFromLocation } from "./agentLocation";
+import { agentIdFromLocation, showAgentSession } from "./agentLocation";
 import { createAgentCommands, type AgentCommands } from "./commands";
 
 const Connector = lazy(() =>
@@ -88,7 +88,15 @@ export function useAgentWorkbench(
     ),
     panel: (
       <Suspense fallback={loading}>
-        <PanelSlot sessionId={sessionId} commands={commands} />
+        <PanelSlot
+          sessionId={sessionId}
+          commands={commands}
+          onBack={
+            snapshot.repositoryId && snapshot.snapshotId
+              ? () => showAgentSession(null)
+              : undefined
+          }
+        />
       </Suspense>
     ),
     log: (

@@ -149,12 +149,14 @@ export function ApprovalCard({
   commands,
   sessionId,
   onReview,
+  planMode = false,
 }: {
   approval: ApprovalView;
   view: AgentViewModel;
   commands: AgentCommands;
   sessionId: string;
   onReview: (patchId: string) => void;
+  planMode?: boolean;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -189,6 +191,72 @@ export function ApprovalCard({
         {approval.kind === "patch" ? "Changes" : (tool?.tool ?? "Command")}:{" "}
         {verdict}.
       </p>
+    );
+  }
+  if (approval.kind === "plan") {
+    return (
+      <section className={styles.approval} aria-label="Approval needed">
+        <p className={styles.approvalTitle}>
+          <strong>Approve this plan?</strong>
+        </p>
+        <p>The agent will follow the steps above once you approve.</p>
+        <div className={styles.actions}>
+          <Button
+            intent="primary"
+            pending={busy === "approve"}
+            disabled={busy !== null}
+            onClick={() =>
+              answer("approve", () =>
+                commands.answerApproval(sessionId, approval.id, {
+                  decision: "approved",
+                }),
+              )
+            }
+          >
+            Approve plan
+          </Button>
+          <Button
+            intent="danger"
+            pending={busy === "reject"}
+            disabled={busy !== null}
+            onClick={() =>
+              answer("reject", () =>
+                commands.answerApproval(sessionId, approval.id, {
+                  decision: "rejected",
+                }),
+              )
+            }
+          >
+            Reject plan
+          </Button>
+        </div>
+        {failed && <InlineNotice tone="danger">{failed}</InlineNotice>}
+      </section>
+    );
+  }
+  if (planMode && approval.kind === "patch") {
+    // Plan mode never offers to change files; a stray edit can only be turned down.
+    return (
+      <section className={styles.approval} aria-label="Approval needed">
+        <p>Edits are not allowed in plan mode.</p>
+        <div className={styles.actions}>
+          <Button
+            intent="danger"
+            pending={busy === "reject"}
+            disabled={busy !== null}
+            onClick={() =>
+              answer("reject", () =>
+                commands.answerApproval(sessionId, approval.id, {
+                  decision: "rejected",
+                }),
+              )
+            }
+          >
+            Reject
+          </Button>
+        </div>
+        {failed && <InlineNotice tone="danger">{failed}</InlineNotice>}
+      </section>
     );
   }
   return (
@@ -293,9 +361,11 @@ export function ApprovalCard({
 export function DiffCard({
   diff,
   onReview,
+  planMode = false,
 }: {
   diff: DiffView;
   onReview: (patchId: string) => void;
+  planMode?: boolean;
 }) {
   const { hunks, added, removed } = countChanges(diff.files);
   const result =
@@ -333,7 +403,7 @@ export function DiffCard({
           </li>
         ))}
       </ul>
-      {!diff.decision && (
+      {!diff.decision && !planMode && (
         <Button onClick={() => onReview(diff.patchId)}>Review changes</Button>
       )}
     </article>

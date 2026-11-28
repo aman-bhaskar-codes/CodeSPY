@@ -1,6 +1,7 @@
-import { useEffect, useRef, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { describeProblem } from "../errors";
+import { Button } from "../../../ui/Button";
 import { InlineNotice } from "../../../ui/InlineNotice";
-import { StatusBadge } from "../../../ui/StatusBadge";
 import type { AgentCommands } from "../commands";
 import type { ConnectionStatus } from "../state/sessionConnection";
 import type { AgentViewModel } from "../state/viewModel";
@@ -13,6 +14,7 @@ import {
   TestCard,
   ToolCard,
 } from "./cards";
+import { CheckpointCard } from "./Checkpoints";
 import { Composer } from "./Composer";
 import styles from "./AgentPanel.module.css";
 
@@ -40,6 +42,8 @@ interface Props {
   connection: ConnectionStatus;
   commands: AgentCommands;
   onReview: (patchId: string) => void;
+  /** Leave this session for the sessions list, when there is one to go to. */
+  onBack?: () => void;
 }
 
 /** The agent beside the code: the conversation as a timeline of messages and cards, and the message box. */
@@ -49,6 +53,7 @@ export function AgentPanel({
   connection,
   commands,
   onReview,
+  onBack,
 }: Props) {
   const logRef = useRef<HTMLOListElement>(null);
   const items = view?.timeline.length ?? 0;
@@ -73,6 +78,19 @@ export function AgentPanel({
           ? "The agent is working. Stop it to send a new message."
           : null;
 
+  const planMode = view?.mode === "plan";
+  const canSwitch = status === "idle" || status === "interrupted";
+  const [modeProblem, setModeProblem] = useState<string | null>(null);
+  async function switchMode(mode: "plan" | "act") {
+    if (mode === view?.mode) return;
+    setModeProblem(null);
+    try {
+      await commands.setMode(sessionId, mode);
+    } catch (error) {
+      setModeProblem(describeProblem(error).message);
+    }
+  }
+
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.key !== "Escape" || !running || event.defaultPrevented) return;
     event.preventDefault();
@@ -87,17 +105,30 @@ export function AgentPanel({
     >
       <header className={styles.header}>
         <h2 className={styles.title}>Agent</h2>
-        <StatusBadge
-          tone={
-            running
-              ? "success"
-              : status === "waiting_approval"
-                ? "warning"
-                : "neutral"
-          }
-        >
-          {view?.mode === "plan" ? "Plan mode" : "Act mode"}
-        </StatusBadge>
+        <div role="group" aria-label="Mode" className={styles.modes}>
+          {(["plan", "act"] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              className={styles.mode}
+              aria-pressed={view?.mode === mode}
+              disabled={!canSwitch && view?.mode !== mode}
+              title={
+                canSwitch || view?.mode === mode
+                  ? undefined
+                  : "The mode changes only between turns."
+              }
+              onClick={() => void switchMode(mode)}
+            >
+              {mode === "plan" ? "Plan" : "Act"}
+            </button>
+          ))}
+        </div>
+        {onBack && (
+          <Button onClick={onBack} aria-label="Back to sessions">
+            Sessions
+          </Button>
+        )}
         <p role="status" className={styles.status}>
           {agentStatusLabel(view)}
         </p>
@@ -114,6 +145,7 @@ export function AgentPanel({
           </p>
         )}
       </header>
+      {modeProblem && <InlineNotice tone="danger">{modeProblem}</InlineNotice>}
       {unreachable && (
         <InlineNotice tone="danger">{connection.problem}</InlineNotice>
       )}
@@ -151,10 +183,23 @@ export function AgentPanel({
                 commands={commands}
                 sessionId={sessionId}
                 onReview={onReview}
+                planMode={planMode}
               />
             )}
             {item.kind === "diff" && view.diffs[item.id] && (
-              <DiffCard diff={view.diffs[item.id]!} onReview={onReview} />
+              <DiffCard
+                diff={view.diffs[item.id]!}
+                onReview={onReview}
+                planMode={planMode}
+              />
+            )}
+            {item.kind === "checkpoint" && view.checkpoints[item.id] && (
+              <CheckpointCard
+                checkpoint={view.checkpoints[item.id]!}
+                view={view}
+                sessionId={sessionId}
+                commands={commands}
+              />
             )}
             {item.kind === "test" && view.tests[item.id] && (
               <TestCard test={view.tests[item.id]!} />
@@ -172,6 +217,7 @@ export function AgentPanel({
         ))}
       </ol>
       <Composer
+        planMode={planMode}
         closedReason={closedReason}
         running={running}
         onSend={(text) => commands.sendMessage(sessionId, text)}
