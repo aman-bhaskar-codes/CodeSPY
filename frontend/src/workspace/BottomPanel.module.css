@@ -83,3 +83,13 @@
   color: var(--cs-muted);
   margin: 4px 0;
 }
+
+.panel[hidden] {
+  display: none;
+}
+.kept {
+  height: 100%;
+}
+.kept[hidden] {
+  display: none;
+}

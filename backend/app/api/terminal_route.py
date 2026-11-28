@@ -117,5 +117,5 @@ def register_terminal_route(
             for task in tasks:
                 task.cancel()
             await opened.finish()
-            with contextlib.suppress(RuntimeError):
+            with contextlib.suppress(RuntimeError, WebSocketDisconnect):
                 await ws.close()

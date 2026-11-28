@@ -28,6 +28,9 @@ const ProblemsSlot = lazy(() =>
 const EvidenceSlot = lazy(() =>
   import("./slots").then((m) => ({ default: m.AgentEvidenceSlot })),
 );
+const TerminalSlot = lazy(() =>
+  import("./slots").then((m) => ({ default: m.AgentTerminalSlot })),
+);
 const StatusSlot = lazy(() =>
   import("./slots").then((m) => ({ default: m.AgentStatusSlot })),
 );
@@ -37,6 +40,8 @@ export interface AgentSlots {
   panel: ReactNode;
   /** Command output, for the bottom panel. */
   log: ReactNode;
+  /** The person's terminals in the session's sandbox, for the bottom panel; kept mounted so shells survive. */
+  terminal?: ReactNode;
   /** Every claim of the session grouped by kind, for the bottom panel. */
   evidence?: ReactNode;
   /** What the session reported as wrong, for the Problems tab (empty when nothing is). */
@@ -100,6 +105,11 @@ export function useAgentWorkbench(
     connector: (
       <Suspense fallback={null}>
         <Connector sessionId={sessionId} />
+      </Suspense>
+    ),
+    terminal: (
+      <Suspense fallback={loading}>
+        <TerminalSlot sessionId={sessionId} />
       </Suspense>
     ),
     evidence: (

@@ -17,7 +17,15 @@ interface Props {
   /** Extra tabs supplied by features (the agent's command output), each with its own content. */
   /** Problems from features (the agent's), listed after the ones found in the editor area. */
   problemsExtra?: ReactNode;
-  extraTabs?: readonly { id: PanelTab; label: string; content: ReactNode }[];
+  extraTabs?: readonly {
+    id: PanelTab;
+    label: string;
+    content: ReactNode;
+    /** Stay mounted (hidden) while another view or a closed panel shows, so its state is not lost. */
+    keepMounted?: boolean;
+  }[];
+  /** The panel is closed but kept in the page, for views that keep running. */
+  hidden?: boolean;
 }
 
 const BASE_TABS: { id: PanelTab; label: string }[] = [
@@ -36,6 +44,7 @@ export function BottomPanel({
   onResetHeight,
   onClose,
   extraTabs = [],
+  hidden = false,
   problemsExtra,
 }: Props) {
   const TABS = [
@@ -58,6 +67,7 @@ export function BottomPanel({
   return (
     <section
       className={styles.panel}
+      hidden={hidden}
       style={{ height }}
       aria-label="Panel"
       data-part="panel"
@@ -113,9 +123,16 @@ export function BottomPanel({
         tabIndex={0}
         className={styles.body}
       >
-        {extraTabs.find((t) => t.id === tab) ? (
+        {extraTabs
+          .filter((t) => t.keepMounted)
+          .map((t) => (
+            <div key={t.id} hidden={t.id !== tab} className={styles.kept}>
+              {t.content}
+            </div>
+          ))}
+        {extraTabs.find((t) => t.id === tab && !t.keepMounted) ? (
           extraTabs.find((t) => t.id === tab)!.content
-        ) : tab === "problems" ? (
+        ) : extraTabs.some((t) => t.id === tab) ? null : tab === "problems" ? (
           <>
             {problems.length === 0 ? (
               !problemsExtra && (

@@ -10,6 +10,7 @@ import {
   type SessionSummary,
 } from "./commands";
 import { describeProblem } from "./errors";
+import { TerminalPanel } from "../terminal/TerminalPanel";
 import { agentProblems } from "./problems";
 import { AgentLog } from "./panel/AgentLog";
 import { AgentPanel, agentStatusLabel } from "./panel/AgentPanel";
@@ -164,6 +165,10 @@ export function AgentProblemsSlot({ sessionId }: { sessionId: string }) {
 export function AgentEvidenceSlot({ sessionId }: { sessionId: string }) {
   const view = useAgentSessions((s) => s.sessions[sessionId]);
   return <EvidenceView view={view} />;
+}
+
+export function AgentTerminalSlot({ sessionId }: { sessionId: string }) {
+  return <TerminalPanel sessionId={sessionId} />;
 }
 
 export function AgentStatusSlot({ sessionId }: { sessionId: string }) {

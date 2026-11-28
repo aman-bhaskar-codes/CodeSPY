@@ -76,6 +76,7 @@ interface Props {
     panel: ReactNode;
     problems?: ReactNode;
     evidence?: ReactNode;
+    terminal?: ReactNode;
     log: ReactNode;
     statusLabel: ReactNode;
   };
@@ -239,6 +240,7 @@ function ShellContent({
       "settings.keyboard": () => setSettingsOpen(true),
       "file.quickOpen": renderPicker ? () => setPicker("file") : undefined,
       "search.find": search ? showSearch : undefined,
+      "view.terminal": agent?.terminal ? showTerminal : undefined,
       "editor.split": fileOpen ? onSplitEditor : undefined,
       "symbol.goto": renderPicker ? () => setPicker("symbol") : undefined,
     },
@@ -250,6 +252,14 @@ function ShellContent({
       fileOpen,
     },
   );
+  function showTerminal() {
+    layout.showPanel("terminal");
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLElement>("#panel-body .xterm-helper-textarea")
+        ?.focus(),
+    );
+  }
   function showSearch() {
     layout.showPanel("search");
     requestAnimationFrame(() =>
@@ -337,6 +347,17 @@ function ShellContent({
             keywords: "side by side group",
             shortcut: keyLabel("editor.split"),
             run: onSplitEditor,
+          },
+        ]
+      : []),
+    ...(agent?.terminal
+      ? [
+          {
+            id: "show-terminal",
+            title: "View: Show terminal",
+            keywords: "shell console",
+            shortcut: keyLabel("view.terminal"),
+            run: showTerminal,
           },
         ]
       : []),
@@ -506,12 +527,14 @@ function ShellContent({
           >
             {children}
           </main>
-          {layout.panelVisible && (
+          {(layout.panelVisible || agent?.terminal) && (
             <BottomPanel
+              hidden={!layout.panelVisible}
               height={layout.panelHeight}
               tab={
                 ((layout.panelTab === "agent-log" ||
-                  layout.panelTab === "evidence") &&
+                  layout.panelTab === "evidence" ||
+                  layout.panelTab === "terminal") &&
                   !agent) ||
                 (layout.panelTab === "search" && !search)
                   ? "problems"
@@ -525,6 +548,16 @@ function ShellContent({
                         id: "search" as const,
                         label: "Search",
                         content: search,
+                      },
+                    ]
+                  : []),
+                ...(agent?.terminal
+                  ? [
+                      {
+                        id: "terminal" as const,
+                        label: "Terminal",
+                        content: agent.terminal,
+                        keepMounted: true,
                       },
                     ]
                   : []),
