@@ -49,14 +49,16 @@ async def test_the_slice_runs_a_real_command_on_the_patched_workspace(factory, t
         await world.answer("appr-c2")
         assert [o.kind for o in await world.scheduler.drain()] == ["finished"]
         events = await world.events()
-        output = "".join(e.payload["text"] for e in events if e.type == "tool.call.output")
-        assert output.strip() == "2"
+        outputs = [e.payload for e in events if e.type == "tool.call.output"]
+        output = "".join(p["text"] for p in outputs if p["stream"] == "stdout")
+        # On failure, show every chunk and the event order: this test has flaked under load.
+        assert output.strip() == "2", f"outputs={outputs!r} types={[e.type for e in events]!r}"
         [done] = [
             e
             for e in events
             if e.type == "tool.call.completed" and e.payload["tool_call_id"] == "c2"
         ]
-        assert done.payload["status"] == "ok"
+        assert done.payload["status"] == "ok", done.payload
         [revision] = [e for e in events if e.type == "workspace.revision"]
         assert revision.payload["changed_paths"] == ["src/app.py"]
         assert await world.status() == "idle"
