@@ -44,6 +44,7 @@ from app.ports.sandbox import SandboxPort
 from app.services.agent.approvals import ApprovalService
 from app.services.agent.audit import AuditLog, KillSwitch
 from app.services.agent.checkpoints import CheckpointService, hidden
+from app.services.agent.context import budget_for, compact
 from app.services.agent.control import FINISHED, SessionControl, SessionRow
 from app.services.agent.event_log import AgentEventLog
 from app.services.agent.journal import AgentJournal
@@ -433,9 +434,18 @@ class SessionRunner:
         specs = tuple(
             ModelToolSpec(s.name, s.description, s.parameters_schema) for s in run.registry.specs()
         )
+        trimmed, compaction = compact(messages, budget_for(run.row.model_profile))
+        if compaction.changed:
+            logger.info(
+                "context compacted: %d -> %d tokens (%d results cut, %d exchanges condensed)",
+                compaction.tokens_before,
+                compaction.tokens_after,
+                compaction.stubbed_results,
+                compaction.condensed_exchanges,
+            )
         return ModelRequest(
             system=self._prompt.text("system.md"),
-            messages=tuple(messages),
+            messages=trimmed,
             tools=specs,
             profile=run.row.model_profile,
         )
