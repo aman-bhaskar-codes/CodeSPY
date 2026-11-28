@@ -73,6 +73,7 @@ interface Props {
   agent?: {
     panel: ReactNode;
     problems?: ReactNode;
+    evidence?: ReactNode;
     log: ReactNode;
     statusLabel: ReactNode;
   };
@@ -289,6 +290,11 @@ function ShellContent({
             run: layout.toggleAgent,
           },
           {
+            id: "show-evidence",
+            title: "View: Show agent evidence",
+            run: () => layout.showPanel("evidence"),
+          },
+          {
             id: "show-agent-log",
             title: "View: Show agent log",
             run: () => layout.showPanel("agent-log"),
@@ -491,7 +497,9 @@ function ShellContent({
             <BottomPanel
               height={layout.panelHeight}
               tab={
-                (layout.panelTab === "agent-log" && !agent) ||
+                ((layout.panelTab === "agent-log" ||
+                  layout.panelTab === "evidence") &&
+                  !agent) ||
                 (layout.panelTab === "search" && !search)
                   ? "problems"
                   : layout.panelTab
@@ -504,6 +512,15 @@ function ShellContent({
                         id: "search" as const,
                         label: "Search",
                         content: search,
+                      },
+                    ]
+                  : []),
+                ...(agent?.evidence
+                  ? [
+                      {
+                        id: "evidence" as const,
+                        label: "Evidence",
+                        content: agent.evidence,
                       },
                     ]
                   : []),

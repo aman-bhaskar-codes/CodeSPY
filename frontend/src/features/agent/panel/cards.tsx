@@ -15,6 +15,7 @@ import type {
   TestView,
   ToolView,
 } from "../state/viewModel";
+import { ClaimChip } from "./ClaimChip";
 import { countChanges } from "./hunks";
 import styles from "./AgentPanel.module.css";
 
@@ -45,45 +46,12 @@ export function MessageItem({
       {claims.length > 0 && (
         <ul className={styles.claims} aria-label="Evidence for this answer">
           {claims.map((claim) => (
-            <li
-              key={claim.claim_id}
-              className={styles.claim}
-              title={provenanceText(claim.provenance ?? [])}
-            >
-              <StatusBadge>{claim.kind}</StatusBadge>{" "}
-              <StatusBadge
-                tone={
-                  claim.verifier === "verified"
-                    ? "success"
-                    : claim.verifier === "contradicted"
-                      ? "danger"
-                      : "warning"
-                }
-              >
-                {claim.verifier ?? "unverified"}
-              </StatusBadge>{" "}
-              <span>{claim.text}</span>
-            </li>
+            <ClaimChip key={claim.claim_id} claim={claim} />
           ))}
         </ul>
       )}
     </article>
   );
-}
-
-function provenanceText(provenance: readonly object[]): string {
-  return provenance
-    .map((p) => {
-      const v = p as Record<string, unknown>;
-      if (typeof v.path === "string")
-        return `${v.path}:${String(v.start_line)}-${String(v.end_line)}`;
-      if (typeof v.tool_call_id === "string")
-        return `result of ${v.tool_call_id}`;
-      if (typeof v.statement_id === "string")
-        return `report ${String(v.statement_id)}`;
-      return "binary range";
-    })
-    .join("; ");
 }
 
 const TOOL_TONE: Record<string, "neutral" | "success" | "warning" | "danger"> =

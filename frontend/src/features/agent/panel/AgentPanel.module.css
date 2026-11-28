@@ -226,3 +226,22 @@
   border: 1px solid var(--cs-border);
   border-radius: var(--cs-radius);
 }
+.claimSource {
+  margin-left: 6px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--cs-link, inherit);
+  font: inherit;
+  font-family: var(--cs-mono);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.claim[data-verdict="contradicted"] {
+  border-color: var(--cs-danger, var(--cs-border));
+}
+.evidenceGroup {
+  margin: 0 0 12px;
+}

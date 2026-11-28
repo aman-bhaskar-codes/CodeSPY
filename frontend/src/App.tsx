@@ -1,6 +1,8 @@
 import { useAgentWorkbench } from "./features/agent/useAgentWorkbench";
 import { SessionBoundary } from "./workspace/SessionBoundary";
 import { SearchPanel } from "./features/search/SearchPanel";
+import { useQueryClient } from "@tanstack/react-query";
+import { resolveFileByPath } from "./features/explorer/resolveFile";
 import { QuickOpen } from "./features/explorer/QuickOpen";
 import { SymbolPicker } from "./features/source/SymbolPicker";
 import { useOpenFiles } from "./features/source/useOpenFiles";
@@ -26,9 +28,23 @@ function WorkspaceApp() {
   const ws = useWorkspaceController();
   const { session, logout, repositoryItems, snapshot } = ws;
   const { repository } = ws.selection;
+  const queryClient = useQueryClient();
+  const openFileAt = useOpenFiles((s) => s.open);
   const agent = useAgentWorkbench(session.data?.csrf_token, {
     repositoryId: repository || undefined,
     snapshotId: snapshot,
+    openSource:
+      repository && snapshot
+        ? (path, line) => {
+            void resolveFileByPath(queryClient, repository, snapshot, path)
+              .then((file) => {
+                if (!file) return;
+                openFileAt(file, line);
+                window.location.assign("#source-title");
+              })
+              .catch(() => undefined);
+          }
+        : undefined,
   });
   const fileOpen = useOpenFiles((s) => s.activeId !== null);
   const toggleSplit = useOpenFiles((s) => s.toggleSplit);

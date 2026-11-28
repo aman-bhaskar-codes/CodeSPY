@@ -13,6 +13,7 @@ import { describeProblem } from "./errors";
 import { agentProblems } from "./problems";
 import { AgentLog } from "./panel/AgentLog";
 import { AgentPanel, agentStatusLabel } from "./panel/AgentPanel";
+import { EvidenceView } from "./panel/EvidenceView";
 import { DiffReview } from "./panel/DiffReview";
 import listStyles from "./panel/AgentPanel.module.css";
 import { useAgentSessions } from "./state/agentSessionStore";
@@ -158,6 +159,11 @@ export function AgentProblemsSlot({ sessionId }: { sessionId: string }) {
       </ul>
     </section>
   );
+}
+
+export function AgentEvidenceSlot({ sessionId }: { sessionId: string }) {
+  const view = useAgentSessions((s) => s.sessions[sessionId]);
+  return <EvidenceView view={view} />;
 }
 
 export function AgentStatusSlot({ sessionId }: { sessionId: string }) {

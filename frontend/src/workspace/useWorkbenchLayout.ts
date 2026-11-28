@@ -7,7 +7,8 @@ export const SIDEBAR_STEP = 16;
 export const PANEL_MIN = 80;
 export const PANEL_MAX = 480;
 export const PANEL_DEFAULT = 180;
-export type PanelTab = "problems" | "output" | "agent-log" | "search";
+export type PanelTab =
+  "problems" | "output" | "agent-log" | "search" | "evidence";
 const KEY = "codespy.workbench.layout";
 
 export interface WorkbenchLayout {
@@ -73,7 +74,8 @@ function load(): Saved {
       panelTab:
         parsed.panelTab === "output" ||
         parsed.panelTab === "agent-log" ||
-        parsed.panelTab === "search"
+        parsed.panelTab === "search" ||
+        parsed.panelTab === "evidence"
           ? parsed.panelTab
           : "problems",
       agentVisible:

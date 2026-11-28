@@ -177,6 +177,19 @@ test("the whole script runs by keyboard alone, with no accessibility violations 
     name: "Evidence for this answer",
   });
   await expect(evidence.getByRole("listitem")).toHaveCount(2);
+  // The verdict is a word and an icon, and a claim shows the source it cites (a button when a snapshot is open).
+  await expect(evidence.getByRole("listitem").first()).toContainText(
+    "verified",
+  );
+  await expect(evidence.getByText("backend/app/auth.py:58")).toBeVisible();
+  await page.getByRole("tab", { name: "Evidence" }).click();
+  await expect(
+    page
+      .getByRole("region", { name: "Observations" })
+      .or(page.getByRole("region", { name: "Inferences" }))
+      .first(),
+  ).toBeVisible();
+  await page.getByRole("tab", { name: "Agent log" }).click();
   await expect(
     agent(page).getByRole("status").filter({ hasText: "Ready" }),
   ).toBeVisible();

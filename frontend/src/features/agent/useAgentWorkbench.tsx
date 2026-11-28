@@ -6,6 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { OpenSourceContext, type OpenSource } from "./panel/openSource";
 import { agentIdFromLocation, showAgentSession } from "./agentLocation";
 import { createAgentCommands, type AgentCommands } from "./commands";
 
@@ -24,6 +25,9 @@ const StartSlot = lazy(() =>
 const ProblemsSlot = lazy(() =>
   import("./slots").then((m) => ({ default: m.AgentProblemsSlot })),
 );
+const EvidenceSlot = lazy(() =>
+  import("./slots").then((m) => ({ default: m.AgentEvidenceSlot })),
+);
 const StatusSlot = lazy(() =>
   import("./slots").then((m) => ({ default: m.AgentStatusSlot })),
 );
@@ -33,6 +37,8 @@ export interface AgentSlots {
   panel: ReactNode;
   /** Command output, for the bottom panel. */
   log: ReactNode;
+  /** Every claim of the session grouped by kind, for the bottom panel. */
+  evidence?: ReactNode;
   /** What the session reported as wrong, for the Problems tab (empty when nothing is). */
   problems?: ReactNode;
   /** A short state ("Ready", "Waiting for your approval") for the status bar. */
@@ -48,7 +54,12 @@ export interface AgentSlots {
  */
 export function useAgentWorkbench(
   csrf: string | undefined,
-  snapshot: { repositoryId?: string; snapshotId?: string | null } = {},
+  snapshot: {
+    repositoryId?: string;
+    snapshotId?: string | null;
+    /** Opens a path of the snapshot at a line, so a claim can show its source. */
+    openSource?: OpenSource;
+  } = {},
   commandsOverride?: AgentCommands,
 ): AgentSlots | undefined {
   const [sessionId, setSessionId] = useState(() => agentIdFromLocation());
@@ -91,18 +102,27 @@ export function useAgentWorkbench(
         <Connector sessionId={sessionId} />
       </Suspense>
     ),
+    evidence: (
+      <OpenSourceContext value={snapshot.openSource}>
+        <Suspense fallback={loading}>
+          <EvidenceSlot sessionId={sessionId} />
+        </Suspense>
+      </OpenSourceContext>
+    ),
     panel: (
-      <Suspense fallback={loading}>
-        <PanelSlot
-          sessionId={sessionId}
-          commands={commands}
-          onBack={
-            snapshot.repositoryId && snapshot.snapshotId
-              ? () => showAgentSession(null)
-              : undefined
-          }
-        />
-      </Suspense>
+      <OpenSourceContext value={snapshot.openSource}>
+        <Suspense fallback={loading}>
+          <PanelSlot
+            sessionId={sessionId}
+            commands={commands}
+            onBack={
+              snapshot.repositoryId && snapshot.snapshotId
+                ? () => showAgentSession(null)
+                : undefined
+            }
+          />
+        </Suspense>
+      </OpenSourceContext>
     ),
     log: (
       <Suspense fallback={loading}>
