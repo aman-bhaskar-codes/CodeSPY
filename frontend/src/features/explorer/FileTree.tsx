@@ -1,4 +1,10 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 import {
   ChevronDown,
   ChevronRight,
@@ -6,6 +12,7 @@ import {
   Folder,
 } from "lucide-react";
 import { useInventoryFiles, MAX_PAGES } from "./useInventoryFiles";
+import { ROW_HEIGHT, useRowWindow } from "./useRowWindow";
 import { useOpenFiles } from "../source/useOpenFiles";
 import { visibleRows } from "./tree";
 import styles from "./FileTree.module.css";
@@ -13,6 +20,16 @@ import styles from "./FileTree.module.css";
 interface Props {
   repositoryId: string;
   snapshotId: string;
+}
+
+function rowsInWindow(
+  current: { key: string } | undefined,
+  rows: readonly { key: string }[],
+  win: { start: number; end: number },
+): boolean {
+  if (!current) return false;
+  const at = rows.findIndex((r) => r.key === current.key);
+  return at >= win.start && at < win.end;
 }
 
 export function FileTree({ repositoryId, snapshotId }: Props) {
@@ -27,8 +44,26 @@ export function FileTree({ repositoryId, snapshotId }: Props) {
   const rows = useMemo(() => visibleRows(files, expanded), [files, expanded]);
   const current = rows.find((r) => r.key === focusKey) ?? rows[0];
 
+  const listRef = useRef<HTMLUListElement>(null);
+  const win = useRowWindow(listRef, rows.length);
+  const pendingFocus = useRef<string | null>(null);
+  // A row that was scrolled into view is rendered on the next pass; focus it then.
+  useEffect(() => {
+    const key = pendingFocus.current;
+    if (!key) return;
+    const el = refs.current.get(key);
+    if (el) {
+      pendingFocus.current = null;
+      el.focus();
+    }
+  });
   function focusRow(key: string) {
     setFocusKey(key);
+    const index = rows.findIndex((r) => r.key === key);
+    if (win.windowed && index >= 0) {
+      pendingFocus.current = key;
+      win.reveal(index);
+    }
     refs.current.get(key)?.focus();
   }
   function toggle(path: string, force?: boolean) {
@@ -118,12 +153,21 @@ export function FileTree({ repositoryId, snapshotId }: Props) {
   return (
     <div className={styles.wrap}>
       <ul
+        ref={listRef}
         role="tree"
         aria-label="Files"
         className={styles.tree}
         onKeyDown={onKeyDown}
       >
-        {rows.map((row) => {
+        {win.before > 0 && (
+          <li
+            role="presentation"
+            aria-hidden="true"
+            style={{ height: win.before }}
+          />
+        )}
+        {rows.slice(win.start, win.end).map((row, offset) => {
+          const index = win.start + offset;
           const isDir = row.kind === "dir";
           const isOpen = isDir && expanded.has(row.path);
           return (
@@ -140,9 +184,18 @@ export function FileTree({ repositoryId, snapshotId }: Props) {
               aria-disabled={
                 !isDir && row.eligible === false ? true : undefined
               }
-              tabIndex={current && row.key === current.key ? 0 : -1}
+              tabIndex={
+                (current && row.key === current.key) ||
+                (offset === 0 && !rowsInWindow(current, rows, win))
+                  ? 0
+                  : -1
+              }
               className={styles.row}
-              style={{ paddingLeft: 8 + row.depth * 12 }}
+              data-index={index}
+              style={{
+                paddingLeft: 8 + row.depth * 12,
+                ...(win.windowed ? { height: ROW_HEIGHT } : {}),
+              }}
               title={row.path}
               onFocus={() => setFocusKey(row.key)}
               onClick={() => activate(row)}
@@ -165,6 +218,13 @@ export function FileTree({ repositoryId, snapshotId }: Props) {
             </li>
           );
         })}
+        {win.after > 0 && (
+          <li
+            role="presentation"
+            aria-hidden="true"
+            style={{ height: win.after }}
+          />
+        )}
       </ul>
       <p className={styles.note} role="status">
         {files.length} files listed

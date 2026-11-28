@@ -30,6 +30,7 @@ function WorkspaceApp() {
     snapshotId: snapshot,
   });
   const fileOpen = useOpenFiles((s) => s.activeId !== null);
+  const toggleSplit = useOpenFiles((s) => s.toggleSplit);
   const pickable = !!(session.data && snapshot && repository);
   return (
     <WorkspaceContext value={ws}>
@@ -54,6 +55,7 @@ function WorkspaceApp() {
           ) : undefined
         }
         fileOpen={fileOpen}
+        onSplitEditor={toggleSplit}
         renderPicker={
           pickable
             ? (kind, onClose) =>

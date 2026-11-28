@@ -1,7 +1,8 @@
-import { useEffect, useRef, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { create } from "zustand";
 import { X } from "lucide-react";
-import { useOpenFiles } from "../features/source/useOpenFiles";
+import { TAB_TYPE } from "../features/source/dragTypes";
+import { focusedFileId, useOpenFiles } from "../features/source/useOpenFiles";
 import styles from "./EditorTabs.module.css";
 
 interface PaneTabs {
@@ -37,7 +38,16 @@ function go(id: string) {
 export function EditorTabs({ active, labels }: Props) {
   const { panes, addPane, removePane } = usePaneTabs();
   const files = useOpenFiles((s) => s.files);
-  const activeFile = useOpenFiles((s) => s.activeId);
+  const activeFile = useOpenFiles(focusedFileId);
+  const otherFile = useOpenFiles((s) =>
+    s.splitId
+      ? focusedFileId(s) === s.splitId
+        ? s.activeId
+        : s.splitId
+      : null,
+  );
+  const moveFile = useOpenFiles((s) => s.move);
+  const [dragging, setDragging] = useState<string | null>(null);
   const openFile = useOpenFiles((s) => s.open);
   const closeFile = useOpenFiles((s) => s.close);
   const refs = useRef(new Map<string, HTMLButtonElement>());
@@ -99,7 +109,25 @@ export function EditorTabs({ active, labels }: Props) {
       const tab = tabs[(i + tabs.length) % tabs.length]!;
       refs.current.get(tab.key)?.focus();
     };
-    if (event.key === "ArrowRight") focus(at + 1);
+    const focused = tabs.find(
+      (t) => refs.current.get(t.key) === document.activeElement,
+    );
+    if (
+      event.ctrlKey &&
+      event.shiftKey &&
+      (event.key === "ArrowLeft" || event.key === "ArrowRight")
+    ) {
+      // Keyboard way to reorder: the focused file tab swaps places with the file tab beside it.
+      if (focused?.kind === "file") {
+        const list = files.map((f) => f.fileId);
+        const beside =
+          list[
+            list.indexOf(focused.fileId) + (event.key === "ArrowLeft" ? -1 : 1)
+          ];
+        if (beside) moveFile(focused.fileId, beside);
+        requestAnimationFrame(() => refs.current.get(focused.key)?.focus());
+      }
+    } else if (event.key === "ArrowRight") focus(at + 1);
     else if (event.key === "ArrowLeft") focus(at - 1);
     else if (event.key === "Home") focus(0);
     else if (event.key === "End") focus(tabs.length - 1);
@@ -124,6 +152,36 @@ export function EditorTabs({ active, labels }: Props) {
             role="presentation"
             className={styles.tab}
             data-active={selected || undefined}
+            data-secondary={
+              tab.kind === "file" && tab.fileId === otherFile ? "" : undefined
+            }
+            data-dragging={
+              tab.kind === "file" && tab.fileId === dragging ? "" : undefined
+            }
+            draggable={tab.kind === "file"}
+            onDragStart={(event) => {
+              if (tab.kind !== "file") return;
+              event.dataTransfer.setData(TAB_TYPE, tab.fileId);
+              event.dataTransfer.effectAllowed = "move";
+              setDragging(tab.fileId);
+            }}
+            onDragEnd={() => setDragging(null)}
+            onDragOver={(event) => {
+              if (
+                tab.kind === "file" &&
+                event.dataTransfer.types.includes(TAB_TYPE)
+              )
+                event.preventDefault();
+            }}
+            onDrop={(event) => {
+              if (tab.kind !== "file") return;
+              const from = event.dataTransfer.getData(TAB_TYPE);
+              if (!from) return;
+              event.preventDefault();
+              event.stopPropagation();
+              moveFile(from, tab.fileId);
+              setDragging(null);
+            }}
           >
             <button
               type="button"
@@ -136,7 +194,7 @@ export function EditorTabs({ active, labels }: Props) {
               aria-controls="workspace-content"
               aria-keyshortcuts="Delete"
               tabIndex={selected ? 0 : -1}
-              title={`${tab.kind === "file" ? tab.title : tab.label} (Delete closes this tab)`}
+              title={`${tab.kind === "file" ? tab.title : tab.label} (Delete closes this tab; Ctrl+Shift+Arrow moves it)`}
               className={styles.label}
               onClick={() => select(tab)}
               onAuxClick={(event) => {

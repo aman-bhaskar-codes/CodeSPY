@@ -28,7 +28,13 @@ async function mockApi(page: Page) {
       });
     if (url.includes("/repositories?") || url.endsWith("/repositories"))
       return json({
-        items: [{ id: "11111111-1111-4111-8111-111111111111", display_name: "demo", latest_snapshot_id: "22222222-2222-4222-8222-222222222222" }],
+        items: [
+          {
+            id: "11111111-1111-4111-8111-111111111111",
+            display_name: "demo",
+            latest_snapshot_id: "22222222-2222-4222-8222-222222222222",
+          },
+        ],
         next_cursor: null,
       });
     if (url.includes("/inventory"))
@@ -73,7 +79,10 @@ test("Ctrl+P opens a file by name and Ctrl+Shift+O jumps to a symbol", async ({
   page,
 }) => {
   await mockApi(page);
-  await page.goto("/?repository=11111111-1111-4111-8111-111111111111&snapshot=22222222-2222-4222-8222-222222222222");
+  await page.goto(
+    "/?repository=11111111-1111-4111-8111-111111111111&snapshot=22222222-2222-4222-8222-222222222222",
+  );
+  await expect(page.getByRole("tree", { name: "Files" })).toBeVisible();
   await page.getByRole("main").focus();
   await page.keyboard.press("ControlOrMeta+P");
   const box = page.getByRole("combobox", { name: "Go to file" });
@@ -103,7 +112,10 @@ test("Escape closes the file picker and returns focus to the editor area", async
   page,
 }) => {
   await mockApi(page);
-  await page.goto("/?repository=11111111-1111-4111-8111-111111111111&snapshot=22222222-2222-4222-8222-222222222222");
+  await page.goto(
+    "/?repository=11111111-1111-4111-8111-111111111111&snapshot=22222222-2222-4222-8222-222222222222",
+  );
+  await expect(page.getByRole("tree", { name: "Files" })).toBeVisible();
   await page.keyboard.press("ControlOrMeta+P");
   await expect(
     page.getByRole("combobox", { name: "Go to file" }),

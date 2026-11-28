@@ -48,3 +48,20 @@
   font-weight: 400;
   user-select: none;
 }
+.groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 900px) {
+  .groups {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.splitBar {
+  margin: 0 0 8px;
+}
+[data-dropping] {
+  outline: 2px dashed var(--cs-focus);
+  outline-offset: 2px;
+}

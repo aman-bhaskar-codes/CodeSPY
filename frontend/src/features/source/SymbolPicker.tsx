@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import { Picker, type PickerItem } from "../../workspace/Picker";
-import { useOpenFiles } from "./useOpenFiles";
+import { focusedFileId, useOpenFiles } from "./useOpenFiles";
 
 interface Props {
   open: boolean;
@@ -18,9 +18,9 @@ export function SymbolPicker({
   snapshotId,
   onClose,
 }: Props) {
-  const activeId = useOpenFiles((s) => s.activeId);
+  const activeId = useOpenFiles(focusedFileId);
   const active = useOpenFiles((s) =>
-    s.files.find((f) => f.fileId === s.activeId),
+    s.files.find((f) => f.fileId === focusedFileId(s)),
   );
   const openFile = useOpenFiles((s) => s.open);
   const facts = useQuery({

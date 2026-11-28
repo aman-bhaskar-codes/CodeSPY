@@ -63,6 +63,8 @@ interface Props {
   renderPicker?: (kind: "file" | "symbol", onClose: () => void) => ReactNode;
   /** A source file is open: enables Go to symbol. */
   fileOpen?: boolean;
+  /** Split the editor, or close the split (Ctrl+Backslash). */
+  onSplitEditor?: () => void;
   onSignOut?: () => void;
   signingOut?: boolean;
   /** The agent: its panel (right side bar), its command log (bottom panel tab) and a status bar label. */
@@ -174,6 +176,7 @@ function ShellContent({
   commands = [],
   renderPicker,
   fileOpen = false,
+  onSplitEditor,
   onSignOut,
   signingOut,
   agent,
@@ -224,6 +227,7 @@ function ShellContent({
       "view.toggleAgent": agent ? layout.toggleAgent : undefined,
       "workbench.commandPalette": () => setPaletteOpen(true),
       "file.quickOpen": renderPicker ? () => setPicker("file") : undefined,
+      "editor.split": fileOpen ? onSplitEditor : undefined,
       "symbol.goto": renderPicker ? () => setPicker("symbol") : undefined,
     },
     {
@@ -300,6 +304,17 @@ function ShellContent({
                 },
               ]
             : []),
+        ]
+      : []),
+    ...(fileOpen && onSplitEditor
+      ? [
+          {
+            id: "split-editor",
+            title: "View: Split editor",
+            keywords: "side by side group",
+            shortcut: keyLabel("editor.split"),
+            run: onSplitEditor,
+          },
         ]
       : []),
     {
