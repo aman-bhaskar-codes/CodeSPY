@@ -142,6 +142,16 @@ class ExecRequestV1(Contract):
         return self
 
 
+class TerminalSpecV1(Contract):
+    """An interactive shell for the person: its window size and how long it may live."""
+
+    cols: int = Field(default=80, ge=20, le=500)
+    rows: int = Field(default=24, ge=5, le=200)
+    cwd: RelPath = "."
+    lifetime_s: int = Field(default=3600, ge=60, le=14400)
+    idle_s: int = Field(default=900, ge=30, le=3600)
+
+
 class ExecChunkV1(Contract):
     """Output as it is produced, then exactly one ``exit`` chunk."""
 

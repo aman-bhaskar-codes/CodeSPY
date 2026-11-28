@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 from uuid import UUID, uuid4
 
+from app.api.terminal_route import register_terminal_route
 from app.contracts.agent_session import (
     AgentApprovalDecisionV1,
     AgentFilePutV1,
@@ -22,6 +23,7 @@ from app.services.agent.commands import AgentCommands
 from app.services.agent.event_log import AgentEventLog, Waiter, tail
 from app.services.agent.files import FileError, FileSaveConflict, WorkspaceFiles
 from app.services.agent.sessions import AgentSessionService
+from app.services.agent.terminal import TerminalService
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -57,6 +59,7 @@ def register_agent_routes(
     poll_seconds: float = 2.0,
     commands: AgentCommands | None = None,
     principal: Callable[[Request], Awaitable[UUID]] | None = None,
+    origin: str | None = None,
 ) -> AgentSessionService:
     service = AgentSessionService(factory, log)
 
@@ -187,6 +190,12 @@ def register_agent_routes(
             return JSONResponse(status_code=202, content={})
 
         files = WorkspaceFiles(commands)
+        register_terminal_route(
+            app,
+            TerminalService(commands),
+            resource_context=resource_context,
+            origin=origin,
+        )
 
         def refused(status: int, code: str, **extra: Any) -> JSONResponse:
             return JSONResponse(

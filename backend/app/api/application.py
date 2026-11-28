@@ -3125,5 +3125,6 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
             poll_seconds=ports.agent_poll_seconds,
             commands=ports.agent_commands,
             principal=principal,
+            origin=settings.origin,
         )
     return app
