@@ -1,4 +1,3 @@
-# ruff: noqa: E501, ASYNC110
 """Rate limits: buckets that cannot be overdrawn, a cap on running sessions, a daily cost cap."""
 
 import asyncio

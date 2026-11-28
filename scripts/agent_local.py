@@ -30,6 +30,7 @@ from app.models.phase2_tables import PHASE2_TABLES  # noqa: E402
 from app.repositories.identity_repository import IdentityRepository  # noqa: E402
 from app.repositories.repository_repository import RepositoryRepository  # noqa: E402
 from app.services.agent.local_runtime import build_local_agent  # noqa: E402
+from app.services.agent.retention import RetentionService  # noqa: E402
 from sqlalchemy import insert, text  # noqa: E402
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine  # noqa: E402
 
@@ -133,6 +134,7 @@ async def run(args: argparse.Namespace) -> None:
             print("The agent-only API is ready.")
             return
         print("API: http://127.0.0.1:8000 · frontend: npm --prefix frontend run dev", flush=True)
+        retention = asyncio.create_task(RetentionService(broker).run_forever())
         try:
             await uvicorn.Server(
                 uvicorn.Config(
@@ -140,6 +142,7 @@ async def run(args: argparse.Namespace) -> None:
                 )
             ).serve()
         finally:
+            retention.cancel()
             await local_agent.scheduler.aclose()
     finally:
         for engine in engines:

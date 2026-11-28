@@ -23,4 +23,4 @@
 - The numbers are defaults in code; there is no organisation policy to change them yet, and no per-plan entitlements.
 - The spend total counts model charges as the adapter estimates them; a crash between saving a model result and adding it loses that one charge.
 - Only commands that start work are limited (messages, sessions, terminals). Reads, approvals and file saves are not.
-- No retention job exists yet: the tables that hold sessions are immutable by design, and deleting from them needs a reviewed path and the owner's retention periods.
+- Retention is separate: see [agent retention](agent-retention.md).
