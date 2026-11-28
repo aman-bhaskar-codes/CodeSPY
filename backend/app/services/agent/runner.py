@@ -48,10 +48,11 @@ from app.services.agent.checkpoints import CheckpointService, hidden
 from app.services.agent.context import budget_for, compact
 from app.services.agent.control import FINISHED, SessionControl, SessionRow
 from app.services.agent.event_log import AgentEventLog
+from app.services.agent.explorer import Explorer
 from app.services.agent.journal import AgentJournal
 from app.services.agent.limits import LimitService
 from app.services.agent.policy import PolicyV1
-from app.services.agent.tools import tools_for_mode
+from app.services.agent.tools import read_tools, tools_for_mode
 from app.services.agent.tools.base import Tool, ToolContext, fail, succeed
 from app.services.agent.tools.edit_tools import (
     EditPlan,
@@ -177,17 +178,19 @@ class SessionRunner:
         )
         registry = tools_for_mode(row.mode)
         base = await self.d.base_files(row) if self.d.base_files else None
+        plain = ToolContext(
+            sandbox=self.d.sandbox,
+            handle=workspace.handle,
+            base=base,
+            workspace=self.d.workspaces.bind(workspace),
+        )
+        explorer = Explorer(self.d.model, read_tools(), plain)
         run = _Run(
             ctx=ctx,
             row=row,
             turn=turn,
             workspace=workspace,
-            tool_ctx=ToolContext(
-                sandbox=self.d.sandbox,
-                handle=workspace.handle,
-                base=base,
-                workspace=self.d.workspaces.bind(workspace),
-            ),
+            tool_ctx=dataclasses.replace(plain, explore=explorer.explore),
             registry=registry,
             policy=self.d.policy.with_rules(await self.d.approvals.session_rules(org, session_id)),
         )
@@ -545,7 +548,14 @@ class SessionRunner:
             key=f"tool.started.{call.id}",
             parent=f"tool_call:{call.id}",
         )
-        result = await guarded(call.name, lambda: tool.run(run.tool_ctx, args))
+        result = await guarded(
+            call.name, lambda: tool.run(run.tool_ctx, args), tool.timeout_seconds
+        )
+        spent = result.data.get("cost_micros") if result.data else None
+        if self.d.limits is not None and isinstance(spent, int) and spent > 0:
+            await self.d.limits.add_spend(
+                run.ctx.org_id, spent
+            )  # a subagent's model calls cost too
         await self._finish_tool(run, call, result)
 
     async def _edit(

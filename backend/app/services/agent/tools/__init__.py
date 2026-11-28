@@ -1,7 +1,9 @@
 """The agent's read-only tools. ``read_tools()`` is the set offered in plan mode."""
 
+from app.services.agent.tools.base import Tool
 from app.services.agent.tools.edit_tools import ApplyPatch, CreateFile, DeletePath, MovePath
 from app.services.agent.tools.exec_tools import RunCommand, RunTests
+from app.services.agent.tools.explore_tools import DelegateExplore
 from app.services.agent.tools.git_tools import GitDiff, GitStatus
 from app.services.agent.tools.plan_tools import ProposePlan
 from app.services.agent.tools.registry import ToolRegistry
@@ -10,7 +12,10 @@ from app.services.agent.tools.workspace_tools import Glob, Grep, ListDir, ReadFi
 
 
 def read_tools() -> ToolRegistry:
-    """list_dir, read_file, glob, grep, find_symbol, search_semantic, git_status, git_diff."""
+    """list_dir, read_file, glob, grep, find_symbol, search_semantic, git_status, git_diff.
+
+    These are also what the explorer subagent may use; it is not offered ``delegate_explore``.
+    """
     return ToolRegistry(
         [
             ListDir(),
@@ -23,6 +28,11 @@ def read_tools() -> ToolRegistry:
             GitDiff(),
         ]
     )
+
+
+def main_agent_reads() -> list[Tool]:
+    """The read tools the main agent has: the explorer's tools and the way to start an explorer."""
+    return [*read_tools().tools(), DelegateExplore()]
 
 
 def edit_tools() -> ToolRegistry:
@@ -38,5 +48,5 @@ def exec_tools() -> ToolRegistry:
 def tools_for_mode(mode: str) -> ToolRegistry:
     """Plan mode: the read tools and ``propose_plan``. Act mode: read, edit and exec tools."""
     if mode == "act":
-        return ToolRegistry([*read_tools().tools(), *edit_tools().tools(), *exec_tools().tools()])
-    return ToolRegistry([*read_tools().tools(), ProposePlan()])
+        return ToolRegistry([*main_agent_reads(), *edit_tools().tools(), *exec_tools().tools()])
+    return ToolRegistry([*main_agent_reads(), ProposePlan()])
