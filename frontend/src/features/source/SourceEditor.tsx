@@ -5,6 +5,7 @@ import { InlineNotice } from "../../ui/InlineNotice";
 import { StatusBadge } from "../../ui/StatusBadge";
 import { CodeEditor } from "../editor/CodeEditor";
 import { Button } from "../../ui/Button";
+import { useEvidenceMarkers } from "./evidenceMarkers";
 import { TAB_TYPE } from "./dragTypes";
 import { useOpenFiles, type Group } from "./useOpenFiles";
 import styles from "./SourceEditor.module.css";
@@ -86,6 +87,8 @@ function EditorGroup({
 }: Props & { fileId: string; group: Group; onFocus: () => void }) {
   const files = useOpenFiles((s) => s.files);
   const reveal = useOpenFiles((s) => s.reveal);
+  const allMarkers = useEvidenceMarkers((s) => s.markers);
+  const openAt = useOpenFiles((s) => s.open);
   const activeId = fileId;
   const active = files.find((f) => f.fileId === activeId);
   const view = useQuery({
@@ -100,6 +103,7 @@ function EditorGroup({
       ),
     retry: false,
   });
+  const markers = allMarkers.filter((m) => m.path === active?.path);
   if (!active) return null;
   const data = view.data;
   return (
@@ -117,6 +121,22 @@ function EditorGroup({
           </>
         )}
       </p>
+      {markers.length > 0 && (
+        <ul className={styles.notes} aria-label="Agent claims about this file">
+          {markers.map((m) => (
+            <li key={m.claimId}>
+              line {m.line}, {m.verdict}:{" "}
+              <button
+                type="button"
+                className={styles.note}
+                onClick={() => openAt(active, m.line)}
+              >
+                {m.text}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {view.isLoading && <p role="status">Loading source…</p>}
       {view.isError && (
         <InlineNotice tone="danger">
@@ -138,6 +158,7 @@ function EditorGroup({
               ? reveal
               : null
           }
+          markers={markers}
         />
       )}
     </div>

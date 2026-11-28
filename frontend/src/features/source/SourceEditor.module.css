@@ -65,3 +65,32 @@
   outline: 2px dashed var(--cs-focus);
   outline-offset: 2px;
 }
+.mark {
+  width: 1.5em;
+  text-align: center;
+  font-weight: 700;
+  cursor: help;
+}
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+.notes {
+  margin: 0;
+  padding-left: 1.2em;
+  font-size: 12px;
+}
+.note {
+  min-width: 0;
+  min-height: 0;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}

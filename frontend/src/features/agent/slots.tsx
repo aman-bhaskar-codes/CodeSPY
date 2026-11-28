@@ -14,6 +14,8 @@ import { TerminalPanel } from "../terminal/TerminalPanel";
 import { agentProblems } from "./problems";
 import { AgentLog } from "./panel/AgentLog";
 import { AgentPanel, agentStatusLabel } from "./panel/AgentPanel";
+import { useEvidenceMarkers } from "../source/evidenceMarkers";
+import { markersOf } from "./panel/markers";
 import { EvidenceView } from "./panel/EvidenceView";
 import { DiffReview } from "./panel/DiffReview";
 import listStyles from "./panel/AgentPanel.module.css";
@@ -30,8 +32,13 @@ import {
  * share one store: the connector fills it, the others read it.
  */
 
-/** Keeps the session's view current while mounted. Renders nothing. */
+/** Keeps the session's view current while mounted, and shows its claims in the editor's gutter. Renders nothing. */
 export function AgentConnector({ sessionId }: { sessionId: string }) {
+  const view = useAgentSessions((s) => s.sessions[sessionId]);
+  useEffect(() => {
+    useEvidenceMarkers.getState().set(markersOf(view));
+  }, [view]);
+  useEffect(() => () => useEvidenceMarkers.getState().set([]), []);
   useEffect(() => {
     const connection = connectAgentSession({
       sessionId,

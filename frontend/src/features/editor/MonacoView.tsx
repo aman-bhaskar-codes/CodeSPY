@@ -1,5 +1,6 @@
 import Editor, { type OnMount } from "@monaco-editor/react";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { EvidenceMarker } from "../source/evidenceMarkers";
 import { languageForPath } from "./languages";
 import { setupMonaco, THEME } from "./monacoSetup";
 import styles from "./CodeEditor.module.css";
@@ -9,6 +10,7 @@ export interface MonacoViewProps {
   text: string;
   label: string;
   reveal?: { line: number; seq: number } | null;
+  markers?: readonly EvidenceMarker[];
 }
 
 // The loader must be configured before the first render, so the module imports and configures once.
@@ -20,6 +22,7 @@ export default function MonacoView({
   text,
   label,
   reveal,
+  markers = [],
 }: MonacoViewProps) {
   type Ed = Parameters<OnMount>[0];
   const editorRef = useRef<Ed | null>(null);
@@ -32,6 +35,33 @@ export default function MonacoView({
   useEffect(() => {
     if (reveal && editorRef.current) showLine(editorRef.current, reveal.line);
   }, [reveal, showLine]);
+  const decorations = useRef<ReturnType<
+    Ed["createDecorationsCollection"]
+  > | null>(null);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor || !mounted) return;
+    const lines = editor.getModel()?.getLineCount() ?? 0;
+    const next = markers
+      .filter((m) => m.line >= 1 && m.line <= lines)
+      .map((m) => ({
+        range: {
+          startLineNumber: m.line,
+          startColumn: 1,
+          endLineNumber: m.line,
+          endColumn: 1,
+        },
+        options: {
+          glyphMarginClassName: `cs-claim-glyph cs-claim-glyph-${m.verdict}`,
+          glyphMarginHoverMessage: {
+            value: `Agent claim (${m.verdict}): ${m.text}`,
+          },
+        },
+      }));
+    if (decorations.current) decorations.current.set(next);
+    else decorations.current = editor.createDecorationsCollection(next);
+  }, [markers, mounted, text]);
   return (
     <div className={styles.frame} role="region" aria-label={label}>
       <Editor
@@ -42,12 +72,14 @@ export default function MonacoView({
         loading={<p role="status">Loading editor…</p>}
         onMount={(editor) => {
           editorRef.current = editor;
+          setMounted(true);
           if (reveal) showLine(editor, reveal.line);
         }}
         options={{
           readOnly: true,
           domReadOnly: true,
           ariaLabel: label,
+          glyphMargin: true,
           minimap: { enabled: false },
           scrollBeyondLastLine: false,
           automaticLayout: true,
