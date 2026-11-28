@@ -152,3 +152,23 @@ agent_kill_switches = sa.Table(
     col("updated_at", "time", default="clock_timestamp()"),
     pk("scope"),
 )
+
+agent_rate_buckets = sa.Table(
+    "agent_rate_buckets",
+    md,
+    orgid(),
+    col("principal_id", "uuid"),
+    col("bucket"),
+    sa.Column("tokens", sa.Float, nullable=False),
+    col("updated_at", "time", default="clock_timestamp()"),
+    pk("org_id", "principal_id", "bucket"),
+)
+
+agent_daily_spend = sa.Table(
+    "agent_daily_spend",
+    md,
+    orgid(),
+    sa.Column("day", sa.Date, nullable=False),
+    col("cost_micros", "bigint", default="0"),
+    pk("org_id", "day"),
+)

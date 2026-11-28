@@ -62,6 +62,11 @@ class AgentCommands:
         kill = self.runner.d.kill
         if kill is not None and (why := await kill.reason(ctx.org_id)) is not None:
             raise KillSwitchEngaged(why)
+        limits = self.runner.d.limits
+        if limits is not None:
+            await limits.take(ctx.org_id, ctx.principal_id, "message", limits.limits.message)
+            await limits.check_running(ctx.org_id, ctx.principal_id, session_id)
+            await limits.check_spend(ctx.org_id)
         message_id = "u" + hashlib.sha256(f"{session_id}:{request_key}".encode()).hexdigest()[:16]
         async with transaction(self.factory) as s:
             known = await s.scalar(

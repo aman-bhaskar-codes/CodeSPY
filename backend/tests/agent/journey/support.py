@@ -106,9 +106,10 @@ async def build_world(
     image: str = "test:latest",
     audit: Any = None,
     kill: Any = None,
+    limits: Any = None,
 ) -> World:
     ctx, snapshot, repo, store = await admitted(factory, tmp_path)
-    sessions = AgentSessionService(factory, LOG, audit)
+    sessions = AgentSessionService(factory, LOG, audit, limits)
     session = await sessions.create(
         ctx,
         AgentSessionCreateRequestV1(repository_id=repo, snapshot_id=snapshot, mode=mode),
@@ -137,6 +138,7 @@ async def build_world(
         policy=policy or PolicyV1(),
         kill=kill,
         audit=audit,
+        limits=limits,
     )
     runner = SessionRunner(deps)
     scheduler = InlineScheduler()

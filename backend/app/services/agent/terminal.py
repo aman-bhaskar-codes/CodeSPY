@@ -63,6 +63,9 @@ class TerminalService:
         row = await self.commands._own(ctx, session_id)
         if row.status in FINISHED:
             raise InvalidTransition("this session has ended")
+        limits = self.commands.runner.d.limits
+        if limits is not None:
+            await limits.take(ctx.org_id, ctx.principal_id, "terminal", limits.limits.terminal)
         kill = self.commands.runner.d.kill
         if kill is not None and await kill.reason(ctx.org_id) is not None:
             raise TerminalRefused("kill_switch_engaged")

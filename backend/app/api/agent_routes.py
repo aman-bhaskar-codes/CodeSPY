@@ -63,7 +63,10 @@ def register_agent_routes(
     origin: str | None = None,
 ) -> AgentSessionService:
     service = AgentSessionService(
-        factory, log, audit=commands.runner.d.audit if commands is not None else None
+        factory,
+        log,
+        audit=commands.runner.d.audit if commands is not None else None,
+        limits=commands.runner.d.limits if commands is not None else None,
     )
 
     @app.post("/api/v1/agent-sessions", status_code=201)

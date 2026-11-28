@@ -27,6 +27,7 @@ from app.models.phase2_tables import PHASE2_TABLES
 from app.models.tables import memberships
 from app.services.agent.audit import AuditLog
 from app.services.agent.event_log import READ_BATCH, AgentEventLog
+from app.services.agent.limits import LimitService
 from app.services.agent.state import reduce_events
 
 MAX_PAGE = 500
@@ -54,13 +55,18 @@ class AgentSessionService:
         factory: async_sessionmaker[AsyncSession],
         log: AgentEventLog,
         audit: AuditLog | None = None,
+        limits: LimitService | None = None,
     ) -> None:
-        self.factory, self.log, self.audit = factory, log, audit
+        self.factory, self.log, self.audit, self.limits = factory, log, audit, limits
 
     async def create(
         self, ctx: TenantContext, request: AgentSessionCreateRequestV1, idempotency_key: str
     ) -> AgentSessionV1:
         digest = semantic_digest(request.model_dump(mode="json"))
+        if self.limits is not None:
+            await self.limits.take(
+                ctx.org_id, ctx.principal_id, "session", self.limits.limits.session
+            )
         async with transaction(self.factory) as s:
             existing = (
                 await s.execute(

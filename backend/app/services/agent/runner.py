@@ -26,6 +26,7 @@ from app.agents.prompts import load_prompt
 from app.contracts.agent_events import AgentEventV1
 from app.contracts.agent_tools import AgentToolResultV1
 from app.db.transaction import transaction
+from app.domain.errors import RateLimited
 from app.domain.scope import TenantContext
 from app.models.agent_tables import agent_events, agent_sessions
 from app.ports.agent_model import (
@@ -48,6 +49,7 @@ from app.services.agent.context import budget_for, compact
 from app.services.agent.control import FINISHED, SessionControl, SessionRow
 from app.services.agent.event_log import AgentEventLog
 from app.services.agent.journal import AgentJournal
+from app.services.agent.limits import LimitService
 from app.services.agent.policy import PolicyV1
 from app.services.agent.tools import tools_for_mode
 from app.services.agent.tools.base import Tool, ToolContext, fail, succeed
@@ -107,6 +109,7 @@ class AgentDeps:
     #: When set, a switch thrown by an administrator stops sessions at their next step.
     kill: KillSwitch | None = None
     audit: AuditLog | None = None
+    limits: LimitService | None = None
 
 
 @dataclass
@@ -227,6 +230,25 @@ class SessionRunner:
             return RunOutcome("lease_lost")
         if self.d.kill is not None and (why := await self.d.kill.reason(org)) is not None:
             return await self._killed(run, why)
+        if self.d.limits is not None:
+            try:
+                await self.d.limits.check_spend(org)
+            except RateLimited:
+                await self._emit(
+                    run,
+                    "error",
+                    {
+                        "code": "daily_cost_limit",
+                        "message": "Your organisation reached its spending limit for today.",
+                        "retryable": False,
+                        "scope": "turn",
+                    },
+                    key=f"error.daily_cost_limit.{run.turn}",
+                )
+                await self.d.control.set_status(
+                    org, sid, "idle", turn=run.turn, reason="daily_cost_limit"
+                )
+                return RunOutcome("limit", "daily_cost_limit")
         current = await self.d.control.load(org, sid)
         if current.control == "cancel":
             return await self._cancelled(run.ctx, current)
@@ -338,6 +360,8 @@ class SessionRunner:
                 )
                 return RunOutcome("failed", unavailable.code)
             await self.d.journal.put(org, sid, eid, "receipt", "model", record)
+            if self.d.limits is not None:
+                await self.d.limits.add_spend(org, int(record["usage"]["cost_micros"]))
         usage = record["usage"]
         await self._emit(
             run,

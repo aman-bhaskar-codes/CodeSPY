@@ -40,6 +40,7 @@ from app.services.agent.commands import AgentCommands
 from app.services.agent.control import SessionControl
 from app.services.agent.event_log import AgentEventLog, EventCipher
 from app.services.agent.journal import AgentJournal, JournalCipher
+from app.services.agent.limits import LimitService
 from app.services.agent.policy import PolicyV1
 from app.services.agent.runner import AgentDeps, SessionRunner
 from app.services.agent.tools.runners import REPORT_MARKER
@@ -317,6 +318,7 @@ def build_local_agent(
         policy=policy or PolicyV1(),
         kill=kill,
         audit=audit,
+        limits=LimitService(factory),
     )
     runner = SessionRunner(deps)
     scheduler = LocalScheduler(runner)
