@@ -51,12 +51,23 @@ Built for this step (migration `0053_patch_selection`, `agent/local_runtime.py`,
 - **Connected browser test** `frontend/tests/e2e/agent-connected.spec.ts`: skipped unless `CODESPY_E2E_REPOSITORY`,
   `CODESPY_E2E_SNAPSHOT` and `CODESPY_E2E_AGENT=scripted` are set, like the existing connected test.
 
-## Verified and not yet verified
+## Verified
 
-Lint, format and types are clean across the backend, and the tests that need no database pass (selecting hunks from a plan,
-the demo model's script, the demo's tests). **The PostgreSQL tests for this step have not been run**: the migration, the
-stored selection, the loop's partial apply, the patches route, a whole session through the local wiring, and the connected
-browser test all need the disposable database, which cannot start until Docker's broken container record is cleared. Until
-they have run, treat the loop's changed edit path as unproven.
+- **Backend:** lint, format and types are clean, and the whole agent suite passes against PostgreSQL and real containers: the
+  migration, the stored selection, the loop's partial apply, the patches route, a whole session through the local wiring.
+- **Connected browser test:** `frontend/tests/e2e/agent-connected.spec.ts` passes against the real API and PostgreSQL. It
+  starts a session from an open snapshot, answers a patch of three hunks with two of them, approves a failing test run, applies
+  the last hunk, approves the passing run, and reloads to find the same conversation on the server. The API log shows no errors.
+
+Run it with the agent-only server, which needs only the owned PostgreSQL (no emulator, queues or admission image):
+
+```
+cd backend && uv run python ../scripts/agent_local.py --env-file <owned env file> --ids-out ids.env   # serves on 127.0.0.1:8000
+npm --prefix frontend run dev                                                                          # proxies /api to 8000
+cd frontend && export $(cat ../backend/ids.env) && CODESPY_E2E_AGENT=scripted npx playwright test tests/e2e/agent-connected.spec.ts
+```
+
+The server migrates a fresh database to the current head, seeds one sealed demo snapshot (the explorer tree is empty for it; the
+agent works on its demo workspace whatever the snapshot is), and drops the database when it stops.
 
 The job queue still does not start the loop: the local scheduler runs it inside the API process.

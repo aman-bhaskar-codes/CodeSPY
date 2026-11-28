@@ -49,8 +49,8 @@ The backend now serves these (migration `0054_agent_checkpoints`; tests need Pos
 
 ## Limits
 
-- **Running against the real API in a browser is still untested:** the connected browser test has not run. The backend routes
-  are covered by tests over HTTP against PostgreSQL.
+- **The browser has run the connected story** (start, partial patch, tests, reload) against the real API, but not yet the plan
+  mode, checkpoint and restore controls; those are covered by backend tests over HTTP and by the fixture browser tests.
 - **Restore runs as the broker or app database role,** not the API role, which has no right to write workspace revisions.
 - **The folded session state still lists messages a conversation restore hid;** only what the model sees is rewound. The panel
   shows the full history.
