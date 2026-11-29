@@ -13,7 +13,7 @@ import { createIndexedDBProviders } from "@codingame/monaco-vscode-files-service
 import * as vscode from "vscode";
 import { activateCore } from "./extension";
 import { productConfiguration } from "./product";
-import { registerFixtureFileSystems, WORKSPACE_SCHEME } from "./providers/memoryFs";
+import { registerFixtureFileSystems, WORKSPACE_FILE, WORKSPACE_SCHEME } from "./providers/memoryFs";
 import { buildServices } from "./services";
 import { Worker } from "./fakeWorker";
 
@@ -79,7 +79,7 @@ await initialize(
         return true;
       },
       workspace: {
-        folderUri: vscode.Uri.from({ scheme: WORKSPACE_SCHEME, path: "/" }),
+        workspaceUri: vscode.Uri.from({ scheme: WORKSPACE_SCHEME, path: WORKSPACE_FILE }),
       },
     },
   },

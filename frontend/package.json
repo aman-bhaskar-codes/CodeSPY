@@ -31,6 +31,7 @@
     "@codingame/monaco-vscode-editor-api": "40.1.1",
     "@codingame/monaco-vscode-environment-service-override": "40.1.1",
     "@codingame/monaco-vscode-explorer-service-override": "40.1.1",
+    "@codingame/monaco-vscode-extension-gallery-service-override": "40.1.1",
     "@codingame/monaco-vscode-extensions-service-override": "40.1.1",
     "@codingame/monaco-vscode-files-service-override": "40.1.1",
     "@codingame/monaco-vscode-host-service-override": "40.1.1",

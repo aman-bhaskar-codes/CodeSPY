@@ -3,6 +3,7 @@ import getAccessibilityServiceOverride from "@codingame/monaco-vscode-accessibil
 import getConfigurationServiceOverride from "@codingame/monaco-vscode-configuration-service-override";
 import getDialogsServiceOverride from "@codingame/monaco-vscode-dialogs-service-override";
 import getEnvironmentServiceOverride from "@codingame/monaco-vscode-environment-service-override";
+import getExtensionGalleryServiceOverride from "@codingame/monaco-vscode-extension-gallery-service-override";
 import getExplorerServiceOverride from "@codingame/monaco-vscode-explorer-service-override";
 import getExtensionServiceOverride from "@codingame/monaco-vscode-extensions-service-override";
 import getFilesServiceOverride from "@codingame/monaco-vscode-files-service-override";
@@ -72,6 +73,7 @@ export function buildServices(): IEditorOverrideServices {
     ...getWorkspaceTrustServiceOverride(),
     ...getWorkingCopyServiceOverride(),
     ...getExplorerServiceOverride(),
+    ...getExtensionGalleryServiceOverride({ webOnly: true }),
     ...getTitleBarServiceOverride(),
     ...getStatusBarServiceOverride(),
     ...getBannerServiceOverride(),
