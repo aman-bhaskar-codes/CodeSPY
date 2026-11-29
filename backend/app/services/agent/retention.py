@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.db.transaction import transaction
 from app.models.agent_tables import agent_sessions, agent_spend_reservations
 from app.services.agent.journal import AgentJournal
-from app.services.agent.limits import LimitService
+from app.services.agent.limits import LimitService, ModelMeter
 
 logger = logging.getLogger(__name__)
 
@@ -95,7 +95,20 @@ class RetentionService:
         for org, session, effect in rows:
             receipt = await self.journal.get(org, session, effect, "receipt")
             if receipt is not None:
-                await self.limits.settle(org, session, effect, int(receipt["usage"]["cost_micros"]))
+                usage = receipt["usage"]
+                await self.limits.settle(
+                    org,
+                    session,
+                    effect,
+                    int(usage["cost_micros"]),
+                    meter=ModelMeter(
+                        input_tokens=int(usage["input_tokens"]),
+                        output_tokens=int(usage["output_tokens"]),
+                        cache_read_tokens=int(usage["cache_read_tokens"]),
+                        cache_write_tokens=int(usage["cache_write_tokens"]),
+                        model_id=receipt.get("model_id"),
+                    ),
+                )
             else:
                 await self.limits.release(org, session, effect)
         return len(rows)

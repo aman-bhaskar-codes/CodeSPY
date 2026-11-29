@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.db.transaction import transaction
 from app.domain.errors import RateLimited
 from app.models.agent_tables import agent_daily_spend, agent_sessions, agent_spend_reservations
+from app.services.usage import UsageRecorder, UsageWho
 
 # One statement takes a token: the bucket refills for the time that has passed (up to its capacity),
 # and the row is only changed when a whole token is there. No row returned means: not enough.
@@ -60,14 +61,30 @@ class AgentLimits:
     output_micros_per_token: float = 2.50
 
 
+@dataclass(frozen=True)
+class ModelMeter:
+    """What the usage ledger records about a settled model call."""
+
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+    model_id: str | None = None
+    profile: str | None = None
+    principal_id: UUID | None = None
+    repository_id: UUID | None = None
+
+
 class LimitService:
     def __init__(
         self,
         factory: async_sessionmaker[AsyncSession],
         limits: AgentLimits | None = None,
+        usage: UsageRecorder | None = None,
     ) -> None:
         self.factory = factory
         self.limits = limits or AgentLimits()
+        self.usage = usage
 
     async def take(
         self, org: UUID, principal: UUID, name: str, bucket: Bucket, cost: float = 1.0
@@ -235,6 +252,7 @@ class LimitService:
         actual_micros: int,
         *,
         estimated: bool = False,
+        meter: "ModelMeter | None" = None,
     ) -> bool:
         """Charge the real cost of a call once. True when this call settled it; False when it was already
         settled or released, or was never reserved (a receipt from before reservations existed)."""
@@ -258,6 +276,20 @@ class LimitService:
             )
             if moved is None:
                 return False
+            if meter is not None and self.usage is not None:
+                await self.usage.record_model(
+                    s,
+                    UsageWho(org, meter.principal_id, meter.repository_id, session),
+                    source="agent_model",
+                    source_id=f"{session}:{effect_id}",
+                    input_tokens=meter.input_tokens,
+                    output_tokens=meter.output_tokens,
+                    cache_read_tokens=meter.cache_read_tokens,
+                    cache_write_tokens=meter.cache_write_tokens,
+                    cost_micros=max(0, actual_micros),
+                    model_id=meter.model_id,
+                    profile=meter.profile,
+                )
             if actual_micros > 0:
                 await s.execute(
                     insert(agent_daily_spend)

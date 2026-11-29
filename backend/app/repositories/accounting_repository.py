@@ -316,6 +316,62 @@ class AccountingRepository:
         actual_cache_read_tokens: int = 0,
         actual_cache_write_tokens: int = 0,
     ) -> None:
+        await self._settle_generation(
+            org_id,
+            reservation_id,
+            input_tokens,
+            output_tokens,
+            thinking_tokens,
+            charged_micros,
+            provider_request_id,
+            actual_cache_read_tokens,
+            actual_cache_write_tokens,
+        )
+        # The usage row joins this transaction; settling again writes nothing new.
+        from app.services.usage import UsageRecorder, UsageWho
+
+        row = (
+            (
+                await self.s.execute(
+                    select(
+                        model_reservations.c.repository_id,
+                        model_reservations.c.principal_id,
+                        model_reservations.c.model_id,
+                    ).where(
+                        model_reservations.c.org_id == org_id,
+                        model_reservations.c.reservation_id == reservation_id,
+                    )
+                )
+            )
+            .mappings()
+            .one_or_none()
+        )
+        if row is not None:
+            await UsageRecorder().record_model(
+                self.s,
+                UsageWho(org_id, row["principal_id"], row["repository_id"]),
+                source="investigation_model",
+                source_id=str(reservation_id),
+                input_tokens=input_tokens,
+                output_tokens=output_tokens + thinking_tokens,
+                cache_read_tokens=actual_cache_read_tokens,
+                cache_write_tokens=actual_cache_write_tokens,
+                cost_micros=charged_micros,
+                model_id=row["model_id"],
+            )
+
+    async def _settle_generation(
+        self,
+        org_id: UUID,
+        reservation_id: UUID,
+        input_tokens: int,
+        output_tokens: int,
+        thinking_tokens: int,
+        charged_micros: int,
+        provider_request_id: str | None,
+        actual_cache_read_tokens: int = 0,
+        actual_cache_write_tokens: int = 0,
+    ) -> None:
         if self._is_postgres():
             try:
                 await self.s.execute(

@@ -44,6 +44,7 @@ from app.services.agent.limits import LimitService
 from app.services.agent.policy import PolicyV1
 from app.services.agent.runner import AgentDeps, SessionRunner
 from app.services.agent.tools.runners import REPORT_MARKER
+from app.services.usage import UsageRecorder
 from app.services.workspace.service import WorkspaceService
 
 logger = logging.getLogger(__name__)
@@ -318,7 +319,7 @@ def build_local_agent(
         policy=policy or PolicyV1(),
         kill=kill,
         audit=audit,
-        limits=LimitService(factory),
+        limits=LimitService(factory, usage=UsageRecorder()),
     )
     runner = SessionRunner(deps)
     scheduler = LocalScheduler(runner)
