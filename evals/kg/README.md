@@ -26,7 +26,7 @@ cache, no network) to `work/kg-label-samples/`, each with what the system answer
 be judged on.
 
 ## scip-typescript fixture
-`fixtures/scip-typescript/` holds a tiny TypeScript project (`src/`) and `index.scip`, produced once with `@sourcegraph/scip-typescript` 0.6.2
+`scip/scip-typescript/` (outside `fixtures/`, which the quality gate reads) holds a tiny TypeScript project (`src/`) and `index.scip`, produced once with `@sourcegraph/scip-typescript` 0.6.2
 (Apache-2.0, installed with `npm install --ignore-scripts` in a throwaway folder; it type-checks sources and runs none of them):
 `scip-typescript index --output index.scip` from `src/`. The index is data only; regenerate it the same way if the sources change. It embeds the
 absolute path of the folder it was generated in (project root metadata); that value is not used.

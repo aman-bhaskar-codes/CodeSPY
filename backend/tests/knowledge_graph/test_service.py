@@ -288,3 +288,33 @@ async def test_the_route_takes_a_source_and_refuses_a_wrong_one(factory, tmp_pat
             await client.get(f"{base}/overview", params={"source": "structural"})
         ).status_code == 404
         assert (await client.get(f"{base}/overview", params={"source": "other"})).status_code == 422
+
+
+async def test_a_stored_scip_index_makes_the_graph_precise_and_is_tenant_scoped(
+    factory, tmp_path, monkeypatch
+):
+    from tests.knowledge_graph.test_scip_import import FILES, HELPER_ONE, SOURCES, precise
+
+    ctx, spec = await facts_published(
+        factory, tmp_path, monkeypatch, {p: s.encode() for p, (_l, s) in FILES.items()}
+    )
+    kg = KnowledgeGraphService(factory)
+    repo, snap = spec.repository_id, spec.snapshot_id
+    run = symbol_id("main.run", "main.js")
+    before = await kg.query(ctx, repo, snap, KgNeighborsQueryV1(id=run, edge_kinds=["calls"], direction="out"))
+    assert {e.resolution for e in before.edges} == {"ambiguous"}  # two helpers, no way to choose
+
+    stranger = TenantContext(org_id=uuid4(), principal_id=uuid4(), role=OrgRole.OWNER)
+    with pytest.raises(ScopeViolation):
+        await kg.import_scip(stranger, repo, snap, precise(), SOURCES)
+
+    assert await kg.import_scip(ctx, repo, snap, precise(), SOURCES) == 1
+    assert await kg.import_scip(ctx, repo, snap, precise(), SOURCES) == 0  # the same index is stored once
+    after = await kg.query(ctx, repo, snap, KgNeighborsQueryV1(id=run, edge_kinds=["calls"], direction="out"))
+    assert [(e.target, e.resolution, e.basis) for e in after.edges] == [
+        (symbol_id("a.one.helper", "a/one.js"), "resolved", "observed")
+    ]
+    assert after.edges[0].properties["provider"] == "scip:scip-typescript" and HELPER_ONE
+    async with factory() as s, s.begin():
+        with pytest.raises(Exception, match="immutable|reject|not allowed|append"):
+            await s.execute(text("update precise_edges set tool = 'x'"))

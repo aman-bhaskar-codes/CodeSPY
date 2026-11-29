@@ -5,11 +5,12 @@ with bound parameters only."""
 from uuid import UUID
 
 from app.domain.scope import RunRef
-from app.models.phase3_tables import ast_file_facts, structural_reports
+from app.models.phase3_tables import ast_file_facts, precise_edges, structural_reports
 from app.models.tables import analysis_runs, cpg_edges, cpg_nodes, source_files
 from app.repositories.structural_repository import published_reports
 from app.services.knowledge_graph.projection import RawEdge, RawNode
 from sqlalchemy import case, func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 MAX_LOAD_NODES = 50_000
@@ -193,3 +194,53 @@ async def load_facts(
         ).all()
     )
     return newest, docs, paths
+
+
+MAX_PRECISE_ROWS = 8
+
+
+async def save_precise(
+    s: AsyncSession,
+    org_id: UUID,
+    repository_id: UUID,
+    snapshot_id: UUID,
+    tool: str,
+    tool_version: str,
+    index_sha256: str,
+    edges: list[dict[str, object]],
+) -> bool:
+    """Store one index's precise edges once; the same index again is a no-op. Returns whether a row was written."""
+    result = await s.execute(
+        pg_insert(precise_edges)
+        .values(
+            org_id=org_id,
+            repository_id=repository_id,
+            snapshot_id=snapshot_id,
+            tool=tool,
+            tool_version=tool_version,
+            index_sha256=index_sha256,
+            edge_count=len(edges),
+            edges_json=edges,
+        )
+        .on_conflict_do_nothing(constraint="uq_precise_index")
+    )
+    return bool(result.rowcount)  # type: ignore[attr-defined]
+
+
+async def load_precise(s: AsyncSession, org_id: UUID, snapshot_id: UUID) -> list[object]:
+    """The newest stored edges of each tool for a snapshot (a bounded number of rows)."""
+    rows = (
+        await s.execute(
+            select(precise_edges.c.tool, precise_edges.c.edges_json)
+            .where(precise_edges.c.org_id == org_id, precise_edges.c.snapshot_id == snapshot_id)
+            .order_by(precise_edges.c.created_at.desc(), precise_edges.c.id.desc())
+            .limit(MAX_PRECISE_ROWS)
+        )
+    ).all()
+    seen: set[str] = set()
+    docs: list[object] = []
+    for row in rows:
+        if row.tool not in seen:
+            seen.add(row.tool)
+            docs.append(row.edges_json)
+    return docs

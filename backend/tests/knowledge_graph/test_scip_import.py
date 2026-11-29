@@ -214,7 +214,7 @@ def test_columns_in_utf16_units_are_converted_to_byte_offsets():
 
 # --- real indexer output: scip-typescript 0.6.2 run once on this fixture (see evals/kg/README.md) ---------
 
-REAL = Path(__file__).resolve().parents[3] / "evals" / "kg" / "fixtures" / "scip-typescript"
+REAL = Path(__file__).resolve().parents[3] / "evals" / "kg" / "scip" / "scip-typescript"
 
 
 def real_graph():

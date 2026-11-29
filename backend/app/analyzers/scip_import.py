@@ -279,8 +279,10 @@ def _rebuild(graph: KgGraph, edges: list[KgEdgeV1]) -> None:
         graph.inc[e.target].append(e)
 
 
-def merge_scip(graph: KgGraph, index: ScipIndex, sources: Mapping[str, bytes]) -> ScipMergeReport:
-    """Add the index's precise call and reference edges to ``graph``.
+def extract_precise_edges(
+    graph: KgGraph, index: ScipIndex, sources: Mapping[str, bytes]
+) -> tuple[list[KgEdgeV1], ScipMergeReport]:
+    """The precise call and reference edges an index gives for ``graph``'s declarations (nothing is changed).
 
     ``sources`` holds the bytes of each analysed file by path; without a file's bytes its occurrences are
     skipped, because an edge's evidence needs byte offsets that SCIP does not carry."""
@@ -326,7 +328,6 @@ def merge_scip(graph: KgGraph, index: ScipIndex, sources: Mapping[str, bytes]) -
     }
     additions: list[KgEdgeV1] = []
     seen: set[tuple[str, str, str, int]] = set()
-    superseded: set[tuple[str, int, str]] = set()  # (caller id, line, callee name)
     for doc in index.documents:
         source = sources.get(doc.path)
         line_starts = _starts(source) if source is not None else []
@@ -397,12 +398,24 @@ def merge_scip(graph: KgGraph, index: ScipIndex, sources: Mapping[str, bytes]) -
                     properties={"provider": provider, "line": line1, "callee": name},
                 )
             )
-            if kind == "calls":
-                superseded.add((caller_id, line1, name))
             report.paths.add(doc.path)
-    if not additions:
-        return report
+    report.added_calls = sum(1 for e in additions if e.kind == "calls")
+    report.added_references = len(additions) - report.added_calls
+    return additions, report
+
+
+def apply_precise_edges(graph: KgGraph, edges: list[KgEdgeV1]) -> int:
+    """Add precise edges to ``graph``; each precise call replaces the heuristic call edges for the same callee name
+    on the same line of the same caller. Returns how many heuristic edges were replaced."""
+    if not edges:
+        return 0
+    superseded = {
+        (e.source, int(str(e.properties["line"])), str(e.properties["callee"]))
+        for e in edges
+        if e.kind == "calls" and "line" in e.properties and "callee" in e.properties
+    }
     kept: list[KgEdgeV1] = []
+    replaced = 0
     for e in graph.edges:
         if (
             e.kind == "calls"
@@ -415,10 +428,27 @@ def merge_scip(graph: KgGraph, index: ScipIndex, sources: Mapping[str, bytes]) -
             in superseded
             and e.properties.get("provider") is None
         ):
-            report.replaced_heuristic += 1
+            replaced += 1
             continue
         kept.append(e)
-    _rebuild(graph, kept + additions)
-    report.added_calls = sum(1 for e in additions if e.kind == "calls")
-    report.added_references = len(additions) - report.added_calls
+    present = {
+        (e.source, e.target, e.kind, e.properties.get("line"))
+        for e in kept
+        if e.properties.get("provider") is not None
+    }
+    known = [
+        e
+        for e in edges
+        if e.source in graph.nodes
+        and e.target in graph.nodes
+        and (e.source, e.target, e.kind, e.properties.get("line")) not in present
+    ]
+    _rebuild(graph, kept + known)
+    return replaced
+
+
+def merge_scip(graph: KgGraph, index: ScipIndex, sources: Mapping[str, bytes]) -> ScipMergeReport:
+    """Extract an index's precise edges and apply them to ``graph``."""
+    edges, report = extract_precise_edges(graph, index, sources)
+    report.replaced_heuristic = apply_precise_edges(graph, edges)
     return report

@@ -1,17 +1,21 @@
+# ruff: noqa: E501
 """The knowledge graph service: tenant-checked queries over a snapshot's latest published run."""
 
+import hashlib
 import json
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 from uuid import UUID
 
 from app.analyzers.graph.build import FileEntry
+from app.analyzers.scip_import import apply_precise_edges, decode_index, extract_precise_edges
 from app.contracts.ast_facts import FileFactsV1
 from app.contracts.knowledge_graph import (
     KgBudgetUsedV1,
     KgBudgetV1,
+    KgEdgeV1,
     KgEntrypointsQueryV1,
     KgFeatureQueryV1,
     KgImpactQueryV1,
@@ -50,11 +54,25 @@ class BaseInputs:
     entries: list[FileEntry]
     paths: list[str]
     manifests: list[FileEntry]
+    #: Precise edges from stored indexes; they replace heuristic call edges when the graph is built.
+    precise: list[KgEdgeV1] = field(default_factory=list)
 
     def build(self) -> KgGraph:
-        if self.graph is not None:
-            return self.graph
-        return build_from_facts(self.run_id, self.entries, self.paths, self.manifests)
+        graph = (
+            self.graph
+            if self.graph is not None
+            else build_from_facts(self.run_id, self.entries, self.paths, self.manifests)
+        )
+        apply_precise_edges(graph, self.precise)
+        return graph
+
+
+def _precise(docs: list[object]) -> list[KgEdgeV1]:
+    edges: list[KgEdgeV1] = []
+    for doc in docs:
+        items: list[object] = json.loads(doc) if isinstance(doc, str) else doc  # type: ignore[assignment]
+        edges.extend(KgEdgeV1.model_validate(item) for item in items)
+    return edges
 
 
 class KnowledgeGraphService:
@@ -94,10 +112,12 @@ class KnowledgeGraphService:
             if run is not None:
                 ref = RunRef(org_id=ctx.org_id, snapshot_id=snapshot_id, run_id=run)
                 nodes, edges = await store.load(s, ref)
-                return BaseInputs("structural", run, build(run, nodes, edges), [], [], [])
+                precise = _precise(await store.load_precise(s, ctx.org_id, snapshot_id))
+                return BaseInputs("structural", run, build(run, nodes, edges), [], [], [], precise)
             if source == "structural":
                 raise NoPublishedGraphError(str(snapshot_id))
             newest, docs, paths = await store.load_facts(s, ctx.org_id, repository_id, snapshot_id)
+            precise = _precise(await store.load_precise(s, ctx.org_id, snapshot_id))
         if newest is None:
             raise NoPublishedGraphError(str(snapshot_id))
         entries: list[FileEntry] = []
@@ -108,7 +128,36 @@ class KnowledgeGraphService:
             )
             entry = FileEntry(facts.file_id, facts.path, facts.language, facts)
             (manifests if facts.language == "manifest" else entries).append(entry)
-        return BaseInputs("facts", newest, None, entries, paths, manifests)
+        return BaseInputs("facts", newest, None, entries, paths, manifests, precise)
+
+    async def import_scip(
+        self,
+        ctx: TenantContext,
+        repository_id: UUID,
+        snapshot_id: UUID,
+        index_bytes: bytes,
+        sources: dict[str, bytes],
+    ) -> int:
+        """Store the precise edges of a SCIP index for a snapshot (called where the sources are, by the analysis tier).
+
+        The index is parsed under bounds and its edges are computed against the snapshot's own graph; an index naming
+        nothing the graph holds stores zero edges. Returns the number of edges stored (0 if this index was stored before)."""
+        index = decode_index(index_bytes)
+        base = await self.inputs(ctx, repository_id, snapshot_id)
+        edges, _report = extract_precise_edges(base.build(), index, sources)
+        async with transaction(self.factory) as s:
+            await require_snapshot(s, ctx, repository_id, snapshot_id)
+            written = await store.save_precise(
+                s,
+                ctx.org_id,
+                repository_id,
+                snapshot_id,
+                index.tool,
+                index.tool_version,
+                hashlib.sha256(index_bytes).hexdigest(),
+                [e.model_dump(mode="json") for e in edges],
+            )
+        return len(edges) if written else 0
 
     async def graph(
         self,
