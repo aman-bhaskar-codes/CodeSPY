@@ -97,3 +97,26 @@ test("the Terminal view runs on the CodeSPY terminal backend", async ({ page }) 
   await expect(rows).toContainText("ran it");
   expect(received.join("")).toContain("ls");
 });
+
+test("V6a: chat participant answers, confirms a tool, and proposes an edit", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await ready(page);
+  await runCommand(page, "Chat: Open Chat");
+  const input = page.locator(".interactive-input-part .monaco-editor textarea, .chat-input-container textarea").first();
+  await input.waitFor({ timeout: 15000 });
+  await page.locator(".interactive-input-part .monaco-editor").first().click();
+  await page.keyboard.type("fix the failing test");
+  await page.screenshot({ path: "test-results/v6a-typed.png" });
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(3000);
+  await page.screenshot({ path: "test-results/v6a-sent.png" });
+  await expect(page.getByRole("button", { name: /Allow this tool to run in this session/ })).toBeAttached({ timeout: 15000 });
+  await page.screenshot({ path: "test-results/v6a-confirm.png" });
+  await page.getByRole("button", { name: /Allow this tool to run in this session/ }).evaluate((el) => (el as HTMLElement).click());
+  await expect(page.getByText("1 failed, 11 passed").last()).toBeAttached({ timeout: 15000 });
+  await expect(page.getByText("I changed").last()).toBeAttached({ timeout: 15000 });
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: "test-results/v6a-result.png" });
+  console.log("PAGE ERRORS", errors);
+});

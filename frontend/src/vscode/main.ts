@@ -12,6 +12,7 @@ import { initUserKeybindings } from "@codingame/monaco-vscode-keybindings-servic
 import { createIndexedDBProviders } from "@codingame/monaco-vscode-files-service-override";
 import * as vscode from "vscode";
 import "./views/agentView";
+import { registerAgentParticipant } from "./agent/chatParticipant";
 import "./editors/reportEditor";
 import { registerCore } from "./extension";
 import { productConfiguration } from "./product";
@@ -93,6 +94,7 @@ await initialize(
   { userHome: vscode.Uri.file("/") },
 );
 
+registerAgentParticipant();
 const core = registerCore();
 await core.getApi();
 (window as unknown as { __workbenchReadyMs: number }).__workbenchReadyMs =
