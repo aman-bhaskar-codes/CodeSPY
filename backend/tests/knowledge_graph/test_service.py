@@ -108,6 +108,39 @@ async def test_another_organisation_and_an_unknown_node_get_nothing(factory, tmp
         )
 
 
+async def test_a_second_organisation_is_refused_on_every_operation_and_source(
+    factory, tmp_path, monkeypatch
+):
+    from app.contracts.knowledge_graph import (
+        KgEntrypointsQueryV1,
+        KgFeatureQueryV1,
+        KgPathQueryV1,
+        KgRepoMapQueryV1,
+    )
+
+    ctx, spec = await published(factory, tmp_path, monkeypatch)
+    kg = KnowledgeGraphService(factory)
+    stranger = TenantContext(org_id=uuid4(), principal_id=uuid4(), role=OrgRole.OWNER)
+    queries = [
+        KgSearchQueryV1(text="g"),
+        KgSymbolQueryV1(id="sym:g@pkg/b.py"),
+        KgNeighborsQueryV1(id="sym:g@pkg/b.py"),
+        KgPathQueryV1(source="sym:f@pkg/a.py", target="sym:g@pkg/b.py"),
+        KgImpactQueryV1(id="sym:g@pkg/b.py"),
+        KgOverviewQueryV1(),
+        KgRepoMapQueryV1(),
+        KgFeatureQueryV1(),
+        KgEntrypointsQueryV1(),
+        KgOutlineQueryV1(path="pkg/b.py"),
+    ]
+    for source in ("auto", "structural", "facts"):
+        for query in queries:
+            with pytest.raises(ScopeViolation):
+                await kg.query(stranger, spec.repository_id, spec.snapshot_id, query, source=source)
+    # the owner of the data still reads it, so the refusal is about the organisation
+    assert (await kg.query(ctx, spec.repository_id, spec.snapshot_id, KgOverviewQueryV1())).summary
+
+
 async def test_a_snapshot_without_a_published_run_has_no_graph(factory, tmp_path):
     ctx, spec, _job, _lease, _store = await structural(
         factory, tmp_path

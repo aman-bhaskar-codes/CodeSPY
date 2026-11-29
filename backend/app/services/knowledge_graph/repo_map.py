@@ -54,6 +54,8 @@ def _files(graph: KgGraph) -> dict[str, list[KgNodeV1]]:
 
 
 def _edges(graph: KgGraph) -> dict[tuple[str, str], float]:
+    if graph._file_edges is not None:
+        return graph._file_edges
     weights: dict[tuple[str, str], float] = defaultdict(float)
     for edge in graph.edges:
         base = WEIGHTS.get(edge.kind)
@@ -71,7 +73,8 @@ def _edges(graph: KgGraph) -> dict[tuple[str, str], float]:
         candidates = edge.properties.get("candidates")
         share = 1.0 / candidates if isinstance(candidates, int) and candidates > 1 else 1.0
         weights[(a.file_path, b.file_path)] += base * share  # an ambiguous call splits its weight
-    return weights
+    graph._file_edges = dict(weights)  # the graph is not edited after it is built
+    return graph._file_edges
 
 
 def _focus(
@@ -137,7 +140,7 @@ def build_repo_map(
 ) -> RepoMap:
     by_file = _files(graph)
     jump = _focus(graph, by_file, focus_paths, focus_symbols, focus_text)
-    rank = pagerank(list(by_file), _edges(graph), jump or None)
+    rank = pagerank(list(by_file), _edges(graph), jump or None, tolerance=1e-7)
     order = sorted(by_file, key=lambda f: (-rank[f], f))
     out: list[str] = []
     ranked: list[RankedFile] = []

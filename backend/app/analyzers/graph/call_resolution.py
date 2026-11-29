@@ -112,6 +112,11 @@ class _Lookup:
         self.imports = imports
         self.entries = {f.path: f for f in files}
         self.by_file: dict[str, list[SymbolFactV1]] = {f.path: list(f.facts.symbols) for f in files}
+        self.by_dir: dict[str, list[str]] = defaultdict(
+            list
+        )  # directory -> its analyzed files, sorted
+        for path in sorted(self.entries):
+            self.by_dir[dirname(path)].append(path)
         self.callables_by_name: dict[str, list[tuple[str, SymbolFactV1]]] = defaultdict(list)
         self.types_by_name: dict[str, list[tuple[str, SymbolFactV1]]] = defaultdict(list)
         for f in files:
@@ -129,7 +134,7 @@ class _Lookup:
         if target.startswith(PACKAGE):
             directory = target[len(PACKAGE) :]
             directory = "" if directory == "." else directory
-            return sorted(p for p in self.entries if dirname(p) == directory)
+            return list(self.by_dir.get(directory, []))
         return []
 
     def named_in(self, paths: Sequence[str], name: str, kinds: frozenset[str]) -> list[Target]:
@@ -141,8 +146,7 @@ class _Lookup:
         return found
 
     def same_package(self, path: str) -> list[str]:
-        directory = dirname(path)
-        return sorted(p for p in self.entries if dirname(p) == directory)
+        return list(self.by_dir.get(dirname(path), []))
 
 
 def _decide(

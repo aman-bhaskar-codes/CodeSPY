@@ -14,6 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 MAX_LOAD_NODES = 50_000
 MAX_LOAD_EDGES = 200_000
+#: Files a facts-built graph may hold. Measured at about 140 MB of memory per 1,000 files (docs/acceptance/knowledge-graph-scale.md).
+MAX_LOAD_FILES = 20_000
 
 
 class GraphTooLargeError(Exception):
@@ -166,10 +168,10 @@ async def load_facts(
                 analysis_runs.c.status.in_(["completed", "partial"]),
             )
             .order_by(ast_file_facts.c.created_at.desc(), ast_file_facts.c.run_id.desc())
-            .limit(MAX_LOAD_NODES + 1)
+            .limit(MAX_LOAD_FILES * 3 + 1)
         )
     ).all()
-    if len(rows) > MAX_LOAD_NODES:
+    if len(rows) > MAX_LOAD_FILES * 3:
         raise GraphTooLargeError("files")
     newest: UUID | None = rows[0].run_id if rows else None
     seen: set[UUID] = set()
@@ -179,6 +181,8 @@ async def load_facts(
             continue
         seen.add(row.file_id)
         docs.append(row.facts_json)
+        if len(docs) > MAX_LOAD_FILES:
+            raise GraphTooLargeError("files")
     paths = list(
         (
             await s.scalars(

@@ -2,6 +2,7 @@
 """The graph operations over an in-memory read model. Each one stops at its budget and says why."""
 
 import time
+from bisect import bisect_left
 from collections import defaultdict, deque
 from collections.abc import Callable
 from typing import Literal
@@ -347,6 +348,10 @@ def file_outline(
     return _result(graph, "file_outline", meter, nodes, [])
 
 
+def _start(node: KgNodeV1) -> int:
+    return node.range.start_byte if node.range is not None else 0
+
+
 def search(
     graph: KgGraph,
     text_: str,
@@ -355,37 +360,59 @@ def search(
     budget: KgBudgetV1,
     clock: Callable[[], float] = time.monotonic,
 ) -> KgResultV1:
-    """Declarations by name: exact, then prefix, then contains, then qualified name, then path."""
+    """Declarations by name: exact, then prefix, then contains, then qualified name, then path.
+
+    Exact and prefix matches come from a sorted name index; only the looser matches scan, and they scan the
+    distinct names (and, last, the paths of what is left), so a large graph answers in milliseconds."""
     meter = _Meter(budget, clock)
     needle = text_.strip().lower()
     allowed = frozenset(kinds)
-    ranked: list[tuple[int, str, int, KgNodeV1]] = []
-    for node in graph.nodes.values():
-        if allowed and node.kind not in allowed:
-            continue
-        if node.kind in {"external", "package"} and not allowed:
-            continue
-        meter.visited += 1
-        name, qualified = node.name.lower(), node.qualified_name.lower()
-        if name == needle:
-            rank = 0
-        elif name.startswith(needle):
-            rank = 1
-        elif needle in name:
-            rank = 2
-        elif needle in qualified:
-            rank = 3
-        elif needle in (node.file_path or "").lower():
-            rank = 4
-        else:
-            continue
-        ranked.append(
-            (rank, node.file_path or "", node.range.start_byte if node.range else 0, node)
-        )
-    ranked.sort(key=lambda r: (r[0], r[1], r[2], r[3].id))
+    by_name, names = graph.name_index()
+    candidates: dict[str, int] = {}
+
+    def take(ident: str, rank: int) -> None:
+        if ident not in candidates:
+            node = graph.nodes[ident]
+            if allowed and node.kind not in allowed:
+                return
+            if node.kind in {"external", "package"} and not allowed:
+                return
+            candidates[ident] = rank
+
+    for ident in by_name.get(needle, []):
+        take(ident, 0)
+    start = bisect_left(names, needle)
+    for name in names[start:]:
+        if not name.startswith(needle):
+            break
+        for ident in by_name[name]:
+            take(ident, 1)
+    if len(candidates) < limit + 1:
+        for name in names:
+            if needle in name:
+                for ident in by_name[name]:
+                    take(ident, 2)
+    if len(candidates) < limit + 1:
+        for ident, node in graph.nodes.items():
+            if ident in candidates:
+                continue
+            if needle in node.qualified_name.lower():
+                take(ident, 3)
+            elif needle in (node.file_path or "").lower():
+                take(ident, 4)
+    meter.visited = len(candidates)
+    ranked = sorted(
+        candidates.items(),
+        key=lambda item: (
+            item[1],
+            graph.nodes[item[0]].file_path or "",
+            _start(graph.nodes[item[0]]),
+            item[0],
+        ),
+    )
     if len(ranked) > limit:
         meter.stop("limit")
-    return _result(graph, "search", meter, [r[3] for r in ranked[:limit]], [])
+    return _result(graph, "search", meter, [graph.nodes[i] for i, _ in ranked[:limit]], [])
 
 
 FEATURE_NODES = 300

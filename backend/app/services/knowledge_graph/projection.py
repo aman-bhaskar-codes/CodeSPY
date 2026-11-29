@@ -78,8 +78,20 @@ class KgGraph:
     entrypoints: int = 0
     features: int = 0
     overlay_refreshed: int = 0
+    #: Built on first use: lower-cased name -> node ids, with the names sorted for prefix lookups.
+    _names: tuple[dict[str, list[str]], list[str]] | None = field(default=None, repr=False)
+    #: Built on first use by the repository map: the file graph's weighted edges.
+    _file_edges: dict[tuple[str, str], float] | None = field(default=None, repr=False)
     overlay_stale: int = 0
     overlay_removed: int = 0
+
+    def name_index(self) -> tuple[dict[str, list[str]], list[str]]:
+        if self._names is None:
+            by_name: dict[str, list[str]] = {}
+            for ident, node in self.nodes.items():
+                by_name.setdefault(node.name.lower(), []).append(ident)
+            self._names = (by_name, sorted(by_name))
+        return self._names
 
     def add(self, edge: KgEdgeV1) -> None:
         self.edges.append(edge)

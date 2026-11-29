@@ -63,6 +63,7 @@ def build_from_facts(
     graph = KgGraph(run_id)
     ordered = sorted(files, key=lambda f: f.path)
     imports = resolve_imports(ordered, inventory, manifests)
+    known_paths = {f.path for f in ordered}
     ids: dict[tuple[str, str], str] = {}  # (path, qualified name) -> node id
     by_name: dict[str, list[str]] = defaultdict(list)  # a type's name -> node ids
 
@@ -219,7 +220,7 @@ def build_from_facts(
         elif outcome.resolution in {"resolved", "ambiguous"}:
             targets = []
             for t in outcome.targets[:MAX_EDGE_TARGETS]:
-                if t.startswith(FILE) and t[len(FILE) :] in {f.path for f in ordered}:
+                if t.startswith(FILE) and t[len(FILE) :] in known_paths:
                     targets.append(module_id(t[len(FILE) :]))
                 elif t.startswith(PACKAGE):
                     targets.append(package(t[len(PACKAGE) :].removeprefix("."), site))

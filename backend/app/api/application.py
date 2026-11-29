@@ -241,6 +241,7 @@ from app.services.knowledge_graph.service import (
     NoPublishedGraphError,
     parse_kg_query,
 )
+from app.services.knowledge_graph.store import GraphTooLargeError
 from app.services.lexical_search import LexicalSearchService
 from app.services.memory_evidence import SourceMemoryEvidence
 from app.services.memory_service import MemoryService
@@ -1564,6 +1565,8 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
             return await kg_service.query(ctx, repository_id, snapshot_id, query, source=source)  # type: ignore[arg-type]
         except NoPublishedGraphError:
             raise HTTPException(404) from None
+        except GraphTooLargeError:
+            raise HTTPException(413, "graph too large to query") from None
 
     @app.get("/api/v1/repositories/{repository_id}/analyses/{run_id}/report/{section}")
     async def report_section(

@@ -32,6 +32,7 @@ from app.domain.errors import ScopeViolation
 from app.services.agent.tools.base import Tool, ToolContext, fail, succeed
 from app.services.agent.tools.text import evidence_id, is_sensitive
 from app.services.knowledge_graph.service import NoPublishedGraphError
+from app.services.knowledge_graph.store import GraphTooLargeError
 
 OUTPUT_CAP = 8 * 1024
 MARKS = "  marks: ? several candidates, ~ guessed by name, ↗ outside the repository"
@@ -116,6 +117,12 @@ async def _ask(ctx: ToolContext, query) -> KgResultV1 | AgentToolResultV1:  # ty
             "unavailable",
             "no_graph",
             "This repository has no analysis yet, so there is no graph. Use grep and read_file.",
+        )
+    except GraphTooLargeError:
+        return fail(
+            "unavailable",
+            "graph_too_large",
+            "This repository is too large for the graph. Use grep and read_file.",
         )
     except ScopeViolation:
         return fail(
