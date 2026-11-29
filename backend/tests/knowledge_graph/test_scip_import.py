@@ -1,6 +1,8 @@
 # ruff: noqa: E501
 """The SCIP importer, against indexes encoded by hand from the protobuf wire format (no indexer, no download)."""
 
+from pathlib import Path
+
 import pytest
 from app.analyzers.scip_import import (
     ScipFormatError,
@@ -208,3 +210,39 @@ def test_columns_in_utf16_units_are_converted_to_byte_offsets():
     start = text.encode().index(prefix.encode()) + len(prefix.encode())
     assert edge.evidence.range and edge.evidence.range.start_byte == start
     assert edge.evidence.range.end_byte == start + len("é".encode())
+
+
+# --- real indexer output: scip-typescript 0.6.2 run once on this fixture (see evals/kg/README.md) ---------
+
+REAL = Path(__file__).resolve().parents[3] / "evals" / "kg" / "fixtures" / "scip-typescript"
+
+
+def real_graph():
+    names = ["a/one.ts", "b/two.ts", "main.ts"]
+    sources = {n: (REAL / "src" / n).read_bytes() for n in names}
+    files = {n: ("typescript", sources[n].decode()) for n in names}
+    return graph_of(files), sources
+
+
+def test_real_scip_typescript_output_decodes_and_adds_precise_calls():
+    graph, sources = real_graph()
+    parsed = decode_index((REAL / "index.scip").read_bytes())
+    assert parsed.tool == "scip-typescript" and parsed.tool_version == "0.6.2"
+    report = merge_scip(graph, parsed, sources)
+    assert report.added_calls >= 2
+    run = symbol_id("main.run", "main.ts")
+    precise = {
+        e.target: e
+        for e in graph.out[run]
+        if e.properties.get("provider") == "scip:scip-typescript"
+    }
+    helper = symbol_id("a.one.helper", "a/one.ts")
+    assert precise[helper].resolution == "resolved" and precise[helper].basis == "observed"
+    assert not [
+        e
+        for e in graph.out[run]
+        if e.kind == "calls" and e.target == symbol_id("b.two.helper", "b/two.ts")
+    ]
+    assert any(e.target.endswith("open@a/one.ts") or "open" in e.target for e in precise.values())
+    # the import line is not a call
+    assert not [e for e in graph.out["mod:main.ts"] if e.properties.get("provider")]

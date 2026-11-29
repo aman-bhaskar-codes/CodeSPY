@@ -316,6 +316,14 @@ def merge_scip(graph: KgGraph, index: ScipIndex, sources: Mapping[str, bytes]) -
             if occ.roles & DEFINITION_ROLE and symbol_name(occ.symbol) is not None:
                 definitions.setdefault(occ.symbol, []).append((doc.path, occ.range[0] + 1))
 
+    module_calls = {
+        (e.source, e.evidence.range.start_line, graph.nodes[e.target].name)
+        for e in graph.edges
+        if e.kind == "calls"
+        and e.source.startswith("mod:")
+        and e.evidence.range is not None
+        and e.target in graph.nodes
+    }
     additions: list[KgEdgeV1] = []
     seen: set[tuple[str, str, str, int]] = set()
     superseded: set[tuple[str, int, str]] = set()  # (caller id, line, callee name)
@@ -338,6 +346,11 @@ def merge_scip(graph: KgGraph, index: ScipIndex, sources: Mapping[str, bytes]) -
             line1 = occ.range[0] + 1
             caller = innermost(doc.path, line1)
             caller_id = caller.id if caller is not None else module_id(doc.path)
+            if caller is None and (caller_id, line1, name) not in module_calls:
+                # Outside any declaration an occurrence may be an import or an export, which SCIP marks no
+                # differently from a call. Keep it only where the graph already saw a call on that line.
+                report.skipped_other += 1
+                continue
             if caller_id not in graph.nodes:
                 report.skipped_no_caller_or_target += 1
                 continue

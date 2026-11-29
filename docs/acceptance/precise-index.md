@@ -1,7 +1,7 @@
 # Precise index lane: SCIP importer (KG-3, importer only)
 
-Status: **partial**. The importer is done and tested against hand-encoded indexes. No indexer is installed or run, nothing was downloaded,
-and the lane is not wired into analysis or the image (that needs owner decision O50 and a later phase).
+Status: **partial**. The importer is done and tested against hand-encoded indexes and one real `scip-typescript` 0.6.2 index (generated once in a
+throwaway folder with the owner's permission). The lane is not wired into analysis or the image (that needs owner decision O50 and storage design).
 
 ## What exists
 - `backend/app/analyzers/scip_import.py`
@@ -20,9 +20,14 @@ and the lane is not wired into analysis or the image (that needs owner decision 
   UTF-16 columns with an emoji converted to the correct byte offsets.
 
 ## Not done
-- No real indexer output: the fixtures are encoded by hand, so compatibility with `scip-typescript` or `scip-python` output is untested.
-  Real output may carry fields or symbol shapes the tests do not exercise.
-- The acceptance criterion "call-edge precision with SCIP at least the heuristic's on the TypeScript and Python golden fixtures"
-  is not measured. It needs real indexes and the KG-8 golden labels.
+- Only `scip-typescript` output was checked, on a 3-file fixture; `scip-python` and other indexers are untested.
+- The acceptance criterion (precision on the TypeScript and Python golden fixtures) is not measured. On the 3-file real fixture the heuristic
+  already found the same four call edges; SCIP made them `observed` (one was `inferred`) and added the type reference. That shows no precision
+  gain yet, because the fixture has no case the heuristic gets wrong.
 - No wiring: nothing runs an indexer, stores the index, or calls `merge_scip` when a graph is built; no image change or SBOM entry.
 - Only call and type references are imported; term references (fields, variables) and inheritance are not.
+
+## Found on real output
+- SCIP marks import lines like ordinary references, so a module-level occurrence is kept only where the graph already saw a call on that line;
+  otherwise an import would have become a false call edge from the module (fixed, tested).
+- Real symbols look like `scip-typescript npm . . a/`one.ts`/helper().` (package and version are `.`), and files declare UTF-16 columns.
