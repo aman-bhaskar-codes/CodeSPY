@@ -1,0 +1,13 @@
+{
+ "language": "python",
+ "labelled_calls": false,
+ "symbols": [],
+ "entrypoints": [
+  "http_route|GET /orders/<int:order_id>",
+  "http_route|POST /orders",
+  "http_route|GET /health",
+  "worker|send_receipt (worker)",
+  "cli|app (python -m)",
+  "http_route|GET /legacy"
+ ]
+}

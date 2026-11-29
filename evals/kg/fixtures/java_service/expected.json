@@ -1,0 +1,32 @@
+{
+ "language": "java",
+ "labelled_calls": false,
+ "symbols": [],
+ "entrypoints": [
+  "http_route|GET /api/owners/{id}",
+  "http_route|POST /api/owners",
+  "http_route|GET /api/pets",
+  "http_route|GET /health",
+  "scheduled|nightlyReport (scheduled)"
+ ],
+ "features": {
+  "owners": [
+   "src/main/java/com/shop/web/OwnerController.java::OwnerController.show",
+   "src/main/java/com/shop/web/OwnerController.java::OwnerController.create",
+   "src/main/java/com/shop/service/OwnerService.java::OwnerService.find",
+   "src/main/java/com/shop/service/OwnerService.java::OwnerService.register",
+   "src/main/java/com/shop/service/OwnerService.java::OwnerService.load"
+  ],
+  "pets": [
+   "src/main/java/com/shop/web/PetController.java::PetController.list",
+   "src/main/java/com/shop/service/PetService.java::PetService.all",
+   "src/main/java/com/shop/service/PetService.java::PetService.query"
+  ],
+  "health": [
+   "src/main/java/com/shop/web/HealthController.java::HealthController.health"
+  ],
+  "platform": [
+   "src/main/java/com/shop/service/Audit.java::Audit.record"
+  ]
+ }
+}

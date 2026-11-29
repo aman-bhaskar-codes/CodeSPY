@@ -75,6 +75,8 @@ class KgGraph:
     call_sites_external: int = 0
     import_sites: int = 0
     import_sites_without_target: int = 0
+    entrypoints: int = 0
+    features: int = 0
 
     def add(self, edge: KgEdgeV1) -> None:
         self.edges.append(edge)

@@ -178,6 +178,7 @@ def test_every_description_states_purpose_when_to_use_it_instead_of_grep_argumen
         "kg_path": ("instead of reading", "source", "target", "8 hops"),
         "kg_impact": ("instead of grepping", "BEFORE", "500 nodes"),
         "arch_overview": ("FIRST", "No arguments"),
+        "kg_feature": ("instead of browsing", "entrypoints=true", "300 members"),
         "evidence_get": ("trust", "ev-<uuid>"),
     }
     for name, words in needs.items():
@@ -194,3 +195,37 @@ def test_the_tools_are_offered_only_when_a_graph_is_wired_and_in_both_modes():
         with_graph = {s.name for s in tools_for_mode(mode, graph=True).specs()}
         assert {t.name for t in graph_tools()} <= with_graph
         assert "grep" in with_graph and "read_file" in with_graph
+
+
+async def test_kg_feature_lists_features_describes_one_and_lists_every_entrypoint():
+    from uuid import uuid4
+
+    from app.analyzers.graph.build import FileEntry
+    from app.services.knowledge_graph.facts_source import build_from_facts
+
+    from tests.ast_facts.test_call_sites import facts_for
+    from tests.knowledge_graph.test_features import GO
+
+    entries = [
+        FileEntry(f.file_id, p, lang, f)
+        for p, (lang, src) in GO.items()
+        for f in [facts_for(p, lang, src)]
+    ]
+    port = FakeGraph(build_from_facts(uuid4(), entries, list(GO)))
+    listing = await run("kg_feature", port)
+    assert (
+        "features," in listing.content
+        and "orders:" in listing.content
+        and "(shared infrastructure)" in listing.content
+    )
+    feature_id = next(
+        line.split("id=")[1]
+        for line in listing.content.splitlines()
+        if line.strip().startswith("orders:")
+    )
+    card = await run("kg_feature", port, id=feature_id)
+    assert "entrypoint GET /orders" in card.content and "internal/orders/orders.go" in card.content
+    every = await run("kg_feature", port, entrypoints=True)
+    assert "http_route: 3" in every.content and "cli: 1" in every.content
+    assert "http_route GET /orders" in every.content and "-> cmd.shop.listOrders" in every.content
+    assert every.status == "ok" and every.evidence

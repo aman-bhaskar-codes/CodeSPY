@@ -11,6 +11,8 @@ from app.contracts.ast_facts import FileFactsV1
 from app.contracts.knowledge_graph import (
     KgBudgetUsedV1,
     KgBudgetV1,
+    KgEntrypointsQueryV1,
+    KgFeatureQueryV1,
     KgImpactQueryV1,
     KgNeighborsQueryV1,
     KgNodeV1,
@@ -124,6 +126,10 @@ class KnowledgeGraphService:
             return queries.impact(graph, query.id, budget, clock)
         if isinstance(query, KgOverviewQueryV1):
             return queries.overview(graph, budget, clock)
+        if isinstance(query, KgFeatureQueryV1):
+            return queries.feature(graph, query.id, budget, clock)
+        if isinstance(query, KgEntrypointsQueryV1):
+            return queries.entrypoints(graph, query.kinds, budget, clock)
         if isinstance(query, KgOutlineQueryV1):
             return queries.file_outline(graph, query.path, budget, clock)
         raise ValueError("unsupported graph operation")
@@ -222,6 +228,10 @@ def parse_kg_query(
         fields = {"op": "impact", "id": node or ""}
     elif operation == "overview":
         fields = {"op": "overview"}
+    elif operation == "feature":
+        fields = {"op": "feature", "id": node}
+    elif operation == "entrypoints":
+        fields = {"op": "entrypoints", "kinds": kinds}
     elif operation == "outline":
         fields = {"op": "file_outline", "path": path or ""}
     else:

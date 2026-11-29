@@ -304,6 +304,8 @@ def overview(
         "call_unresolved_rate": round(graph.call_sites_without_target / sites, 4) if sites else 0.0,
         "import_sites": graph.import_sites,
         "import_sites_without_target": graph.import_sites_without_target,
+        "entrypoints": graph.entrypoints,
+        "features": graph.features,
     }
     groups = [
         *[KgGroupV1(key=f"language:{k}", count=v) for k, v in sorted(languages.items())],
@@ -381,3 +383,125 @@ def search(
     if len(ranked) > limit:
         meter.stop("limit")
     return _result(graph, "search", meter, [r[3] for r in ranked[:limit]], [])
+
+
+FEATURE_NODES = 300
+
+
+def _members(node: KgNodeV1) -> int:
+    value = node.properties.get("members", 0)
+    return value if isinstance(value, int) else 0
+
+
+def entrypoints(
+    graph: KgGraph,
+    kinds: list[str],
+    budget: KgBudgetV1,
+    clock: Callable[[], float] = time.monotonic,
+) -> KgResultV1:
+    """Every way into the repository, by kind (``http_route``, ``cli``, ``worker`` ...), each with its handler."""
+    meter = _Meter(budget, clock)
+    wanted = frozenset(kinds)
+    found = sorted(
+        (
+            n
+            for n in graph.nodes.values()
+            if n.kind == "entrypoint" and (not wanted or n.properties.get("entry_kind") in wanted)
+        ),
+        key=lambda n: (str(n.properties.get("entry_kind")), n.file_path or "", n.id),
+    )
+    if len(found) > budget.max_nodes:
+        meter.stop("nodes")
+        found = found[: budget.max_nodes]
+    counts: dict[str, int] = defaultdict(int)
+    for n in found:
+        counts[str(n.properties.get("entry_kind"))] += 1
+    edges = [e for n in found for e in graph.out.get(n.id, []) if e.kind == "enters"]
+    handlers = [graph.nodes[e.target] for e in edges if e.target in graph.nodes]
+    groups = [KgGroupV1(key=k, count=v) for k, v in sorted(counts.items())]
+    return _result(
+        graph,
+        "entrypoints",
+        meter,
+        [*found, *handlers],
+        edges,
+        groups=groups,
+        summary={"entrypoints": len(found)},
+    )
+
+
+def feature(
+    graph: KgGraph,
+    ident: str | None,
+    budget: KgBudgetV1,
+    clock: Callable[[], float] = time.monotonic,
+) -> KgResultV1:
+    """With no id, the features and their sizes. With one, a feature's entrypoints, members by file, outside
+    dependencies and the tests that call into it."""
+    meter = _Meter(budget, clock)
+    if ident is None:
+        features = [n for n in graph.nodes.values() if n.kind == "feature"]
+        sized = sorted(features, key=lambda n: (-_members(n), n.id))
+        groups = [KgGroupV1(key=n.name, count=_members(n), ids=[n.id]) for n in sized[:50]]
+        return _result(
+            graph,
+            "feature",
+            meter,
+            sized[: budget.max_nodes],
+            [],
+            groups=groups,
+            summary={"features": len(features), "entrypoints": graph.entrypoints},
+        )
+    seed = _node(graph, ident)
+    if seed.kind != "feature":
+        raise UnknownNodeError(ident)
+    belongs = [e for e in graph.inc.get(ident, []) if e.kind == "part_of"]
+    entry_edges = [e for e in belongs if graph.nodes[e.source].kind == "entrypoint"]
+    member_ids = [e.source for e in belongs if graph.nodes[e.source].kind != "entrypoint"]
+    cap = min(FEATURE_NODES, budget.max_nodes * 2)
+    if len(member_ids) > cap:
+        meter.stop("nodes")
+    shown = sorted(member_ids)[:cap]
+    members = [graph.nodes[i] for i in shown]
+    inside = set(member_ids)
+    external: dict[str, int] = defaultdict(int)
+    tests: set[str] = set()
+    for m in member_ids:
+        for e in graph.out.get(m, []):
+            if e.resolution == "external" and e.target in graph.nodes:
+                external[graph.nodes[e.target].name] += 1
+        for e in graph.inc.get(m, []):
+            if (
+                e.kind == "calls"
+                and e.source in graph.nodes
+                and graph.nodes[e.source].properties.get("is_test")
+                and e.source not in inside
+            ):
+                tests.add(e.source)
+    by_file: dict[str, list[str]] = defaultdict(list)
+    for n in members:
+        by_file[n.file_path or "?"].append(n.id)
+    entry_nodes = [graph.nodes[e.source] for e in entry_edges]
+    groups = [
+        KgGroupV1(key=f"file:{k}", count=len(v), ids=v[:50]) for k, v in sorted(by_file.items())
+    ]
+    groups += [
+        KgGroupV1(key=f"external:{k}", count=v)
+        for k, v in sorted(external.items(), key=lambda kv: (-kv[1], kv[0]))[:20]
+    ]
+    groups += [KgGroupV1(key="tests", count=len(tests), ids=sorted(tests)[:50])]
+    return _result(
+        graph,
+        "feature",
+        meter,
+        [seed, *entry_nodes, *members],
+        [],
+        groups=groups,
+        summary={
+            "members": len(member_ids),
+            "entrypoints": len(entry_nodes),
+            "platform": bool(seed.properties.get("platform")),
+            "external_dependencies": len(external),
+            "tests": len(tests),
+        },
+    )

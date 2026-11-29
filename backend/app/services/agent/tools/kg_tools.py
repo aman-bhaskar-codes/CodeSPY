@@ -15,6 +15,8 @@ from app.contracts.agent_tools import AgentToolArgs, AgentToolResultV1
 from app.contracts.knowledge_graph import (
     KgEdgeKind,
     KgEdgeV1,
+    KgEntrypointsQueryV1,
+    KgFeatureQueryV1,
     KgImpactQueryV1,
     KgNeighborsQueryV1,
     KgNodeKind,
@@ -441,6 +443,97 @@ class ArchOverview(Tool):
         return _result(f"{_origin(found)}\n{body}", "repository overview", found, cut, found.nodes)
 
 
+class KgFeatureArgs(AgentToolArgs):
+    id: Annotated[str, Field(min_length=1, max_length=2048)] | None = None
+    entrypoints: bool = False
+
+
+class KgFeature(Tool):
+    name = "kg_feature"
+    description = (
+        "Understand the repository by what it does for people, not by files: with no id it lists the features (groups of routes, commands, "
+        "jobs and pages with the code they reach) and their sizes; with a feature id it gives that feature's entrypoints, its code by file, "
+        "the outside libraries it calls and the tests that reach it. Use it instead of browsing directories when asked 'how does X work "
+        "end to end'. Set entrypoints=true to list every way in (routes, commands, consumers, schedules, pages) with its handler. Features "
+        "are derived from names and call chains, so check a member before relying on it; capped at 300 members."
+    )
+    args_model = KgFeatureArgs
+
+    async def run(self, ctx: ToolContext, args: KgFeatureArgs) -> AgentToolResultV1:
+        if args.entrypoints:
+            found = await _ask(ctx, KgEntrypointsQueryV1())
+            if isinstance(found, AgentToolResultV1):
+                return found
+            lines = [f"{g.key}: {g.count}" for g in found.groups]
+            handlers = {e.source: e.target for e in found.edges if e.kind == "enters"}
+            by_id = {n.id: n for n in found.nodes}
+            for n in [n for n in found.nodes if n.kind == "entrypoint"]:
+                target = by_id.get(handlers.get(n.id, ""))
+                lines.append(
+                    f"{n.properties.get('entry_kind')} {n.name}  {_where(n)}  -> {target.qualified_name if target else '?'}  id={n.id}"
+                )
+            body, cut = _capped(lines or ["no entrypoints found"], "Ask for one feature instead.")
+            return _result(
+                f"{_origin(found)}\n{body}",
+                f"{len(found.nodes)} entrypoint nodes",
+                found,
+                cut,
+                found.nodes,
+                found.edges,
+            )
+        found = await _ask(ctx, KgFeatureQueryV1(id=args.id))
+        if isinstance(found, AgentToolResultV1):
+            return found
+        if args.id is None:
+            lines = [
+                f"{found.summary.get('features', 0)} features, {found.summary.get('entrypoints', 0)} entrypoints"
+            ]
+            by_id = {n.id: n for n in found.nodes}
+            for g in found.groups:
+                node = by_id.get(g.ids[0]) if g.ids else None
+                note = (
+                    " (shared infrastructure)"
+                    if node is not None and node.properties.get("platform")
+                    else ""
+                )
+                lines.append(
+                    f"  {g.key}: {g.count} declarations{note}  id={g.ids[0] if g.ids else ''}"
+                )
+            body, cut = _capped(lines, "Ask for a feature by id.")
+            return _result(
+                f"{_origin(found)}\n{body}",
+                f"{len(found.groups)} features",
+                found,
+                cut,
+                found.nodes,
+            )
+        s = found.summary
+        lines = [
+            _line(found.nodes[0]),
+            f"members: {s.get('members', 0)}; entrypoints: {s.get('entrypoints', 0)}; outside dependencies: {s.get('external_dependencies', 0)}; tests reaching it: {s.get('tests', 0)}",
+        ]
+        entry = [n for n in found.nodes[1:] if n.kind == "entrypoint"]
+        lines += [f"entrypoint {n.name}  {_where(n)}" for n in entry]
+        by_id = {n.id: n for n in found.nodes}
+        for g in found.groups:
+            if g.key.startswith("file:"):
+                names = [by_id[i].name for i in g.ids if i in by_id]
+                lines.append(
+                    f"  {g.key[5:]}: {', '.join(names[:12])}{' ...' if g.count > 12 else ''}"
+                )
+            elif g.key.startswith("external:"):
+                lines.append(f"  calls outside: {g.key[9:]} ({g.count})")
+            elif g.key == "tests" and g.count:
+                lines.append(
+                    "  tests: "
+                    + ", ".join(by_id[i].name if i in by_id else i[:40] for i in g.ids[:10])
+                )
+        body, cut = _capped(lines, "")
+        return _result(
+            f"{_origin(found)}\n{body}", f"feature {found.nodes[0].name}", found, cut, found.nodes
+        )
+
+
 class EvidenceGetArgs(AgentToolArgs):
     id: Annotated[str, Field(min_length=3, max_length=200)]
 
@@ -520,6 +613,7 @@ def graph_tools() -> list[Tool]:
         KgNeighbors(),
         KgPath(),
         KgImpact(),
+        KgFeature(),
         ArchOverview(),
         EvidenceGet(),
     ]

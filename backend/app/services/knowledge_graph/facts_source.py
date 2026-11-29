@@ -16,6 +16,8 @@ from uuid import UUID
 from app.analyzers.graph.analytics import _is_test_path
 from app.analyzers.graph.build import FileEntry, resolve_imports
 from app.analyzers.graph.call_resolution import resolve_calls
+from app.analyzers.graph.entrypoints import detect_entrypoints
+from app.analyzers.graph.features import derive_features, slugify
 from app.analyzers.graph.index import FILE, PACKAGE
 from app.contracts.knowledge_graph import KgEdgeV1, KgEvidenceV1, KgNodeV1
 from app.domain.source_ranges import SourceRangeV1
@@ -291,4 +293,112 @@ def build_from_facts(
                 owner, target_id, "calls", call.resolution, call.basis, site,
                 line=call.range.start_line, candidates=len(call.targets), callee=call.callee,
             )  # fmt: skip
+
+    _entrypoints_and_features(graph, ordered, ids, edge)
     return graph
+
+
+def _entrypoints_and_features(graph, ordered, ids, edge) -> None:  # type: ignore[no-untyped-def]
+    """Entrypoints become nodes that ``enter`` their handler; their groups become features with ``part_of`` members."""
+    by_name: dict[tuple[str, str], list[str]] = defaultdict(list)
+    for (path, qualified), ident in ids.items():
+        by_name[(path, qualified.rsplit(".", 1)[-1])].append(ident)
+    found = detect_entrypoints(ordered)
+    seeds: dict[str, list[str]] = defaultdict(list)
+    seed_site: dict[str, str] = {}
+    files = {e.path: e for e in ordered}
+    for item in found:
+        ident = encode("entry", item.kind, item.key)
+        node = KgNodeV1(
+            id=ident,
+            kind="entrypoint",
+            name=item.name,
+            qualified_name=item.name,
+            file_path=item.path,
+            range=item.range,
+            language=files[item.path].language if item.path in files else None,
+            properties={"entry_kind": item.kind, "group": item.group, **item.properties},
+            evidence=KgEvidenceV1(
+                path=item.path, file_id=files[item.path].file_id, range=item.range
+            ),
+        )
+        graph.nodes[ident] = node
+        graph.entrypoints += 1
+        target = None
+        basis = "observed"
+        if item.handler:
+            target = ids.get((item.path, item.handler))
+            if target is None:
+                candidates = by_name.get((item.path, item.handler.rsplit(".", 1)[-1]), [])
+                target = candidates[0] if len(candidates) == 1 else None
+                basis = "derived"
+        if target is None:
+            target, basis = module_id(item.path), "inferred"
+        site = _Site(item.path, files[item.path].file_id, item.range)
+        edge(ident, target, "enters", "resolved", basis, site, entry_kind=item.kind)
+        seeds[item.group].append(target)
+        seed_site.setdefault(item.group, ident)
+    if not seeds:
+        return
+
+    def successors(node: str):  # type: ignore[no-untyped-def]
+        return [
+            e.target
+            for e in graph.out.get(node, [])
+            if e.kind == "calls" and e.resolution != "external"
+        ]
+
+    for feature in derive_features(seeds, successors):
+        ident = encode("feat", feature.slug)
+        first = seed_site.get(feature.groups[0]) if not feature.platform else None
+        first_node = graph.nodes.get(first) if first else None
+        evidence = (
+            first_node.evidence
+            if first_node is not None
+            else next(iter(graph.nodes.values())).evidence
+        )
+        graph.nodes[ident] = KgNodeV1(
+            id=ident,
+            kind="feature",
+            name=feature.slug,
+            qualified_name=feature.slug,
+            properties={
+                "platform": feature.platform,
+                "members": len(feature.members),
+                "groups": ",".join(feature.groups)[:200],
+            },
+            evidence=evidence,
+        )
+        graph.features += 1
+        for member, hops in feature.members.items():
+            if member not in graph.nodes:
+                continue
+            node = graph.nodes[member]
+            graph.add(
+                KgEdgeV1(
+                    source=member,
+                    target=ident,
+                    kind="part_of",
+                    resolution="resolved",
+                    basis="derived",
+                    evidence=evidence if node.evidence.path is None else node.evidence,
+                    properties={"hops": hops, "seeds": ",".join(feature.groups)[:200]},
+                )
+            )
+    # an entrypoint is part of the feature its group seeded
+    for ident_, node in list(graph.nodes.items()):
+        if node.kind != "entrypoint":
+            continue
+        owner = encode("feat", slugify(str(node.properties.get("group", "root"))))
+        if owner in graph.nodes:
+            graph.add(
+                KgEdgeV1(
+                    source=ident_,
+                    target=owner,
+                    kind="part_of",
+                    resolution="resolved",
+                    basis="derived",
+                    evidence=node.evidence,
+                    properties={"seed": True},
+                )
+            )

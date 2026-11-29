@@ -32,6 +32,7 @@ from app.analyzers.graph.build import FileEntry, resolve_imports
 from app.analyzers.graph.call_resolution import ResolvedCall, resolve_calls
 from app.analyzers.registry import FACT_DIALECTS
 from app.contracts.structure import AnalysisBudget, SourceUnitV1
+from app.services.knowledge_graph.facts_source import build_from_facts
 
 FIXTURES = ROOT / "evals" / "kg" / "fixtures"
 BASELINE = ROOT / "evals" / "kg" / "baseline.json"
@@ -205,12 +206,128 @@ def score(
     }
 
 
+def adjusted_rand(truth: list[str], predicted: list[str]) -> float | None:
+    """The adjusted Rand index of two labelings of the same items (1 = identical groupings, 0 = chance)."""
+    from math import comb
+
+    n = len(truth)
+    if n < 2:
+        return None
+    table: dict[tuple[str, str], int] = {}
+    for a, b in zip(truth, predicted, strict=True):
+        table[(a, b)] = table.get((a, b), 0) + 1
+    rows: dict[str, int] = {}
+    cols: dict[str, int] = {}
+    for (a, b), c in table.items():
+        rows[a] = rows.get(a, 0) + c
+        cols[b] = cols.get(b, 0) + c
+    index = sum(comb(c, 2) for c in table.values())
+    expected = (
+        sum(comb(c, 2) for c in rows.values())
+        * sum(comb(c, 2) for c in cols.values())
+        / comb(n, 2)
+    )
+    maximum = (
+        sum(comb(c, 2) for c in rows.values()) + sum(comb(c, 2) for c in cols.values())
+    ) / 2
+    if maximum == expected:
+        return 1.0
+    return round((index - expected) / (maximum - expected), 4)
+
+
+def entry_feature_metrics(
+    entries: list[FileEntry], inventory: list[str], expected: dict
+) -> dict[str, object]:  # type: ignore[type-arg]
+    graph = build_from_facts(uuid4(), entries, inventory)
+    system = {
+        f"{n.properties.get('entry_kind')}|{n.name}"
+        for n in graph.nodes.values()
+        if n.kind == "entrypoint"
+    }
+    wanted = set(expected.get("entrypoints", []))
+    hits = system & wanted
+    out: dict[str, object] = {
+        "entrypoint_recall": round(len(hits) / len(wanted), 4) if wanted else None,
+        "entrypoint_precision": round(len(hits) / len(system), 4)
+        if wanted and system
+        else (0.0 if wanted else None),
+        "_entrypoints_missed": sorted(wanted - system),
+        "_entrypoints_extra": sorted(system - wanted),
+        "feature_ari": None,
+        "_features": {},
+    }
+    labelled = expected.get("features")
+    if labelled:
+        node_feature: dict[str, str] = {}
+        for edge in graph.edges:
+            if (
+                edge.kind == "part_of"
+                and graph.nodes[edge.target].kind == "feature"
+                and graph.nodes[edge.source].kind != "entrypoint"
+            ):
+                node_feature.setdefault(edge.source, graph.nodes[edge.target].name)
+        truth: list[str] = []
+        predicted: list[str] = []
+        observed: dict[str, str] = {}
+        for feature, symbols in labelled.items():
+            for item in symbols:
+                path, _, tail = item.partition("::")
+                match = next(
+                    (
+                        i
+                        for i, n in graph.nodes.items()
+                        if n.file_path == path
+                        and (
+                            n.qualified_name == tail
+                            or n.qualified_name.endswith("." + tail)
+                        )
+                        and n.kind != "module"
+                    ),
+                    None,
+                )
+                got = (
+                    node_feature.get(match, f"none:{item}") if match else f"none:{item}"
+                )
+                truth.append(feature)
+                predicted.append(got)
+                observed[item] = got
+        out["feature_ari"] = adjusted_rand(truth, predicted)
+        out["_features"] = {
+            k: v
+            for k, v in observed.items()
+            if labelled
+            and any(k in s for s in labelled.values())
+            and v != next(f for f, s in labelled.items() if k in s)
+        }
+    return out
+
+
 def run_fixtures() -> dict[str, dict[str, object]]:
     out: dict[str, dict[str, object]] = {}
     for directory in sorted(p for p in FIXTURES.iterdir() if p.is_dir()):
         expected = json.loads((directory / "expected.json").read_text())
         entries, labels = load_project(directory)
-        out[directory.name] = score(entries, labels, expected["symbols"])
+        metrics = score(entries, labels, expected["symbols"])
+        if not expected.get("labelled_calls", True):
+            for key in (
+                "call_site_recall",
+                "precision_resolved",
+                "recall_resolved_or_ambiguous",
+                "unresolved_rate",
+                "external_agreement",
+                "ambiguous_share",
+                "symbol_recall",
+            ):
+                metrics[key] = None
+            metrics["unlabelled_calls"], metrics["_unlabelled"], metrics["_issues"] = (
+                0,
+                [],
+                [],
+            )
+        metrics.update(
+            entry_feature_metrics(entries, [e.path for e in entries], expected)
+        )
+        out[directory.name] = metrics
     return out
 
 
@@ -351,7 +468,14 @@ def main() -> int:
         return 1 if problems else 0
     print(json.dumps(public(metrics), indent=1, sort_keys=True))
     for lang, m in metrics.items():
-        if m["_missing_symbols"] or m["_unlabelled"] or m["_issues"]:
+        if (
+            m["_missing_symbols"]
+            or m["_unlabelled"]
+            or m["_issues"]
+            or m.get("_entrypoints_missed")
+            or m.get("_entrypoints_extra")
+            or m.get("_features")
+        ):
             print(
                 lang,
                 "missing symbols:",

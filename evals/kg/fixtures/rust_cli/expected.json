@@ -1,0 +1,15 @@
+{
+ "language": "rust",
+ "labelled_calls": false,
+ "symbols": [],
+ "entrypoints": [
+  "cli|main (command)"
+ ],
+ "features": {
+  "main": [
+   "src/main.rs::main",
+   "src/parse.rs::run",
+   "src/parse.rs::helper"
+  ]
+ }
+}

@@ -29,10 +29,22 @@ def test_the_fixtures_meet_the_stored_baseline():
 def test_every_labelled_fixture_has_every_call_labelled_and_every_symbol_found():
     kg = load()
     metrics = kg.run_fixtures()
-    assert set(metrics) == {"go", "java", "rust", "javascript", "typescript", "python"}
+    assert set(metrics) == {
+        "go",
+        "java",
+        "rust",
+        "javascript",
+        "typescript",
+        "python",
+        "go_service",
+        "java_service",
+        "js_service",
+        "python_app",
+        "rust_cli",
+    }
     for lang, m in metrics.items():
         assert m["unlabelled_calls"] == 0, (lang, m["_unlabelled"])
-        assert m["symbol_recall"] == 1.0, (lang, m["_missing_symbols"])
+        assert m["symbol_recall"] in (1.0, None), (lang, m["_missing_symbols"])
 
 
 def test_a_drop_of_more_than_two_points_fails_and_a_small_one_does_not():
@@ -68,3 +80,6 @@ def test_the_known_gaps_stay_visible_in_the_fixture_results():
         "src/lib.rs:8 describe" in i for i in metrics["rust"]["_issues"]
     )  # a call inside a macro is not extracted
     assert metrics["python"]["call_site_recall"] is None  # no call facts for Python yet
+    # an entrypoint registered through a call the rules do not know (Flask add_url_rule) is missed
+    assert metrics["python_app"]["_entrypoints_missed"] == ["http_route|GET /legacy"]
+    assert metrics["python_app"]["feature_ari"] is None  # no call facts, so no features to compare

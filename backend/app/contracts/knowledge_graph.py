@@ -164,6 +164,18 @@ class KgOverviewQueryV1(Contract):
     op: Literal["overview"] = "overview"
 
 
+class KgFeatureQueryV1(Contract):
+    """A feature's members, entrypoints and external dependencies; with no id, the list of features."""
+
+    op: Literal["feature"] = "feature"
+    id: str | None = Field(default=None, max_length=4096)
+
+
+class KgEntrypointsQueryV1(Contract):
+    op: Literal["entrypoints"] = "entrypoints"
+    kinds: list[str] = Field(default_factory=list, max_length=10)
+
+
 class KgOutlineQueryV1(Contract):
     op: Literal["file_outline"] = "file_outline"
     path: str = Field(min_length=1, max_length=1024)
@@ -176,6 +188,8 @@ KgQueryV1 = Annotated[
     | KgPathQueryV1
     | KgImpactQueryV1
     | KgOverviewQueryV1
+    | KgFeatureQueryV1
+    | KgEntrypointsQueryV1
     | KgOutlineQueryV1,
     Field(discriminator="op"),
 ]

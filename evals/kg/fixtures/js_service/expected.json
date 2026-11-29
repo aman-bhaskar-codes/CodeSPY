@@ -1,0 +1,22 @@
+{
+ "language": "javascript",
+ "labelled_calls": false,
+ "symbols": [],
+ "entrypoints": [
+  "http_route|GET /orders",
+  "http_route|GET /users/:id",
+  "http_route|GET /status"
+ ],
+ "features": {
+  "orders": [
+   "src/app.js::listOrders",
+   "src/orders.js::list",
+   "src/orders.js::price"
+  ],
+  "users": [
+   "src/app.js::showUser",
+   "src/users.js::show",
+   "src/users.js::load"
+  ]
+ }
+}

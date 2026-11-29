@@ -1,0 +1,36 @@
+{
+ "language": "go",
+ "labelled_calls": false,
+ "symbols": [],
+ "entrypoints": [
+  "http_route|GET /api/v1/orders",
+  "http_route|POST /api/v1/orders",
+  "http_route|GET /api/v1/users/:id",
+  "http_route|GET /health",
+  "event_handler|POST /hooks/webhook",
+  "cli|shop (command)"
+ ],
+ "features": {
+  "orders": [
+   "cmd/shop/main.go::listOrders",
+   "cmd/shop/main.go::createOrder",
+   "internal/orders/orders.go::List",
+   "internal/orders/orders.go::Create",
+   "internal/orders/orders.go::price"
+  ],
+  "users": [
+   "cmd/shop/main.go::showUser",
+   "internal/users/users.go::Show",
+   "internal/users/users.go::load"
+  ],
+  "health": [
+   "cmd/shop/main.go::health"
+  ],
+  "webhooks": [
+   "cmd/shop/main.go::receiveHook"
+  ],
+  "platform": [
+   "internal/infra/infra.go::Log"
+  ]
+ }
+}
