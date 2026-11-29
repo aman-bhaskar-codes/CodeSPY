@@ -1,7 +1,7 @@
 # Precise index lane: SCIP importer (KG-3, importer only)
 
 Status: **partial**. The importer is done and tested against hand-encoded indexes and two real `scip-typescript` 0.6.2 indexes (generated once in a
-throwaway folder with the owner's permission). Storage, graph-side wiring and the producer code are done; the container image with the indexer was not built (see Not done).
+throwaway folder with the owner's permission). Storage, graph-side wiring and the producer code are done; the container image with the indexer was built and the lane verified in it (see Container verification).
 
 ## What exists
 - `backend/app/analyzers/scip_import.py`
@@ -51,10 +51,13 @@ real projects, and the Python half (`scip-python`) is not tested.
 - `ScipLane` (`services/knowledge_graph/scip_lane.py`), called by `AstFactsOperation` after the facts are published: runs the indexer, then `import_scip`. It is best effort and returns only fixed reasons; a failing indexer, missing TypeScript, or a lapsed principal leaves the heuristic graph untouched. Off unless `CODESPY_SCIP_LANE=1` in `scripts/phase2_local.py`.
 - Tests: the driver (bounds, unsafe paths, and a real run of the pinned indexer when `npm ci` has been done, reproducing precision 1.00/1.00); the lane through a real `AstFactsOperation` on PostgreSQL (precise after the job; the job still succeeds when the indexer fails).
 
+## Container verification (2026-11-30)
+`scripts/build_analysis_image.py` built the analysis image (toolchain `92f2a9ab...d68c`, 111 MB) with the pinned indexer; it pulled the two pinned base images and the locked pip and npm packages. `DockerAnalysisRunner.qualify_analysis()` passed on it. `scripts/verify_scip_lane.py --image-file work/img/analysis-scip.iid` then ran `index_scip` in the container (no network, read-only root, non-root, 1 GiB) on the five-file TypeScript fixture: tool `scip-typescript` 0.6.2, five documents, and call precision/recall 1.00/1.00 against 0.64/0.88 for the heuristic. No analysis containers were left behind. This checks the Dockerfile step, the `scip` entrypoint command, the runner path and the output hash check together.
+
 ## Not done
 - The lane is wired only in the local worker script, behind a flag. The broker database role's grants for the graph reads the lane performs (repositories, memberships, grants) were not verified; tests use the owner role.
 - Only `scip-typescript` output was checked, on a 3-file fixture; `scip-python` and other indexers are untested.
-- **The container run is unverified.** The Dockerfile, build script and entrypoint changes were not built or run: no Docker image of the analysis tier exists on this machine and building it downloads base images and the 28 locked npm packages. The pieces are tested separately (below); the first real build is the check that remains, and it changes the toolchain hash, so existing qualification must be re-run.
+- Qualification for the new toolchain hash is only the built-in smoke fixture (passed); a formal re-run of any recorded qualification elsewhere was not done.
 - Only call and type references are imported; term references (fields, variables) and inheritance are not.
 
 ## Found on real output
