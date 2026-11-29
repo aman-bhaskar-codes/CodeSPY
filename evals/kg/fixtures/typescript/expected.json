@@ -1,0 +1,12 @@
+{
+ "language": "typescript",
+ "symbols": [
+  "src/models.ts::Item:interface",
+  "src/models.ts::Cart:class",
+  "src/models.ts::Cart.add:method",
+  "src/models.ts::Cart.total:method",
+  "src/math.ts::sum:function",
+  "src/math.ts::add:function",
+  "src/app.ts::main:function"
+ ]
+}

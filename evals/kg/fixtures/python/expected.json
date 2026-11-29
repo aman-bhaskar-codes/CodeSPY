@@ -1,0 +1,13 @@
+{
+ "language": "python",
+ "symbols": [
+  "app/models.py::Base:class",
+  "app/models.py::Base.describe:method",
+  "app/models.py::Owner:class",
+  "app/models.py::Owner.__init__:method",
+  "app/models.py::Owner.label:method",
+  "app/models.py::build_owner:function",
+  "app/service.py::register:function",
+  "app/service.py::refresh:function"
+ ]
+}

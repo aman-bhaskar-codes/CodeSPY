@@ -1,0 +1,17 @@
+{
+ "language": "javascript",
+ "symbols": [
+  "lib/db.js::find:function",
+  "lib/db.js::save:function",
+  "lib/db.js::normalise:function",
+  "lib/cache.js::Cache:class",
+  "lib/cache.js::Cache.get:method",
+  "lib/cache.js::Cache.warm:method",
+  "lib/svc.js::Service:class",
+  "lib/svc.js::Service.load:method",
+  "lib/svc.js::Service.store:method",
+  "lib/svc.js::Service.cached:method",
+  "lib/svc.js::Service.run:method",
+  "lib/svc.js::start:function"
+ ]
+}

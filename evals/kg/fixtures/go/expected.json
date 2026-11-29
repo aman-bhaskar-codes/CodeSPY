@@ -1,0 +1,19 @@
+{
+ "language": "go",
+ "symbols": [
+  "internal/store/store.go::Store:struct",
+  "internal/store/store.go::New:function",
+  "internal/store/store.go::Store.Put:method",
+  "internal/store/store.go::Store.Get:method",
+  "internal/store/store.go::Store.audit:method",
+  "internal/store/cache.go::Cache:struct",
+  "internal/store/cache.go::Cache.Get:method",
+  "internal/store/cache.go::Cache.Warm:method",
+  "internal/store/cache.go::Cache.fetch:method",
+  "internal/pricing/pricing.go::Total:function",
+  "internal/pricing/pricing.go::apply:function",
+  "cmd/shop/main.go::main:function",
+  "cmd/shop/util.go::report:function",
+  "cmd/shop/util.go::format:function"
+ ]
+}

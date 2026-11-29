@@ -53,7 +53,7 @@ async def published(factory, tmp_path, monkeypatch):
     import tests.phase2.integration.test_submission_ingestion as ingestion
 
     monkeypatch.setattr(ingestion, "zip_bytes", archive)
-    ctx, spec, job, lease, store = await structural(factory, tmp_path)
+    ctx, spec, _job, lease, store = await structural(factory, tmp_path)
     finalizer = StructuralFinalizer(factory, store)
     await StructuralAnalysisOperation(factory, store, finalizer, FixtureRunner()).execute(lease)
     return ctx, spec
