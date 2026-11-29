@@ -55,7 +55,14 @@ def _where(node: KgNodeV1) -> str:
 
 
 def _line(node: KgNodeV1) -> str:
-    return f"{node.kind} {node.qualified_name or node.name}  {_where(node)}  id={node.id}"
+    note = (
+        "  [stale: this file changed in the session and could not be re-read; read it]"
+        if node.stale
+        else f"  [{node.properties['overlay']} in this session]"
+        if node.properties.get("overlay")
+        else ""
+    )
+    return f"{node.kind} {node.qualified_name or node.name}  {_where(node)}  id={node.id}{note}"
 
 
 def _evidence(nodes: Sequence[KgNodeV1], edges: Sequence[KgEdgeV1] = ()) -> list[EvidenceRef]:
@@ -441,6 +448,17 @@ class ArchOverview(Tool):
         lines.append(
             f"imports without a target: {s.get('import_sites_without_target', 0)} of {s.get('import_sites', 0)}"
         )
+        lines.append(
+            f"entrypoints: {s.get('entrypoints', 0)}; features: {s.get('features', 0)} (kg_feature lists them)"
+        )
+        if (
+            s.get("session_files_refreshed")
+            or s.get("session_files_stale")
+            or s.get("session_files_removed")
+        ):
+            lines.append(
+                f"this session's edits: {s.get('session_files_refreshed', 0)} files re-read, {s.get('session_files_removed', 0)} removed, {s.get('session_files_stale', 0)} stale (read stale ones with read_file)"
+            )
         lines.append("hubs (most connected):")
         lines += [f"  {_line(n)}" for n in found.nodes]
         if args.map_tokens >= 200:

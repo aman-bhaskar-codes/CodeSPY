@@ -187,6 +187,9 @@ class SessionRunner:
         graph = self.d.knowledge_graph(ctx, row) if self.d.knowledge_graph else None
         registry = tools_for_mode(row.mode, graph=graph is not None)
         base = await self.d.base_files(row) if self.d.base_files else None
+        attach = getattr(graph, "with_workspace", None)
+        if attach is not None:  # the graph then shows this session's own edits
+            attach(self.d.sandbox, workspace.handle, base)
         plain = ToolContext(
             sandbox=self.d.sandbox,
             handle=workspace.handle,

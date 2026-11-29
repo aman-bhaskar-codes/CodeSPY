@@ -97,7 +97,13 @@ async def test_impact_groups_by_file_and_lists_tests():
 
 async def test_overview_states_languages_packages_hubs_and_rates():
     result = await run("arch_overview", FakeGraph())
-    for needle in ("languages: python", "packages:", "calls: 4 sites", "hubs (most connected):"):
+    for needle in (
+        "languages: python",
+        "packages:",
+        "calls: 4 sites",
+        "entrypoints: 0; features: 0",
+        "hubs (most connected):",
+    ):
         assert needle in result.content
 
 
@@ -251,7 +257,6 @@ async def test_arch_overview_can_add_a_ranked_map_tilted_to_a_focus():
     mapped = await run("arch_overview", port, map_tokens=600, focus="internal/users")
     assert "repo map (about" in mapped.content and "tilted to your focus" in mapped.content
     assert (
-        "internal/infra/infra.go" in mapped.content
-        and "function Log(m: string)" in mapped.content
+        "internal/infra/infra.go" in mapped.content and "function Log(m: string)" in mapped.content
     )
     assert len(mapped.content.encode()) <= 9 * 1024

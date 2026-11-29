@@ -43,7 +43,9 @@ def test_go_package_calls_same_file_builtins_and_external_packages():
     calls = project(GO)
     tick = one(calls, "Tick")
     assert tick.resolution == "resolved" and tick.basis == "derived"
-    assert [(t.path, t.qualified_name) for t in tick.targets] == [("pkg/util/util.go", "pkg.util.Tick")]
+    assert [(t.path, t.qualified_name) for t in tick.targets] == [
+        ("pkg/util/util.go", "pkg.util.Tick")
+    ]
     helper = one(calls, "helper")
     assert helper.resolution == "resolved" and helper.targets[0].path == "cmd/main.go"
     println = one(calls, "Println")

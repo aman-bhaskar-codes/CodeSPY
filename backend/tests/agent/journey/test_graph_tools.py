@@ -89,3 +89,18 @@ async def test_without_a_graph_the_session_is_exactly_as_before(factory, tmp_pat
     first = world.model.requests[0]
     assert not {t.name for t in first.tools} & {"kg_search", "arch_overview", "evidence_get"}
     assert "Understanding structure" not in first.system
+
+
+async def test_the_runner_tells_the_graph_where_the_sessions_files_are(factory, tmp_path):
+    attached = []
+
+    class Port(Graph):
+        def with_workspace(self, sandbox, handle, base):
+            attached.append((sandbox, handle, base))
+            return self
+
+    port = Port()
+    world = await build_world(factory, tmp_path, [ScriptedTurn(text="hi")], mode="act")
+    world.runner.d.knowledge_graph = lambda ctx, row: port
+    await world.say("hello", key="k1")
+    assert len(attached) == 1 and attached[0][0] is world.sandbox and attached[0][1] is not None

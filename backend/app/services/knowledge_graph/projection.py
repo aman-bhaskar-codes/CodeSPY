@@ -77,6 +77,9 @@ class KgGraph:
     import_sites_without_target: int = 0
     entrypoints: int = 0
     features: int = 0
+    overlay_refreshed: int = 0
+    overlay_stale: int = 0
+    overlay_removed: int = 0
 
     def add(self, edge: KgEdgeV1) -> None:
         self.edges.append(edge)

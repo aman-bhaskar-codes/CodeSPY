@@ -31,6 +31,7 @@
     "app/services/agent/tools/exec_tools.py": 1,
     "app/services/agent/tools/git_tools.py": 1,
     "app/services/analysis_sources.py": 2,
+    "app/services/knowledge_graph/agent_port.py": 1,
     "app/services/structural_results.py": 1,
     "app/source_read/adapter.py": 3,
     "app/source_read/entrypoint.py": 1,

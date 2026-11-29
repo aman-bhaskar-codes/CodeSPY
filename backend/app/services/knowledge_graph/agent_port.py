@@ -5,20 +5,32 @@ from typing import Literal
 from uuid import UUID
 
 from app.contracts.knowledge_graph import KgBudgetV1, KgQueryV1, KgResultV1
+from app.contracts.workspace import SandboxHandleV1
 from app.db.transaction import transaction
 from app.domain.errors import ScopeViolation
 from app.domain.scope import TenantContext
 from app.models.tables import evidence_records, source_files
-from app.services.agent.tools.ports import EvidenceView
+from app.ports.sandbox import SandboxPort
+from app.services.agent.tools.base import ToolContext
+from app.services.agent.tools.git_tools import changes
+from app.services.agent.tools.ports import BaseFilesPort, EvidenceView
 from app.services.knowledge_graph import queries
+from app.services.knowledge_graph.overlay import (
+    Extractor,
+    isolated_extractor,
+    mark_stale,
+    overlay_graph,
+)
 from app.services.knowledge_graph.projection import KgGraph
-from app.services.knowledge_graph.service import KnowledgeGraphService
+from app.services.knowledge_graph.service import BaseInputs, KnowledgeGraphService
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 
 class BoundGraph:
-    """Queries for one session. The graph of a published run never changes, so it is built once and kept."""
+    """Queries for one session. The published graph never changes, so it is built once; the session's own edits
+    are laid over it (``overlay.py``) each time the workspace has changed, so the graph describes the code as the
+    agent has left it."""
 
     def __init__(
         self,
@@ -27,16 +39,57 @@ class BoundGraph:
         repository_id: UUID,
         snapshot_id: UUID,
         service: KnowledgeGraphService | None = None,
+        extract: Extractor | None = None,
     ) -> None:
         self.factory = factory
         self.ctx, self.repository_id, self.snapshot_id = ctx, repository_id, snapshot_id
         self.service = service or KnowledgeGraphService(factory)
-        self._cached: tuple[KgGraph, Literal["structural", "facts"]] | None = None
+        self.extract = extract
+        self._base: BaseInputs | None = None
+        self._built: KgGraph | None = None
+        self._tools: ToolContext | None = None
+        self._overlay: tuple[tuple[tuple[str, str | None], ...], KgGraph] | None = None
+
+    def with_workspace(
+        self, sandbox: SandboxPort, handle: SandboxHandleV1, base: BaseFilesPort | None
+    ) -> "BoundGraph":
+        """Tell the graph where the session's files are, so edits show. Returns itself."""
+        self._tools = ToolContext(sandbox=sandbox, handle=handle, base=base)
+        return self
 
     async def _graph(self) -> tuple[KgGraph, Literal["structural", "facts"]]:
-        if self._cached is None:
-            self._cached = await self.service.graph(self.ctx, self.repository_id, self.snapshot_id)
-        return self._cached
+        if self._base is None:
+            self._base = await self.service.inputs(self.ctx, self.repository_id, self.snapshot_id)
+            self._built = self._base.build()
+        base, built = self._base, self._built
+        assert built is not None
+        changed = await changes(self._tools) if self._tools is not None else None
+        if not changed:
+            return built, base.origin
+        tools = self._tools
+        assert tools is not None
+        now = await tools.sandbox.file_hashes(tools.handle)
+        signature = tuple((p, now.get(p)) for p in sorted(changed))
+        if self._overlay is not None and self._overlay[0] == signature:
+            return self._overlay[1], base.origin
+        if base.origin == "structural":
+            graph = mark_stale(
+                built.model_copy() if hasattr(built, "model_copy") else built, changed
+            )
+        else:
+
+            async def read(path: str) -> bytes | None:
+                try:
+                    return await tools.sandbox.read_bytes(tools.handle, path)
+                except Exception:
+                    return None
+
+            graph, _ = await overlay_graph(
+                base.run_id, base.entries, base.paths, base.manifests, changed, read,
+                self.extract or isolated_extractor,
+            )  # fmt: skip
+        self._overlay = (signature, graph)
+        return graph, base.origin
 
     async def query(self, query: KgQueryV1) -> KgResultV1:
         graph, origin = await self._graph()

@@ -306,6 +306,9 @@ def overview(
         "import_sites_without_target": graph.import_sites_without_target,
         "entrypoints": graph.entrypoints,
         "features": graph.features,
+        "session_files_refreshed": graph.overlay_refreshed,
+        "session_files_stale": graph.overlay_stale,
+        "session_files_removed": graph.overlay_removed,
     }
     groups = [
         *[KgGroupV1(key=f"language:{k}", count=v) for k, v in sorted(languages.items())],

@@ -3,6 +3,7 @@
 import json
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID
 
@@ -39,6 +40,23 @@ class NoPublishedGraphError(LookupError):
     """The snapshot has no published analysis run yet."""
 
 
+@dataclass
+class BaseInputs:
+    """The published analysis a graph is built from: a built graph or the files' facts."""
+
+    origin: Literal["structural", "facts"]
+    run_id: UUID
+    graph: KgGraph | None
+    entries: list[FileEntry]
+    paths: list[str]
+    manifests: list[FileEntry]
+
+    def build(self) -> KgGraph:
+        if self.graph is not None:
+            return self.graph
+        return build_from_facts(self.run_id, self.entries, self.paths, self.manifests)
+
+
 class KnowledgeGraphService:
     def __init__(
         self,
@@ -57,15 +75,15 @@ class KnowledgeGraphService:
             raise NoPublishedGraphError(str(snapshot_id))
         return RunRef(org_id=ctx.org_id, snapshot_id=snapshot_id, run_id=run)
 
-    async def graph(
+    async def inputs(
         self,
         ctx: TenantContext,
         repository_id: UUID,
         snapshot_id: UUID,
         source: Literal["auto", "structural", "facts"] = "auto",
-    ) -> tuple[KgGraph, Literal["structural", "facts"]]:
-        """The graph of a snapshot. ``auto`` prefers the structural analysis (a small profile) and
-        falls back to the facts, which cover every language."""
+    ) -> "BaseInputs":
+        """What the graph of a snapshot is built from. ``auto`` prefers the structural analysis
+        (a small profile) and falls back to the facts, which cover every language."""
         async with transaction(self.factory) as s:
             await require_snapshot(s, ctx, repository_id, snapshot_id)
             run = (
@@ -76,7 +94,7 @@ class KnowledgeGraphService:
             if run is not None:
                 ref = RunRef(org_id=ctx.org_id, snapshot_id=snapshot_id, run_id=run)
                 nodes, edges = await store.load(s, ref)
-                return build(run, nodes, edges), "structural"
+                return BaseInputs("structural", run, build(run, nodes, edges), [], [], [])
             if source == "structural":
                 raise NoPublishedGraphError(str(snapshot_id))
             newest, docs, paths = await store.load_facts(s, ctx.org_id, repository_id, snapshot_id)
@@ -90,7 +108,17 @@ class KnowledgeGraphService:
             )
             entry = FileEntry(facts.file_id, facts.path, facts.language, facts)
             (manifests if facts.language == "manifest" else entries).append(entry)
-        return build_from_facts(newest, entries, paths, manifests), "facts"
+        return BaseInputs("facts", newest, None, entries, paths, manifests)
+
+    async def graph(
+        self,
+        ctx: TenantContext,
+        repository_id: UUID,
+        snapshot_id: UUID,
+        source: Literal["auto", "structural", "facts"] = "auto",
+    ) -> tuple[KgGraph, Literal["structural", "facts"]]:
+        base = await self.inputs(ctx, repository_id, snapshot_id, source)
+        return base.build(), base.origin
 
     async def query(
         self,
