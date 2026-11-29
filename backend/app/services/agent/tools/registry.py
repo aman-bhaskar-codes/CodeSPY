@@ -10,6 +10,7 @@ from pydantic import ValidationError
 
 from app.contracts.agent_tools import AgentToolResultV1, AgentToolSpecV1
 from app.contracts.model import ToolDefinitionV1
+from app.logging_safe import describe
 from app.ports.sandbox import (
     ExecRejected,
     NotATextFile,
@@ -45,8 +46,10 @@ async def guarded(
         return fail("invalid", "limit_exceeded", "The request exceeds a sandbox limit.")
     except (SandboxGone, SandboxUnavailable):
         return fail("unavailable", "sandbox_unavailable", "The sandbox is not available.")
-    except Exception:
-        logger.exception("tool %s failed", name)  # the log has the cause; the model does not
+    except Exception as error:
+        logger.error(
+            "tool %s failed: %s", name, describe(error)
+        )  # the type and place, never the message
         return fail("unavailable", "tool_failed", f"{name} failed unexpectedly.")
 
 

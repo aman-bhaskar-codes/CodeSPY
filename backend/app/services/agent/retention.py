@@ -16,6 +16,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.transaction import transaction
+from app.logging_safe import describe
 from app.models.agent_tables import agent_sessions, agent_spend_reservations
 from app.services.agent.journal import AgentJournal
 from app.services.agent.limits import LimitService, ModelMeter
@@ -131,6 +132,6 @@ class RetentionService:
         while True:
             try:
                 await self.run_once()
-            except Exception:
-                logger.exception("retention run failed")
+            except Exception as error:
+                logger.error("retention run failed: %s", describe(error))
             await asyncio.sleep(every_seconds)

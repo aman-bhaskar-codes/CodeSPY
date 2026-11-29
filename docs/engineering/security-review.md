@@ -39,7 +39,7 @@ not contain, or when a non-fixed SQL statement has no written verdict. The check
 
 ## Findings
 
-No critical and no high finding is open. The medium findings S-1 and S-3 to S-6 are fixed and S-9 is partly fixed (see the table).
+No critical and no high finding is open. The medium findings S-1 and S-3 to S-6 are fixed and S-9 is partly fixed; of the low findings S-2, S-8, S-10 and S-12 are fixed or verified, and S-7 and S-11 are accepted with their reasons (see the table).
 
 | # | Severity | Finding | Status |
 |---|---|---|---|
@@ -49,12 +49,12 @@ No critical and no high finding is open. The medium findings S-1 and S-3 to S-6 
 | S-4 | Medium | The audit trail covers the agent and the kill switch only; repository creation and binding, imports, triage, memory review and usage reads leave no audit entry | **Fixed** for creation, binding, GitHub requests and imports, upload reservation, deletion, triage and memory recording and review: one entry per successful action, with ids and status and no request content, in the chained trail. Written just after the action, so an audit outage is logged and does not block the request. Reads (usage) are not audited |
 | S-5 | Medium | The API sets no security headers (HSTS, referrer policy, frame protection); only `nosniff` on one route | **Fixed**: every API response (refusals included) carries `nosniff`, `no-referrer`, `DENY`, same-origin resource policy and a locked-down permissions policy; `/api` and `/health` also get `default-src 'none'; frame-ancestors 'none'` and `no-store`; HTTPS deployments add HSTS. The web tier still sets the page's own policy |
 | S-6 | Medium | Gemini can be selected in any environment if `CODESPY_LIVE_GEMINI=1` is set; ADR 0008 and the owner decision say Gemini is for owner testing only | **Fixed**: the runtime refuses to start with Gemini when `CODESPY_ENVIRONMENT=hosted`. The hosted deployment must set that variable (a HB-3 item) |
-| S-7 | Low | Terminals: two per session and four per person; the plan said one per session per person | Open: decide, then change the constants |
-| S-8 | Low | `review_memory`, `prepare_architecture_report` and the agent approval and patch decisions have no idempotency key | Open: a double submit repeats a decision; harmless today, review when memory review is used by more than one person |
+| S-7 | Low | Terminals: two per session and four per person; the plan said one per session per person | **Accepted**: a workbench with VS Code's terminal panel needs more than one shell, each shell lives in the same no-network, resource-limited sandbox, ends after its lifetime or idle limit, and is counted by the terminal rate limit. The constants stay (`MAX_TERMINALS_PER_SESSION`, `MAX_TERMINALS_PER_PRINCIPAL`) and the plan's "one" is withdrawn |
+| S-8 | Low | `review_memory`, `prepare_architecture_report` and the agent approval and patch decisions have no idempotency key | **Verified safe, with tests**: a memory review carries a `request_key` in its body and replays by receipt; a report's preparation only creates shards that have not started, under fixed shard keys; an approval or patch answered twice is refused under a row lock and runs once (`test_double_submit.py`) |
 | S-9 | Medium | "Every query has the tenant filter" is not checked mechanically | **Partly fixed**: a source scan finds every select, update and delete on a table with an `org_id` and requires its statement to name the organisation or have a written review. 489 statements: 470 name it, 19 were reviewed (5 false positives through scope helpers, 5 fenced or principal-wide, 6 maintenance jobs, 3 follow-ups). It is a pattern check, not a proof; row-level security would be the stronger guarantee |
-| S-10 | Low | The CSRF cookie is not `HttpOnly` although the token is also in the `/session` body | Open: hardening, check the frontend does not read the cookie |
-| S-11 | Low | The person's own message text reaches the model unredacted (only file, command and tool output are redacted) | Accepted by design; documented so it is a choice |
-| S-12 | Low | `logger.exception` records tracebacks; whether any exception message can carry file content is not verified | Unverified: review log output in the hosted tier |
+| S-10 | Low | The CSRF cookie is not `HttpOnly` although the token is also in the `/session` body | **Fixed**: the cookie is `HttpOnly` (the frontend takes the token from the response body and never read the cookie); tested |
+| S-11 | Low | The person's own message text reaches the model unredacted (only file, command and tool output are redacted) | **Accepted by design**: it is the person's own instruction to a model they chose to use; redacting it would change what they asked. Anything the agent reads from files, commands and tools is still redacted before it reaches the model |
+| S-12 | Low | `logger.exception` records tracebacks; whether any exception message can carry file content is not verified | **Fixed and enforced**: a log line now names an exception's type and place (`app/logging_safe.py`), never its message; the tool and retention paths, the investigation tools and the audit writer were changed, and an error reply to the model no longer quotes an internal exception. A test scans the source and fails on any log call that prints an exception, its message or a traceback |
 
 ## Limits of this review
 

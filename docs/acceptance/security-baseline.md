@@ -21,3 +21,10 @@ Review: [security review](../engineering/security-review.md). Evidence:
   chain) and `test_tenant_filter.py` with `tenant_reviews.toml`.
 - A regression from the knowledge graph indexes was found and fixed on the way: the metadata expression indexes broke the
   SQLite-based unit tests (91 errors); they are now written so both dialects accept them.
+
+## Low findings closed afterwards
+
+- S-10 the CSRF cookie is `HttpOnly`; S-12 log lines never carry an exception's message (`app/logging_safe.py`, enforced by a
+  source scan in `test_log_content.py`, and an internal error reply to the model no longer quotes the exception); S-8 verified safe
+  against double submission (`test_double_submit.py`); S-7 and S-11 accepted with written reasons. No finding is open except S-9's
+  remaining limit (a pattern check, not row-level security) and the per-process scope of the rate limits.

@@ -741,7 +741,13 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
             max_age=86400,
         )
         response.set_cookie(
-            csrf_cookie, issued.csrf, secure=secure, samesite="lax", path="/", max_age=86400
+            csrf_cookie,
+            issued.csrf,
+            httponly=True,
+            secure=secure,
+            samesite="lax",
+            path="/",
+            max_age=86400,
         )
         response.delete_cookie("codespy_oauth_browser", path="/api/v1/auth/github")
         response.headers["Cache-Control"] = "no-store"
@@ -788,7 +794,7 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
         response.set_cookie(
             csrf_cookie,
             csrf,
-            httponly=False,
+            httponly=True,  # the page reads the token from the response body, not the cookie
             secure=secure,
             samesite="lax",
             path="/",

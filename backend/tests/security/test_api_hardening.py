@@ -225,3 +225,19 @@ async def test_sensitive_actions_leave_an_audit_entry_and_failures_and_reads_do_
     )  # no request content
     assert [e.kind for e in entries].count("repository.created") == 1
     assert (await audit.verify(factory, ctx.org_id)).ok
+
+
+@pytestmark_db
+async def test_the_csrf_cookie_is_http_only_like_the_session_cookie(factory, tmp_path):
+    from tests.phase2.api.test_session_upload_api import fixture_api
+
+    app, _, _ = await fixture_api(factory, tmp_path)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+    ) as client:
+        response = await client.get("/api/v1/session")
+        cookies = response.headers.get_list("set-cookie")
+        csrf = next(c for c in cookies if c.startswith("codespy_dev_csrf="))
+        session = next(c for c in cookies if c.startswith("codespy_dev="))
+        assert "HttpOnly" in csrf and "HttpOnly" in session and "SameSite=lax" in csrf
+        assert response.json()["csrf_token"]  # the page still gets its token from the body

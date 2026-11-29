@@ -12,6 +12,7 @@ import logging
 from uuid import UUID
 
 from app.db.transaction import transaction
+from app.logging_safe import describe
 from app.models.phase2_tables import PHASE2_TABLES
 from app.models.tables import memberships, repositories
 from app.services.agent.audit import AuditLog
@@ -105,5 +106,5 @@ async def record(
                 {"method": request.method, "route": template, "status": response.status_code},
                 principal_id=principal,
             )
-    except Exception:
-        logger.exception("audit entry for %s could not be written", kind)
+    except Exception as error:
+        logger.error("audit entry for %s could not be written: %s", kind, describe(error))
