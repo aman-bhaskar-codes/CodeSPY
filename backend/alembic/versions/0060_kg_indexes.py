@@ -1,8 +1,8 @@
 """Indexes for the knowledge graph's name search (exact and prefix match on a run's nodes).
 
-The stored graph already has indexes by file and by edge endpoint. Search by name needs the lower-cased
-name and qualified name, scoped by run. Substring search has no index (``pg_trgm`` is not installed);
-it scans one run's nodes, which the query's scope index keeps bounded.
+The stored graph already has indexes by file and by edge endpoint. Search by name needs the
+lower-cased name and qualified name, scoped by run. Substring search has no index (``pg_trgm`` is
+not installed); it scans one run's nodes, which the query's scope index keeps bounded.
 """
 
 from alembic import op
