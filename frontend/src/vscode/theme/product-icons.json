@@ -1,0 +1,12 @@
+{
+  "debug-restart": "\\E001",
+  "explorer-view-icon": "\\E002",
+  "extensions-view-icon": "\\E003",
+  "panel-close": "\\E004",
+  "scm-view-icon": "\\E005",
+  "search-view-icon": "\\E006",
+  "settings-view-bar-icon": "\\E007",
+  "terminal-view-icon": "\\E008",
+  "tree-item-collapsed": "\\E009",
+  "tree-item-expanded": "\\E00A"
+}

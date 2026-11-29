@@ -22,10 +22,26 @@ const inlineVscodeCss: Plugin = {
   },
 };
 
+/** The old shell's standalone Monaco setup is replaced by the workbench's own editor (see the stub). */
+const stubMonacoSetup: Plugin = {
+  name: "stub-old-monaco-setup",
+  enforce: "pre",
+  async resolveId(source, importer, options) {
+    if (!/(^|\/)monacoSetup$/.test(source)) return undefined;
+    const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
+    if (resolved && /src\/features\/editor\/monacoSetup\.ts$/.test(resolved.id))
+      return fileURLToPath(new URL("./src/vscode/stubs/monacoSetup.ts", import.meta.url));
+    return undefined;
+  },
+};
+
 export default defineConfig({
-  plugins: [inlineVscodeCss, react()],
+  plugins: [inlineVscodeCss, stubMonacoSetup, react()],
   build: {
     target: "esnext",
+    // Small assets stay files: the workbench fetches its extension manifests and grammars, and a data: URL
+    // would need `data:` in connect-src.
+    assetsInlineLimit: 0,
     outDir: "dist-vscode",
     rollupOptions: {
       input: fileURLToPath(new URL("./vscode.html", import.meta.url)),
@@ -34,7 +50,14 @@ export default defineConfig({
   worker: { format: "es" },
   resolve: {
     // One Monaco for the whole page: the workbench's own editor API.
-    alias: { "monaco-editor": "@codingame/monaco-vscode-editor-api" },
+    alias: [
+      // One Monaco for the whole page: the workbench's own editor API.
+      { find: /^monaco-editor$/, replacement: "@codingame/monaco-vscode-editor-api" },
+      {
+        find: /^monaco-editor\/esm\/(.*)$/,
+        replacement: "@codingame/monaco-vscode-editor-api/esm/$1",
+      },
+    ],
     dedupe: ["vscode"],
   },
   optimizeDeps: {

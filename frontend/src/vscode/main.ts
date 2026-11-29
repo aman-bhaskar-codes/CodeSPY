@@ -13,7 +13,7 @@ import { createIndexedDBProviders } from "@codingame/monaco-vscode-files-service
 import * as vscode from "vscode";
 import "./views/agentView";
 import "./editors/reportEditor";
-import { activateCore } from "./extension";
+import { registerCore } from "./extension";
 import { productConfiguration } from "./product";
 import { registerFixtureFileSystems, WORKSPACE_FILE, WORKSPACE_SCHEME } from "./providers/memoryFs";
 import { buildServices } from "./services";
@@ -70,9 +70,12 @@ await initialize(
       "window.title": "CodeSPY${separator}${dirty}${activeEditorShort}",
       "workbench.startupEditor": "none",
       "telemetry.telemetryLevel": "off",
+      "workbench.colorTheme": "CodeSPY Dark",
+      "workbench.productIconTheme": "codespy-icons",
       "update.mode": "none",
       "extensions.autoCheckUpdates": false,
       "files.hotExit": "off",
+      "workbench.localHistory.enabled": false,
       "workbench.activity.showAccounts": false,
       "terminal.integrated.gpuAcceleration": "off",
       "files.exclude": { "**/.codespy": true },
@@ -90,7 +93,8 @@ await initialize(
   { userHome: vscode.Uri.file("/") },
 );
 
-await activateCore();
+const core = registerCore();
+await core.getApi();
 (window as unknown as { __workbenchReadyMs: number }).__workbenchReadyMs =
   performance.now() - started;
 document.documentElement.dataset.workbench = "ready";

@@ -35,6 +35,7 @@ import getWelcomeServiceOverride from "@codingame/monaco-vscode-welcome-service-
 import getWorkbenchServiceOverride from "@codingame/monaco-vscode-workbench-service-override";
 import getWorkingCopyServiceOverride from "@codingame/monaco-vscode-working-copy-service-override";
 import getWorkspaceTrustServiceOverride from "@codingame/monaco-vscode-workspace-trust-service-override";
+import { databaseFactories } from "./storage";
 import { CodeSpyTerminalBackend } from "./terminal/backend";
 
 /**
@@ -66,6 +67,7 @@ export function buildServices(): IEditorOverrideServices {
     ...getAccessibilityServiceOverride(),
     ...getStorageServiceOverride({
       fallbackOverride: { "workbench.activity.showAccounts": false },
+      databaseFactories,
     }),
     ...getLifecycleServiceOverride(),
     ...getEnvironmentServiceOverride(),

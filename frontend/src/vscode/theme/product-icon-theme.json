@@ -1,0 +1,47 @@
+{
+  "fonts": [
+    {
+      "id": "codespy-icons",
+      "src": [
+        {
+          "path": "./codespy-icons.woff",
+          "format": "woff"
+        }
+      ],
+      "weight": "normal",
+      "style": "normal"
+    }
+  ],
+  "iconDefinitions": {
+    "debug-restart": {
+      "fontCharacter": "\\E001"
+    },
+    "explorer-view-icon": {
+      "fontCharacter": "\\E002"
+    },
+    "extensions-view-icon": {
+      "fontCharacter": "\\E003"
+    },
+    "panel-close": {
+      "fontCharacter": "\\E004"
+    },
+    "scm-view-icon": {
+      "fontCharacter": "\\E005"
+    },
+    "search-view-icon": {
+      "fontCharacter": "\\E006"
+    },
+    "settings-view-bar-icon": {
+      "fontCharacter": "\\E007"
+    },
+    "terminal-view-icon": {
+      "fontCharacter": "\\E008"
+    },
+    "tree-item-collapsed": {
+      "fontCharacter": "\\E009"
+    },
+    "tree-item-expanded": {
+      "fontCharacter": "\\E00A"
+    }
+  }
+}
