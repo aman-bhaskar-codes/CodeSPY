@@ -1,6 +1,6 @@
 # ADR 0013: Repository knowledge graph
 
-Status: proposed, from the approved component plan; confirm before the read model is built. Evidence:
+Status: accepted (owner, 2026-11-29). Evidence:
 [knowledge graph baseline](../acceptance/knowledge-graph-baseline.md). Builds on
 [ADR 0008](0008-agent-runtime-and-execution-policy.md) (the execution rule) and
 [ADR 0010](0010-workbench-and-editor-architecture.md).
