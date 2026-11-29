@@ -31,8 +31,8 @@ class PublicationExecutor:
             raise ValueError("invalid publication profile")
         if not 1 <= statement_seconds <= 20 or not 1 <= idle_seconds <= 90:
             raise ValueError("invalid SQL timeout profile")
-        self.statement_seconds = statement_seconds
-        self.idle_seconds = idle_seconds
+        self.statement_seconds = int(statement_seconds)
+        self.idle_seconds = int(idle_seconds)
         self.factory = factory
         self.budget_seconds = budget_seconds
         self.safety_seconds = safety_seconds
