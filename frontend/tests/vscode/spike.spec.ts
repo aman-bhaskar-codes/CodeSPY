@@ -48,3 +48,52 @@ test("Upload brings a file in through the browser's chooser and Download hands o
   const file = await download;
   expect(file.suggestedFilename()).toBe("README.md");
 });
+
+async function runCommand(page: Page, title: string) {
+  await page.keyboard.press("ControlOrMeta+Shift+P");
+  await page.keyboard.type(title);
+  const first = page.locator(".quick-input-list .monaco-list-row").first();
+  await expect(first).toContainText(title);
+  await page.keyboard.press("Enter");
+}
+
+test("a custom view mounts the existing React agent panel under the workbench override", async ({ page }) => {
+  await ready(page);
+  await runCommand(page, "Toggle Secondary Side Bar Visibility");
+  const view = page.locator(".part.auxiliarybar");
+  await expect(view).toBeVisible();
+  await expect(view.getByRole("article", { name: "Agent said" }).first()).toBeVisible({ timeout: 20_000 });
+  await expect(view.getByLabel("Message the agent")).toBeVisible();
+});
+
+test("a custom editor opens the existing React report view from a file in the explorer", async ({ page }) => {
+  await ready(page);
+  await row(page, "architecture.codespy-report").first().dblclick();
+  const report = page.getByRole("region", { name: "Architecture report" });
+  await expect(report).toBeVisible({ timeout: 20_000 });
+  await expect(report.getByRole("heading", { name: "Architecture Summary" })).toBeVisible();
+});
+
+test("the Terminal view runs on the CodeSPY terminal backend", async ({ page }) => {
+  const received: string[] = [];
+  await page.routeWebSocket(/\/agent-sessions\/[^/]+\/terminal/, (ws) => {
+    ws.send(Buffer.from("demo$ "));
+    ws.onMessage((message) => {
+      if (typeof message === "string") return;
+      const text = message.toString();
+      received.push(text);
+      ws.send(Buffer.from(text === "\r" ? "\r\nran it\r\ndemo$ " : text));
+    });
+  });
+  await ready(page);
+  await runCommand(page, "Terminal: Create New Terminal");
+  // A multi-root window asks where the terminal should start: VS Code's own picker.
+  await expect(page.getByPlaceholder("Select current working directory for new terminal")).toBeVisible();
+  await page.keyboard.press("Enter");
+  const rows = page.locator(".terminal-wrapper .xterm-rows");
+  await expect(rows).toContainText("demo$", { timeout: 20_000 });
+  await page.keyboard.type("ls");
+  await page.keyboard.press("Enter");
+  await expect(rows).toContainText("ran it");
+  expect(received.join("")).toContain("ls");
+});

@@ -11,6 +11,8 @@ import { initUserConfiguration } from "@codingame/monaco-vscode-configuration-se
 import { initUserKeybindings } from "@codingame/monaco-vscode-keybindings-service-override";
 import { createIndexedDBProviders } from "@codingame/monaco-vscode-files-service-override";
 import * as vscode from "vscode";
+import "./views/agentView";
+import "./editors/reportEditor";
 import { activateCore } from "./extension";
 import { productConfiguration } from "./product";
 import { registerFixtureFileSystems, WORKSPACE_FILE, WORKSPACE_SCHEME } from "./providers/memoryFs";
@@ -72,6 +74,8 @@ await initialize(
       "extensions.autoCheckUpdates": false,
       "files.hotExit": "off",
       "workbench.activity.showAccounts": false,
+      "terminal.integrated.gpuAcceleration": "off",
+      "files.exclude": { "**/.codespy": true },
     },
     workspaceProvider: {
       trusted: true,

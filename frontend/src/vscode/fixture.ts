@@ -1,5 +1,6 @@
 /** A small repository for the spike: what the snapshot and the workspace file systems start with. */
 export const FIXTURE_FILES: Record<string, string> = {
+  "architecture.codespy-report": "{}\n",
   "README.md": "# Demo repository\n\nA tiny project the spike opens through VS Code's own explorer.\n",
   "pyproject.toml": '[tool.pytest.ini_options]\ntestpaths = ["tests"]\n',
   "backend/app/auth.py":
