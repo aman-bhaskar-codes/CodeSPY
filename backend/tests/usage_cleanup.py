@@ -1,7 +1,7 @@
 """Test-only: empty the usage ledger so a migration downgrade test can reach the guard it is about.
 
-The ledger refuses to be downgraded while it has rows (``0059``), and its rows cannot be deleted, so a
-test that walks the schema back below it first switches the guard off for its own owned database.
+The ledger refuses to be downgraded while it has rows (``0059``) and its rows cannot be deleted, so
+a test that walks the schema back below it first switches the guard off for its own owned database.
 """
 
 from sqlalchemy import text
