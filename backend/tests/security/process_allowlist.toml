@@ -1,0 +1,70 @@
+# Every module under backend/app that may start a process (SEC-2, ADR 0008 decision 1).
+#
+# The execution rule: uploaded source runs only inside an execution sandbox tier. It never runs in the API,
+# worker, analyzer or scanner processes, and analysis tiers never execute uploaded source or install uploaded
+# dependencies. A module is listed here only after review against that rule.
+#
+#   allows               "process" (starts a process) or "dynamic_import" (imports a module by a computed name)
+#   what_runs            sandbox container | pinned analysis tool in no-network container |
+#                        pinned local tool on admitted files | in-repo module from a fixed table
+#   executes_uploaded_code  true only for the sandbox adapters (modules under adapters/sandbox/)
+
+["app/adapters/sandbox/docker.py"]
+allows = "process"
+what_runs = "sandbox container"
+executes_uploaded_code = true
+reason = "Runs the agent's commands, one short-lived container each: read-only root, no network, no capabilities, bounded memory, CPU, processes and file size (ADR 0009 tier 1)."
+
+["app/adapters/sandbox/docker_terminal.py"]
+allows = "process"
+what_runs = "sandbox container"
+executes_uploaded_code = true
+reason = "A person's interactive shell in the same kind of container; only its stdin and stdout are a pseudo-terminal on the host."
+
+["app/adapters/typescript.py"]
+allows = "process"
+what_runs = "pinned local tool on admitted files"
+executes_uploaded_code = false
+reason = "Runs the fixed, trusted TypeScript protocol over admitted file text; the request is validated data, never uploaded code or commands."
+
+["app/admission/process.py"]
+allows = "process"
+what_runs = "pinned analysis tool in no-network container"
+executes_uploaded_code = false
+reason = "Owned Linux admission containers: fixed command, no network, no inherited secrets; it inspects archives and never runs their contents."
+
+["app/analyzers/facts_process.py"]
+allows = "process"
+what_runs = "pinned analysis tool in no-network container"
+executes_uploaded_code = false
+reason = "Per-file native deadline for fact extraction inside the resource-limited analyzer; reads file text, never executes it."
+
+["app/analyzers/runner.py"]
+allows = "process"
+what_runs = "pinned analysis tool in no-network container"
+executes_uploaded_code = false
+reason = "The pinned Linux analyzer image with bounded transfer, process ownership and cancellation; analyses source, never runs it."
+
+["app/analyzers/syntax_process.py"]
+allows = "process"
+what_runs = "pinned analysis tool in no-network container"
+executes_uploaded_code = false
+reason = "Per-file native parse deadline nested inside the analyzer; parses text only."
+
+["app/scanners/process.py"]
+allows = "process"
+what_runs = "pinned local tool on admitted files"
+executes_uploaded_code = false
+reason = "Private pipes for trusted scanner argv inside an isolated worker; never given uploaded commands, paths, environment or configuration."
+
+["app/analyzers/facts/__init__.py"]
+allows = "dynamic_import"
+what_runs = "in-repo module from a fixed table"
+executes_uploaded_code = false
+reason = "Imports the extractor module for a language from the in-repo EXTRACTORS table, never a name taken from uploaded data."
+
+["app/analyzers/registry.py"]
+allows = "dynamic_import"
+what_runs = "in-repo module from a fixed table"
+executes_uploaded_code = false
+reason = "Imports a language module from the in-repo BY_NAME table of the hash-locked analyzer image."
