@@ -1,7 +1,7 @@
 # Precise index lane: SCIP importer (KG-3, importer only)
 
 Status: **partial**. The importer is done and tested against hand-encoded indexes and two real `scip-typescript` 0.6.2 indexes (generated once in a
-throwaway folder with the owner's permission). Storage and graph-side wiring are done; running the indexer inside the analysis image is not (see Not done).
+throwaway folder with the owner's permission). Storage, graph-side wiring and the producer code are done; the container image with the indexer was not built (see Not done).
 
 ## What exists
 - `backend/app/analyzers/scip_import.py`
@@ -44,9 +44,17 @@ real projects, and the Python half (`scip-python`) is not tested.
   `resolved`/`observed` after, and checks that update is refused by the immutability trigger.
 - The SCIP fixtures moved to `evals/kg/scip/` because the quality gate reads every folder under `evals/kg/fixtures/` (adding them there broke it; fixed).
 
+## Producer (built, container not built)
+- `tools/scip-typescript/`: `package.json` pinning `@sourcegraph/scip-typescript` 0.6.2 and a lockfile of 28 packages with integrity hashes (22 MIT, 6 Apache-2.0 or a combination with BSD-3-Clause). The image installs it with `npm ci --ignore-scripts` (Dockerfile step and build-script copy added), so the toolchain hash now covers it.
+- `app/analyzers/scip_index.py`: writes the admitted JavaScript and TypeScript units (from `AdmittedSourceReader`, so hashes, path rules and eligibility are already enforced) to a fresh directory, adds a fixed `tsconfig.json`, and runs the indexer with a fixed argument list, no shell, a scrubbed environment, no stdin, a timeout and output bounds. Unsafe paths and `node_modules` are refused. It is on the process allowlist and the security inventory baseline (reviewed).
+- Entrypoint command `scip` and `DockerAnalysisRunner.index_scip`: the same container controls as analysis (no network, read-only root, non-root, 1 GiB, 64 pids), the output hash check and capability probe; the raw index is returned through the existing export path.
+- `ScipLane` (`services/knowledge_graph/scip_lane.py`), called by `AstFactsOperation` after the facts are published: runs the indexer, then `import_scip`. It is best effort and returns only fixed reasons; a failing indexer, missing TypeScript, or a lapsed principal leaves the heuristic graph untouched. Off unless `CODESPY_SCIP_LANE=1` in `scripts/phase2_local.py`.
+- Tests: the driver (bounds, unsafe paths, and a real run of the pinned indexer when `npm ci` has been done, reproducing precision 1.00/1.00); the lane through a real `AstFactsOperation` on PostgreSQL (precise after the job; the job still succeeds when the indexer fails).
+
 ## Not done
+- The lane is wired only in the local worker script, behind a flag. The broker database role's grants for the graph reads the lane performs (repositories, memberships, grants) were not verified; tests use the owner role.
 - Only `scip-typescript` output was checked, on a 3-file fixture; `scip-python` and other indexers are untested.
-- **Producer not built.** Nothing runs `scip-typescript` in the analysis image yet. That needs a pinned, lock-filed npm install in `infra/analysis`, a toolchain-hash change (which touches every analysis digest and qualification), a no-network indexer run over the extracted sources, a call to `import_scip`, and an SBOM entry. Owner decision O50 is taken (TypeScript lane yes); the work is a separate phase because of the hash change.
+- **The container run is unverified.** The Dockerfile, build script and entrypoint changes were not built or run: no Docker image of the analysis tier exists on this machine and building it downloads base images and the 28 locked npm packages. The pieces are tested separately (below); the first real build is the check that remains, and it changes the toolchain hash, so existing qualification must be re-run.
 - Only call and type references are imported; term references (fields, variables) and inheritance are not.
 
 ## Found on real output

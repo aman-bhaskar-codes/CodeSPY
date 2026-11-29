@@ -4,7 +4,7 @@ import asyncio
 import tempfile
 from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from app.contracts.ast_facts import AstDraftV1, AstFileSummaryV1
 from app.contracts.jobs import AttemptLeaseV2
@@ -20,6 +20,9 @@ from app.services.jobs import JobService
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+if TYPE_CHECKING:
+    from app.services.knowledge_graph.scip_lane import ScipLane
+
 
 class FactsRunner(Protocol):
     async def analyze_facts(self, source: SourceInputV1, root: Path) -> AstDraftV1: ...
@@ -32,8 +35,10 @@ class AstFactsOperation:
         store: ObjectStore,
         finalizer: AstFactsFinalizer,
         runner: FactsRunner,
+        scip_lane: "ScipLane | None" = None,
     ) -> None:
         self.factory, self.store, self.finalizer, self.runner = factory, store, finalizer, runner
+        self.scip_lane = scip_lane
         self.jobs = JobService(factory)
 
     async def execute(
@@ -67,14 +72,26 @@ class AstFactsOperation:
             if config.semantic_hash() != job["config_hash"] or "ast_facts" not in config.adapters:
                 raise DuplicateConflict("stored analysis configuration differs")
             located = await locate_source(s, lease.org_id, job["repository_id"], job["snapshot_id"])
+            repository_id, snapshot_id, principal_id = (
+                job["repository_id"],
+                job["snapshot_id"],
+                spec["principal_id"],
+            )
         with tempfile.TemporaryDirectory(prefix="codespy-ast-") as directory:
             root = Path(directory)
             source = await stage_source(self.store, located, config, root)
             draft = await self.runner.analyze_facts(source, root)
             result = await asyncio.to_thread(materialize_facts, lease.run_ref, draft, source, root)
-        if enter_finalization is not None:
-            await enter_finalization()
-        return await self.finalizer.finish_facts(lease, result)
+            if enter_finalization is not None:
+                await enter_finalization()
+            summaries = await self.finalizer.finish_facts(lease, result)
+            if (
+                self.scip_lane is not None
+            ):  # after publication, best effort: it never fails the analysis
+                await self.scip_lane.run(
+                    lease.org_id, principal_id, repository_id, snapshot_id, source, root
+                )
+        return summaries
 
 
 class ProfileDispatchOperation:

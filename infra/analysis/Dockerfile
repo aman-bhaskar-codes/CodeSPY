@@ -11,6 +11,8 @@ COPY requirements.txt ./requirements.txt
 RUN PIP_CONFIG_FILE=/dev/null pip install --disable-pip-version-check --no-cache-dir --require-hashes --only-binary=:all: --index-url https://pypi.org/simple -r requirements.txt
 COPY tools/typescript-analyzer ./tools/typescript-analyzer
 RUN cd tools/typescript-analyzer && node /usr/local/lib/node_modules/npm/bin/npm-cli.js ci --ignore-scripts && node /usr/local/lib/node_modules/npm/bin/npm-cli.js run build && rm -rf /root/.npm
+COPY tools/scip-typescript ./tools/scip-typescript
+RUN cd tools/scip-typescript && node /usr/local/lib/node_modules/npm/bin/npm-cli.js ci --ignore-scripts && rm -rf /root/.npm
 COPY backend ./backend
 COPY toolchain.sha256 ./toolchain.sha256
 LABEL codespy.analysis="structural-small-v1"

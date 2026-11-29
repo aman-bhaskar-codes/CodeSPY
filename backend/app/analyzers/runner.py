@@ -93,7 +93,14 @@ class DockerAnalysisRunner(DockerAdmissionRunner):
             raise AnalysisProcessError("analysis_unavailable")
         return AstDraftV1.model_validate_json(await self._run(source, root))
 
-    async def _run(self, source: SourceInputV1, root: Path) -> bytes:
+    async def index_scip(self, source: SourceInputV1, root: Path) -> bytes:
+        """The raw SCIP index of the snapshot's JavaScript and TypeScript, from the pinned indexer
+        in the same isolated container (no network, read-only root)."""
+        if "ast_facts" not in source.config.adapters:
+            raise AnalysisProcessError("analysis_unavailable")
+        return await self._run(source, root, command=("scip",))
+
+    async def _run(self, source: SourceInputV1, root: Path, command: tuple[str, ...] = ()) -> bytes:
         if source.toolchain_hash != await self.readiness():
             raise AnalysisProcessError("analysis_unavailable")
         request = root / "request.json"
@@ -162,6 +169,7 @@ class DockerAnalysisRunner(DockerAdmissionRunner):
                 ["--mount", f"type=bind,src={root / filename},dst=/input/{filename},readonly"]
             )
         args.append(self.image)
+        args.extend(command)
         logs = None
         diagnostics = summary_task = tail = None
         try:

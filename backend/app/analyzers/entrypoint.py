@@ -19,7 +19,8 @@ def main() -> None:
             while block := stream.read(65536):
                 sys.stdout.buffer.write(block)
         return
-    if sys.argv[1:]:
+    scip = sys.argv[1:] == ["scip"]
+    if sys.argv[1:] and not scip:
         raise ValueError("fixed analyzer command required")
     raw = Path("/input/request.json").read_bytes()
     if len(raw) > 8 * 1024 * 1024:
@@ -27,15 +28,32 @@ def main() -> None:
     source = SourceInputV1.model_validate_json(raw)
     if source.toolchain_hash != Path("/opt/codespy/toolchain.sha256").read_text().strip():
         raise ValueError("toolchain identity differs")
-    if "ast_facts" in source.config.adapters:
+    draft: StructuralDraftV1 | AstDraftV1 | None
+    output: bytes
+    if scip:
+        # The precise-index lane: the same verified source reader, then the pinned indexer.
+        # The output file holds the raw SCIP index instead of a draft; the runner checks its hash.
+        if "ast_facts" not in source.config.adapters:
+            raise ValueError("precise indexing needs the facts configuration")
+        import tempfile
+
+        from app.analyzers.scip_index import run_scip_typescript
+        from app.analyzers.source import AdmittedSourceReader
+
+        units = AdmittedSourceReader(source, Path("/input")).read_selected()
+        with tempfile.TemporaryDirectory(dir="/tmp") as work:
+            output = run_scip_typescript(
+                units, Path(work), timeout=float(source.config.limits.analysis_seconds) - 20
+            )
+        draft = None
+    elif "ast_facts" in source.config.adapters:
         from app.analyzers.facts_pipeline import analyze_facts
 
-        draft: StructuralDraftV1 | AstDraftV1 = analyze_facts(
-            source, Path("/input"), isolated_operations=True
-        )
+        draft = analyze_facts(source, Path("/input"), isolated_operations=True)
     else:
         draft = analyze(source, Path("/input"), isolated_operations=True)
-    output = canonical_bytes(draft.model_dump())
+    if draft is not None:
+        output = canonical_bytes(draft.model_dump())
     if len(output) > 16 * 1024 * 1024:
         raise ValueError("output capacity")
     Path("/output/draft.json").write_bytes(output)

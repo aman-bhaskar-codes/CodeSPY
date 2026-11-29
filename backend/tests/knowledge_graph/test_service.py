@@ -301,7 +301,9 @@ async def test_a_stored_scip_index_makes_the_graph_precise_and_is_tenant_scoped(
     kg = KnowledgeGraphService(factory)
     repo, snap = spec.repository_id, spec.snapshot_id
     run = symbol_id("main.run", "main.js")
-    before = await kg.query(ctx, repo, snap, KgNeighborsQueryV1(id=run, edge_kinds=["calls"], direction="out"))
+    before = await kg.query(
+        ctx, repo, snap, KgNeighborsQueryV1(id=run, edge_kinds=["calls"], direction="out")
+    )
     assert {e.resolution for e in before.edges} == {"ambiguous"}  # two helpers, no way to choose
 
     stranger = TenantContext(org_id=uuid4(), principal_id=uuid4(), role=OrgRole.OWNER)
@@ -309,8 +311,12 @@ async def test_a_stored_scip_index_makes_the_graph_precise_and_is_tenant_scoped(
         await kg.import_scip(stranger, repo, snap, precise(), SOURCES)
 
     assert await kg.import_scip(ctx, repo, snap, precise(), SOURCES) == 1
-    assert await kg.import_scip(ctx, repo, snap, precise(), SOURCES) == 0  # the same index is stored once
-    after = await kg.query(ctx, repo, snap, KgNeighborsQueryV1(id=run, edge_kinds=["calls"], direction="out"))
+    assert (
+        await kg.import_scip(ctx, repo, snap, precise(), SOURCES) == 0
+    )  # the same index is stored once
+    after = await kg.query(
+        ctx, repo, snap, KgNeighborsQueryV1(id=run, edge_kinds=["calls"], direction="out")
+    )
     assert [(e.target, e.resolution, e.basis) for e in after.edges] == [
         (symbol_id("a.one.helper", "a/one.js"), "resolved", "observed")
     ]
@@ -318,3 +324,69 @@ async def test_a_stored_scip_index_makes_the_graph_precise_and_is_tenant_scoped(
     async with factory() as s, s.begin():
         with pytest.raises(Exception, match="immutable|reject|not allowed|append"):
             await s.execute(text("update precise_edges set tool = 'x'"))
+
+
+async def test_the_analysis_job_runs_the_precise_lane_after_publication_and_survives_its_failure(
+    factory, tmp_path, monkeypatch
+):
+    import tests.phase2.integration.test_submission_ingestion as ingestion
+    from app.analyzers.scip_index import ScipRunError
+    from app.services.ast_finalization import AstFactsFinalizer
+    from app.services.jobs import JobService
+    from app.services.knowledge_graph.scip_lane import ScipLane
+    from app.workers.operations.ast_facts import AstFactsOperation
+    from tests.ast_facts.test_ast_facts_publication import FixtureRunner, facts_job
+    from tests.knowledge_graph.test_scip_import import FILES, precise
+
+    def go_archive() -> bytes:
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as z:
+            for name, (_lang, text_) in FILES.items():
+                z.writestr(name, text_)
+        return buffer.getvalue()
+
+    monkeypatch.setattr(ingestion, "zip_bytes", go_archive)
+
+    class Indexing(FixtureRunner):
+        calls = 0
+        fail = False
+
+        async def index_scip(self, source, root):
+            Indexing.calls += 1
+            if Indexing.fail:
+                raise ScipRunError("indexer_failed")
+            return precise()
+
+    ctx, spec, job, lease, store = await facts_job(factory, tmp_path, key="scip-ok")
+    runner = Indexing()
+    kg = KnowledgeGraphService(factory)
+    operation = AstFactsOperation(
+        factory, store, AstFactsFinalizer(factory, store), runner, ScipLane(kg, runner)
+    )
+    await operation.execute(lease)
+    assert (await JobService(factory).get(ctx, job.id)).state == "succeeded" and Indexing.calls == 1
+    run = symbol_id("main.run", "main.js")
+    result = await kg.query(
+        ctx,
+        spec.repository_id,
+        spec.snapshot_id,
+        KgNeighborsQueryV1(id=run, edge_kinds=["calls"], direction="out"),
+    )
+    assert [(e.resolution, e.basis) for e in result.edges] == [("resolved", "observed")]
+
+    ctx2, spec2, job2, lease2, store2 = await facts_job(
+        factory, tmp_path / "second", key="scip-fail"
+    )
+    Indexing.fail = True
+    broken = AstFactsOperation(
+        factory, store2, AstFactsFinalizer(factory, store2), runner, ScipLane(kg, runner)
+    )
+    await broken.execute(lease2)  # the lane fails; the analysis still publishes
+    assert (await JobService(factory).get(ctx2, job2.id)).state == "succeeded"
+    heuristic = await kg.query(
+        ctx2,
+        spec2.repository_id,
+        spec2.snapshot_id,
+        KgNeighborsQueryV1(id=run, edge_kinds=["calls"], direction="out"),
+    )
+    assert {e.resolution for e in heuristic.edges} == {"ambiguous"}

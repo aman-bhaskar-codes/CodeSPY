@@ -39,6 +39,12 @@ what_runs = "pinned analysis tool in no-network container"
 executes_uploaded_code = false
 reason = "Per-file native deadline for fact extraction inside the resource-limited analyzer; reads file text, never executes it."
 
+["app/analyzers/scip_index.py"]
+allows = "process"
+what_runs = "pinned analysis tool in no-network container"
+executes_uploaded_code = false
+reason = "Starts the pinned scip-typescript indexer (fixed argument list, no shell, scrubbed environment, timeout) over admitted source files written to a fresh directory; the indexer type-checks the text and never runs it or installs dependencies."
+
 ["app/analyzers/runner.py"]
 allows = "process"
 what_runs = "pinned analysis tool in no-network container"

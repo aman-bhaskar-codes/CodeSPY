@@ -10,6 +10,7 @@
     "app/agents/prompts/__init__.py": 1,
     "app/analyzers/entrypoint.py": 5,
     "app/analyzers/runner.py": 8,
+    "app/analyzers/scip_index.py": 3,
     "app/analyzers/source.py": 2,
     "app/api/terminal_route.py": 1,
     "app/indexing/adapter.py": 6,
@@ -124,6 +125,14 @@
     {
       "file": "app/analyzers/runner.py",
       "what": "calls asyncio.create_subprocess_exec"
+    },
+    {
+      "file": "app/analyzers/scip_index.py",
+      "what": "calls subprocess.run"
+    },
+    {
+      "file": "app/analyzers/scip_index.py",
+      "what": "imports subprocess"
     },
     {
       "file": "app/analyzers/syntax_process.py",
