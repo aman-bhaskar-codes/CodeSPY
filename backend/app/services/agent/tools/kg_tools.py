@@ -23,6 +23,7 @@ from app.contracts.knowledge_graph import (
     KgNodeV1,
     KgOverviewQueryV1,
     KgPathQueryV1,
+    KgRepoMapQueryV1,
     KgResultV1,
     KgSearchQueryV1,
     KgSymbolQueryV1,
@@ -396,7 +397,8 @@ class KgImpact(Tool):
 
 
 class ArchOverviewArgs(AgentToolArgs):
-    pass
+    map_tokens: Annotated[int, Field(ge=0, le=4000)] = 0
+    focus: Annotated[str, Field(max_length=200)] | None = None
 
 
 class ArchOverview(Tool):
@@ -404,7 +406,9 @@ class ArchOverview(Tool):
     description = (
         "A one-screen picture of the repository: languages, the largest packages, the most connected declarations (hubs) and how "
         "much of the call graph is unresolved. Use it FIRST on an unfamiliar repository, before grep or read_file, to decide where "
-        "to look. No arguments. The unresolved rates say how far to trust the graph."
+        "to look. No arguments are needed. Set map_tokens (200 to 4000) to add a ranked map of the files that matter most with their "
+        "main signatures, and focus to tilt it toward the files, symbols or words your task is about (for example 'checkout cart.py'). "
+        "The unresolved rates say how far to trust the graph."
     )
     args_model = ArchOverviewArgs
 
@@ -439,6 +443,22 @@ class ArchOverview(Tool):
         )
         lines.append("hubs (most connected):")
         lines += [f"  {_line(n)}" for n in found.nodes]
+        if args.map_tokens >= 200:
+            words = (args.focus or "").split()
+            asked = await _ask(
+                ctx,
+                KgRepoMapQueryV1(
+                    budget_tokens=args.map_tokens,
+                    focus_paths=[w for w in words if "/" in w or "." in w][:20],
+                    focus_symbols=[w for w in words if "/" not in w and "." not in w][:20],
+                    focus_text=args.focus,
+                ),
+            )
+            if not isinstance(asked, AgentToolResultV1) and asked.rendered:
+                lines.append(
+                    f"repo map (about {asked.summary.get('tokens', 0)} tokens, {asked.summary.get('files_shown', 0)} of {asked.summary.get('files_total', 0)} files, most relied-on first{'; tilted to your focus' if asked.summary.get('personalised') else ''}):"
+                )
+                lines += [f"  {row}" for row in asked.rendered.splitlines()]
         body, cut = _capped(lines, "")
         return _result(f"{_origin(found)}\n{body}", "repository overview", found, cut, found.nodes)
 

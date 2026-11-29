@@ -505,3 +505,44 @@ def feature(
             "tests": len(tests),
         },
     )
+
+
+def repo_map(
+    graph: KgGraph,
+    budget_tokens: int,
+    focus_paths: list[str],
+    focus_symbols: list[str],
+    focus_text: str | None,
+    budget: KgBudgetV1,
+    clock: Callable[[], float] = time.monotonic,
+) -> KgResultV1:
+    from app.services.knowledge_graph.repo_map import build_repo_map
+
+    meter = _Meter(budget, clock)
+    built = build_repo_map(
+        graph,
+        budget_tokens=budget_tokens,
+        focus_paths=focus_paths,
+        focus_symbols=focus_symbols,
+        focus_text=focus_text,
+    )
+    if built.truncated:
+        meter.stop("limit")
+    modules = {n.file_path: n for n in graph.nodes.values() if n.kind == "module"}
+    nodes = [modules[f.path] for f in built.files if f.path in modules]
+    meter.visited = built.total_files
+    result = _result(
+        graph,
+        "repo_map",
+        meter,
+        nodes,
+        [],
+        summary={
+            "files_shown": len(built.files),
+            "files_total": built.total_files,
+            "tokens": built.tokens,
+            "budget_tokens": budget_tokens,
+            "personalised": built.personalised,
+        },
+    )
+    return result.model_copy(update={"rendered": built.text})

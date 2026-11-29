@@ -4138,6 +4138,10 @@ export type KgResultV1 = {
      */
     operation: string;
     /**
+     * Rendered
+     */
+    rendered?: string | null;
+    /**
      * Run Id
      */
     run_id: string;

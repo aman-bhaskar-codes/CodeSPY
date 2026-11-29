@@ -20,6 +20,7 @@ from app.contracts.knowledge_graph import (
     KgOverviewQueryV1,
     KgPathQueryV1,
     KgQueryV1,
+    KgRepoMapQueryV1,
     KgResultV1,
     KgSearchQueryV1,
     KgSymbolQueryV1,
@@ -126,6 +127,16 @@ class KnowledgeGraphService:
             return queries.impact(graph, query.id, budget, clock)
         if isinstance(query, KgOverviewQueryV1):
             return queries.overview(graph, budget, clock)
+        if isinstance(query, KgRepoMapQueryV1):
+            return queries.repo_map(
+                graph,
+                query.budget_tokens,
+                query.focus_paths,
+                query.focus_symbols,
+                query.focus_text,
+                budget,
+                clock,
+            )
         if isinstance(query, KgFeatureQueryV1):
             return queries.feature(graph, query.id, budget, clock)
         if isinstance(query, KgEntrypointsQueryV1):
@@ -228,6 +239,14 @@ def parse_kg_query(
         fields = {"op": "impact", "id": node or ""}
     elif operation == "overview":
         fields = {"op": "overview"}
+    elif operation == "repo_map":
+        fields = {
+            "op": "repo_map",
+            "budget_tokens": limit if limit >= 200 else 2000,
+            "focus_paths": [path] if path else [],
+            "focus_symbols": [node] if node else [],
+            "focus_text": q,
+        }
     elif operation == "feature":
         fields = {"op": "feature", "id": node}
     elif operation == "entrypoints":

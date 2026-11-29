@@ -229,3 +229,29 @@ async def test_kg_feature_lists_features_describes_one_and_lists_every_entrypoin
     assert "http_route: 3" in every.content and "cli: 1" in every.content
     assert "http_route GET /orders" in every.content and "-> cmd.shop.listOrders" in every.content
     assert every.status == "ok" and every.evidence
+
+
+async def test_arch_overview_can_add_a_ranked_map_tilted_to_a_focus():
+    from uuid import uuid4
+
+    from app.analyzers.graph.build import FileEntry
+    from app.services.knowledge_graph.facts_source import build_from_facts
+
+    from tests.ast_facts.test_call_sites import facts_for
+    from tests.knowledge_graph.test_features import GO
+
+    entries = [
+        FileEntry(f.file_id, p, lang, f)
+        for p, (lang, src) in GO.items()
+        for f in [facts_for(p, lang, src)]
+    ]
+    port = FakeGraph(build_from_facts(uuid4(), entries, list(GO)))
+    plain = await run("arch_overview", port)
+    assert "repo map" not in plain.content  # off unless asked for
+    mapped = await run("arch_overview", port, map_tokens=600, focus="internal/users")
+    assert "repo map (about" in mapped.content and "tilted to your focus" in mapped.content
+    assert (
+        "internal/infra/infra.go" in mapped.content
+        and "function Log(m: string)" in mapped.content
+    )
+    assert len(mapped.content.encode()) <= 9 * 1024

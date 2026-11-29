@@ -122,6 +122,8 @@ class KgResultV1(Contract):
     nodes: list[KgNodeV1] = Field(default_factory=list)
     edges: list[KgEdgeV1] = Field(default_factory=list)
     groups: list[KgGroupV1] = Field(default_factory=list)
+    #: Text a caller can use as it is (the repository map).
+    rendered: str | None = None
     summary: dict[str, JsonScalar] = Field(default_factory=dict)
     truncated: bool = False
     truncation_reason: Literal["nodes", "edges", "depth", "visited", "time", "limit"] | None = None
@@ -164,6 +166,16 @@ class KgOverviewQueryV1(Contract):
     op: Literal["overview"] = "overview"
 
 
+class KgRepoMapQueryV1(Contract):
+    """A ranked outline of the repository that fits a token budget, tilted toward what the task is about."""
+
+    op: Literal["repo_map"] = "repo_map"
+    budget_tokens: int = Field(default=2000, ge=200, le=8000)
+    focus_paths: list[str] = Field(default_factory=list, max_length=20)
+    focus_symbols: list[str] = Field(default_factory=list, max_length=20)
+    focus_text: str | None = Field(default=None, max_length=200)
+
+
 class KgFeatureQueryV1(Contract):
     """A feature's members, entrypoints and external dependencies; with no id, the list of features."""
 
@@ -189,6 +201,7 @@ KgQueryV1 = Annotated[
     | KgImpactQueryV1
     | KgOverviewQueryV1
     | KgFeatureQueryV1
+    | KgRepoMapQueryV1
     | KgEntrypointsQueryV1
     | KgOutlineQueryV1,
     Field(discriminator="op"),

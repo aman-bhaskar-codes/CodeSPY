@@ -19,6 +19,7 @@ from app.analyzers.graph.call_resolution import resolve_calls
 from app.analyzers.graph.entrypoints import detect_entrypoints
 from app.analyzers.graph.features import derive_features, slugify
 from app.analyzers.graph.index import FILE, PACKAGE
+from app.contracts.ast_facts import SymbolFactV1
 from app.contracts.knowledge_graph import KgEdgeV1, KgEvidenceV1, KgNodeV1
 from app.domain.source_ranges import SourceRangeV1
 from app.services.knowledge_graph.ids import encode, module_id, symbol_id
@@ -37,6 +38,20 @@ class _Site:
 
 def _evidence(site: _Site) -> KgEvidenceV1:
     return KgEvidenceV1(path=site.path, file_id=site.file_id, range=site.range)
+
+
+def _signature(symbol: SymbolFactV1) -> str:
+    """``(a: T, b) -> R`` for a function or method, one line; empty when the facts carry none."""
+    if symbol.kind not in {"function", "method"} or symbol.signature is None:
+        return ""
+    params = ", ".join(
+        f"{p.name}: {p.type}" if p.type else p.name for p in symbol.signature.params[:8]
+    )
+    more = ", ..." if len(symbol.signature.params) > 8 else ""
+    line = f"({params}{more})" + (
+        f" -> {symbol.signature.return_type}" if symbol.signature.return_type else ""
+    )
+    return " ".join(line.split())[:160]
 
 
 def build_from_facts(
@@ -95,6 +110,7 @@ def build_from_facts(
                         "is_test": _is_test_path(entry.path),
                         "exported": symbol.exported,
                         **({"visibility": symbol.visibility} if symbol.visibility else {}),
+                        **({"signature": _signature(symbol)} if _signature(symbol) else {}),
                     },
                     evidence=KgEvidenceV1(
                         path=entry.path, file_id=entry.file_id, range=symbol.range
