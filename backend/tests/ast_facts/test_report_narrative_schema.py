@@ -219,6 +219,9 @@ async def test_downgrade_is_refused_with_narrative_data(factory, db_values, tmp_
         await insert_spec(
             s, ctx, snapshot, repo, spec_hash=HEX, report_id=ref.id, digest=ref.report_digest
         )
+    from tests.usage_cleanup import clear_usage_ledger
+
+    await clear_usage_ledger(factory)  # the ledger's own guard would refuse first
     with pytest.raises(Exception, match="report narrative history must be preserved"):
         harness.migrate(
             db_values,

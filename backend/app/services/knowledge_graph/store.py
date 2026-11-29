@@ -5,8 +5,8 @@ with bound parameters only."""
 from uuid import UUID
 
 from app.domain.scope import RunRef
-from app.models.phase3_tables import structural_reports
-from app.models.tables import cpg_edges, cpg_nodes, source_files
+from app.models.phase3_tables import ast_file_facts, structural_reports
+from app.models.tables import analysis_runs, cpg_edges, cpg_nodes, source_files
 from app.repositories.structural_repository import published_reports
 from app.services.knowledge_graph.projection import RawEdge, RawNode
 from sqlalchemy import case, func, select
@@ -143,3 +143,49 @@ async def search(
         .limit(limit)
     )
     return [RawNode(*r) for r in (await s.execute(query)).all()]
+
+
+async def load_facts(
+    s: AsyncSession, org_id: UUID, repository_id: UUID, snapshot_id: UUID
+) -> tuple[UUID | None, list[object], list[str]]:
+    """The newest stored facts of every file of a snapshot (across shards), the newest run id, and the
+    snapshot's file paths."""
+    rows = (
+        await s.execute(
+            select(ast_file_facts.c.file_id, ast_file_facts.c.facts_json, ast_file_facts.c.run_id)
+            .join(
+                analysis_runs,
+                (analysis_runs.c.org_id == ast_file_facts.c.org_id)
+                & (analysis_runs.c.snapshot_id == ast_file_facts.c.snapshot_id)
+                & (analysis_runs.c.id == ast_file_facts.c.run_id),
+            )
+            .where(
+                ast_file_facts.c.org_id == org_id,
+                ast_file_facts.c.repository_id == repository_id,
+                ast_file_facts.c.snapshot_id == snapshot_id,
+                analysis_runs.c.status.in_(["completed", "partial"]),
+            )
+            .order_by(ast_file_facts.c.created_at.desc(), ast_file_facts.c.run_id.desc())
+            .limit(MAX_LOAD_NODES + 1)
+        )
+    ).all()
+    if len(rows) > MAX_LOAD_NODES:
+        raise GraphTooLargeError("files")
+    newest: UUID | None = rows[0].run_id if rows else None
+    seen: set[UUID] = set()
+    docs: list[object] = []
+    for row in rows:
+        if row.file_id in seen:
+            continue
+        seen.add(row.file_id)
+        docs.append(row.facts_json)
+    paths = list(
+        (
+            await s.scalars(
+                select(source_files.c.path).where(
+                    source_files.c.org_id == org_id, source_files.c.snapshot_id == snapshot_id
+                )
+            )
+        ).all()
+    )
+    return newest, docs, paths

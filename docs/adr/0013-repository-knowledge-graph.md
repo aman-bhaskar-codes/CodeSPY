@@ -16,9 +16,12 @@ queryable, evidence-linked model of a repository to answer "how does this work" 
 
 ## Decisions
 
-1. **One store.** The existing graph tables remain the single store. A typed read model and new node and edge kinds
-   are added on top; no second database or graph engine. They are already tenant-scoped, published immutably and
-   evidence-linked.
+1. **One read model, two stored sources.** No second database or graph engine. The typed read model reads the
+   structural analysis's graph tables (published immutably, evidence-linked, but a small profile of three
+   languages) and, where there is no structural run, the per-file facts (every language, sharded, no symbol cap).
+   Call sites are new per-file facts for Go, Java, Rust and JavaScript; their resolution runs when the graph is
+   built, from the facts alone. *Amended 2026-11-29 (owner): the structural tables alone cannot hold a real
+   repository, so facts are a second source behind the same read model.*
 2. **Static only.** Extraction uses tree-sitter in the existing pinned analysis processes and never executes or
    installs uploaded code. A precise indexer that needs a build may run only inside an execution sandbox tier, as an
    optional lane, never in an analysis tier.

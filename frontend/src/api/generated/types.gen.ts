@@ -585,6 +585,35 @@ export type ByteRangeV1 = {
 };
 
 /**
+ * CallSiteFactV1
+ *
+ * One call or construction in a file: who makes it, what it names, what it is called on.
+ */
+export type CallSiteFactV1 = {
+    /**
+     * Arguments
+     */
+    arguments?: number;
+    /**
+     * Callee
+     */
+    callee: string;
+    /**
+     * Caller
+     */
+    caller?: string | null;
+    /**
+     * Kind
+     */
+    kind?: 'call' | 'new';
+    range: SourceRangeV1;
+    /**
+     * Receiver
+     */
+    receiver?: string | null;
+};
+
+/**
  * ChatMessageV1
  */
 export type ChatMessageV1 = {
@@ -1676,6 +1705,10 @@ export type FeatureTraceV1 = {
  * FileFactsV1
  */
 export type FileFactsV1 = {
+    /**
+     * Calls
+     */
+    calls?: Array<CallSiteFactV1>;
     /**
      * Config
      */
@@ -4108,6 +4141,10 @@ export type KgResultV1 = {
      * Run Id
      */
     run_id: string;
+    /**
+     * Source
+     */
+    source?: 'structural' | 'facts';
     /**
      * Summary
      */
@@ -8920,6 +8957,10 @@ export type KnowledgeGraphApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdGraphO
          * Limit
          */
         limit?: number;
+        /**
+         * Source
+         */
+        source?: string;
     };
     url: '/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/graph/{operation}';
 };

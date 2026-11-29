@@ -178,3 +178,80 @@ async def test_the_http_route_answers_and_refuses(factory, tmp_path, monkeypatch
             await client.get(f"{base}/symbol", params={"id": "sym:nope@x.py"})
         ).status_code == 404
     assert build_world  # imported so the journey support module is known to be importable here
+
+
+async def facts_published(factory, tmp_path, monkeypatch, files):
+    import tests.phase2.integration.test_submission_ingestion as ingestion
+    from tests.ast_facts.test_ast_facts_publication import facts_job, operations
+
+    def go_archive() -> bytes:
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as z:
+            for name, data in files.items():
+                z.writestr(name, data)
+        return buffer.getvalue()
+
+    monkeypatch.setattr(ingestion, "zip_bytes", go_archive)
+    ctx, spec, _job, lease, store = await facts_job(factory, tmp_path)
+    await operations(factory, store)[2].execute(lease)
+    return ctx, spec
+
+
+JS_FILES = {  # the fixture admits with the first policy, which carries JavaScript
+    "lib/db.js": b"function find(id) { return id; }\nmodule.exports = { find };\n",
+    "lib/svc.js": b"const db = require('./db');\nfunction load(id) {\n  return db.find(id);\n}\nfunction other() { return load(1) + parseInt('2'); }\nmodule.exports = { load };\n",
+}
+
+
+async def test_a_snapshot_with_only_facts_answers_from_the_facts_graph(
+    factory, tmp_path, monkeypatch
+):
+    ctx, spec = await facts_published(factory, tmp_path, monkeypatch, JS_FILES)
+    kg = KnowledgeGraphService(factory)
+    repo, snap = spec.repository_id, spec.snapshot_id
+    overview = await kg.query(ctx, repo, snap, KgOverviewQueryV1())
+    assert overview.source == "facts" and overview.summary["nodes_module"] == 2
+    assert overview.summary["call_sites"] == 4
+    found = await kg.query(ctx, repo, snap, KgSearchQueryV1(text="find"))
+    assert found.source == "facts" and found.nodes[0].name == "find"
+    callers = await kg.query(
+        ctx,
+        repo,
+        snap,
+        KgNeighborsQueryV1(id=found.nodes[0].id, edge_kinds=["calls"], direction="in"),
+    )
+    assert {n.name for n in callers.nodes} == {"find", "load"}
+    impact = await kg.query(ctx, repo, snap, KgImpactQueryV1(id=found.nodes[0].id))
+    assert {n.name for n in impact.nodes} == {"find", "load", "other"}
+    with pytest.raises(NoPublishedGraphError):  # there is no structural run to ask for
+        await kg.query(ctx, repo, snap, KgOverviewQueryV1(), source="structural")
+    stranger = TenantContext(org_id=uuid4(), principal_id=uuid4(), role=OrgRole.OWNER)
+    with pytest.raises(ScopeViolation):
+        await kg.query(stranger, repo, snap, KgOverviewQueryV1(), source="facts")
+
+
+async def test_the_route_takes_a_source_and_refuses_a_wrong_one(factory, tmp_path, monkeypatch):
+    from tests.agent.journey.support import LOG
+
+    ctx, spec = await facts_published(factory, tmp_path, monkeypatch, JS_FILES)
+
+    async def ready():
+        return True
+
+    app = create_app(
+        ApiSettings(environment="test", auth_mode="local_fixture", origin="http://testserver"),
+        ApplicationPorts(factory, None, ctx, readiness=ready, agent_event_cipher=LOG.cipher),
+    )
+    issued = await SessionService(factory).issue(ctx.principal_id)
+    base = f"/api/v1/repositories/{spec.repository_id}/snapshots/{spec.snapshot_id}/graph"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://testserver",
+        cookies={"codespy_dev": issued.token},
+    ) as client:
+        auto = await client.get(f"{base}/overview")
+        assert auto.status_code == 200 and auto.json()["source"] == "facts"
+        assert (
+            await client.get(f"{base}/overview", params={"source": "structural"})
+        ).status_code == 404
+        assert (await client.get(f"{base}/overview", params={"source": "other"})).status_code == 422

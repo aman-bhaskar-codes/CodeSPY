@@ -1003,6 +1003,67 @@
         "title": "ByteRangeV1",
         "type": "object"
       },
+      "CallSiteFactV1": {
+        "additionalProperties": false,
+        "description": "One call or construction in a file: who makes it, what it names, what it is called on.",
+        "properties": {
+          "arguments": {
+            "default": 0,
+            "maximum": 1024.0,
+            "minimum": 0.0,
+            "title": "Arguments",
+            "type": "integer"
+          },
+          "callee": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Callee",
+            "type": "string"
+          },
+          "caller": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caller"
+          },
+          "kind": {
+            "default": "call",
+            "enum": [
+              "call",
+              "new"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "range": {
+            "$ref": "#/components/schemas/SourceRangeV1"
+          },
+          "receiver": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receiver"
+          }
+        },
+        "required": [
+          "callee",
+          "range"
+        ],
+        "title": "CallSiteFactV1",
+        "type": "object"
+      },
       "ChatMessageV1": {
         "additionalProperties": false,
         "properties": {
@@ -3244,6 +3305,15 @@
       "FileFactsV1": {
         "additionalProperties": false,
         "properties": {
+          "calls": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CallSiteFactV1"
+            },
+            "maxItems": 2000,
+            "title": "Calls",
+            "type": "array"
+          },
           "config": {
             "default": [],
             "items": {
@@ -7977,6 +8047,15 @@
           "run_id": {
             "format": "uuid",
             "title": "Run Id",
+            "type": "string"
+          },
+          "source": {
+            "default": "structural",
+            "enum": [
+              "structural",
+              "facts"
+            ],
+            "title": "Source",
             "type": "string"
           },
           "summary": {
@@ -16639,6 +16718,16 @@
               "default": 20,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "default": "auto",
+              "title": "Source",
+              "type": "string"
             }
           }
         ],

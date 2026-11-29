@@ -117,6 +117,8 @@ class KgGroupV1(Contract):
 class KgResultV1(Contract):
     operation: str
     run_id: UUID
+    #: Where the graph came from: the structural analysis (code property graph) or the per-file facts.
+    source: Literal["structural", "facts"] = "structural"
     nodes: list[KgNodeV1] = Field(default_factory=list)
     edges: list[KgEdgeV1] = Field(default_factory=list)
     groups: list[KgGroupV1] = Field(default_factory=list)

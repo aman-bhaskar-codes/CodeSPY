@@ -158,4 +158,5 @@ def test_digest_is_unchanged_for_facts_without_a_manifest():
     )
     legacy = facts.model_dump(mode="json")
     legacy.pop("manifest")
+    legacy.pop("calls")  # facts stored before call sites existed have neither key
     assert facts.facts_sha256() == semantic_digest(legacy) and hashlib

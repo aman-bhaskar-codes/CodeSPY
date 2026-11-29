@@ -76,6 +76,9 @@ async def test_api_can_insert_admitted_spec_and_history_cannot_be_downgraded(
     _, _, values = await source_case(migration_factory, tmp_path)
     async with api_factory() as session, session.begin():
         await session.execute(index_specs.insert().values(**values))
+    from tests.usage_cleanup import clear_usage_ledger
+
+    await clear_usage_ledger(migration_factory)  # the ledger's own guard would refuse first
     with pytest.raises(Exception, match="index history must be preserved"):
         harness.migrate(
             db_values, db_values["CODESPY_TEST_DATABASE"], "0022_triage_commands", downgrade=True

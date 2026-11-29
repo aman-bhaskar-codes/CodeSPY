@@ -300,6 +300,7 @@ def overview(
         "call_sites": sites,
         "call_sites_unresolved": graph.call_sites_without_target,
         "call_sites_ambiguous": graph.call_sites_ambiguous,
+        "call_sites_external": graph.call_sites_external,
         "call_unresolved_rate": round(graph.call_sites_without_target / sites, 4) if sites else 0.0,
         "import_sites": graph.import_sites,
         "import_sites_without_target": graph.import_sites_without_target,
@@ -339,3 +340,44 @@ def file_outline(
             )
         )
     return _result(graph, "file_outline", meter, nodes, [])
+
+
+def search(
+    graph: KgGraph,
+    text_: str,
+    kinds: list[str],
+    limit: int,
+    budget: KgBudgetV1,
+    clock: Callable[[], float] = time.monotonic,
+) -> KgResultV1:
+    """Declarations by name: exact, then prefix, then contains, then qualified name, then path."""
+    meter = _Meter(budget, clock)
+    needle = text_.strip().lower()
+    allowed = frozenset(kinds)
+    ranked: list[tuple[int, str, int, KgNodeV1]] = []
+    for node in graph.nodes.values():
+        if allowed and node.kind not in allowed:
+            continue
+        if node.kind in {"external", "package"} and not allowed:
+            continue
+        meter.visited += 1
+        name, qualified = node.name.lower(), node.qualified_name.lower()
+        if name == needle:
+            rank = 0
+        elif name.startswith(needle):
+            rank = 1
+        elif needle in name:
+            rank = 2
+        elif needle in qualified:
+            rank = 3
+        elif needle in (node.file_path or "").lower():
+            rank = 4
+        else:
+            continue
+        ranked.append(
+            (rank, node.file_path or "", node.range.start_byte if node.range else 0, node)
+        )
+    ranked.sort(key=lambda r: (r[0], r[1], r[2], r[3].id))
+    if len(ranked) > limit:
+        meter.stop("limit")
+    return _result(graph, "search", meter, [r[3] for r in ranked[:limit]], [])

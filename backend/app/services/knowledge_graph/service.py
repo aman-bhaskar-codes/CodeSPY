@@ -1,9 +1,13 @@
 """The knowledge graph service: tenant-checked queries over a snapshot's latest published run."""
 
+import json
 import time
 from collections.abc import Callable
+from typing import Literal
 from uuid import UUID
 
+from app.analyzers.graph.build import FileEntry
+from app.contracts.ast_facts import FileFactsV1
 from app.contracts.knowledge_graph import (
     KgBudgetUsedV1,
     KgBudgetV1,
@@ -23,6 +27,7 @@ from app.domain.errors import ScopeViolation
 from app.domain.scope import RunRef, TenantContext
 from app.security.authorization import require_snapshot
 from app.services.knowledge_graph import queries, store
+from app.services.knowledge_graph.facts_source import build_from_facts
 from app.services.knowledge_graph.projection import KgGraph, build
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -49,11 +54,40 @@ class KnowledgeGraphService:
             raise NoPublishedGraphError(str(snapshot_id))
         return RunRef(org_id=ctx.org_id, snapshot_id=snapshot_id, run_id=run)
 
-    async def graph(self, ctx: TenantContext, repository_id: UUID, snapshot_id: UUID) -> KgGraph:
+    async def graph(
+        self,
+        ctx: TenantContext,
+        repository_id: UUID,
+        snapshot_id: UUID,
+        source: Literal["auto", "structural", "facts"] = "auto",
+    ) -> tuple[KgGraph, Literal["structural", "facts"]]:
+        """The graph of a snapshot. ``auto`` prefers the structural analysis (a small profile) and
+        falls back to the facts, which cover every language."""
         async with transaction(self.factory) as s:
-            ref = await self._run(s, ctx, repository_id, snapshot_id)
-            nodes, edges = await store.load(s, ref)
-        return build(ref.run_id, nodes, edges)
+            await require_snapshot(s, ctx, repository_id, snapshot_id)
+            run = (
+                None
+                if source == "facts"
+                else await store.latest_published_run(s, ctx.org_id, repository_id, snapshot_id)
+            )
+            if run is not None:
+                ref = RunRef(org_id=ctx.org_id, snapshot_id=snapshot_id, run_id=run)
+                nodes, edges = await store.load(s, ref)
+                return build(run, nodes, edges), "structural"
+            if source == "structural":
+                raise NoPublishedGraphError(str(snapshot_id))
+            newest, docs, paths = await store.load_facts(s, ctx.org_id, repository_id, snapshot_id)
+        if newest is None:
+            raise NoPublishedGraphError(str(snapshot_id))
+        entries: list[FileEntry] = []
+        manifests: list[FileEntry] = []
+        for doc in docs:
+            facts = FileFactsV1.model_validate_json(
+                doc if isinstance(doc, str) else json.dumps(doc)
+            )
+            entry = FileEntry(facts.file_id, facts.path, facts.language, facts)
+            (manifests if facts.language == "manifest" else entries).append(entry)
+        return build_from_facts(newest, entries, paths, manifests), "facts"
 
     async def query(
         self,
@@ -62,31 +96,36 @@ class KnowledgeGraphService:
         snapshot_id: UUID,
         query: KgQueryV1,
         budget: KgBudgetV1 | None = None,
+        source: Literal["auto", "structural", "facts"] = "auto",
     ) -> KgResultV1:
         budget = budget or KgBudgetV1()
         if isinstance(query, KgSearchQueryV1):
-            return await self._search(ctx, repository_id, snapshot_id, query, budget)
-        graph = await self.graph(ctx, repository_id, snapshot_id)
-        clock = self.clock
+            return await self._search(ctx, repository_id, snapshot_id, query, budget, source)
+        graph, origin = await self.graph(ctx, repository_id, snapshot_id, source)
         try:
-            if isinstance(query, KgSymbolQueryV1):
-                return queries.symbol(graph, query.id, budget, clock)
-            if isinstance(query, KgNeighborsQueryV1):
-                return queries.neighbors(
-                    graph, query.id, query.edge_kinds, query.direction, query.depth, budget, clock
-                )
-            if isinstance(query, KgPathQueryV1):
-                return queries.path(
-                    graph, query.source, query.target, query.edge_kinds, budget, clock
-                )
-            if isinstance(query, KgImpactQueryV1):
-                return queries.impact(graph, query.id, budget, clock)
-            if isinstance(query, KgOverviewQueryV1):
-                return queries.overview(graph, budget, clock)
-            if isinstance(query, KgOutlineQueryV1):
-                return queries.file_outline(graph, query.path, budget, clock)
+            result = self._run_query(graph, query, budget)
         except queries.UnknownNodeError:
             raise ScopeViolation("graph node unavailable") from None
+        return result.model_copy(update={"source": origin})
+
+    def _run_query(self, graph: KgGraph, query: KgQueryV1, budget: KgBudgetV1) -> KgResultV1:
+        clock = self.clock
+        if isinstance(query, KgSearchQueryV1):
+            return queries.search(graph, query.text, list(query.kinds), query.limit, budget, clock)
+        if isinstance(query, KgSymbolQueryV1):
+            return queries.symbol(graph, query.id, budget, clock)
+        if isinstance(query, KgNeighborsQueryV1):
+            return queries.neighbors(
+                graph, query.id, query.edge_kinds, query.direction, query.depth, budget, clock
+            )
+        if isinstance(query, KgPathQueryV1):
+            return queries.path(graph, query.source, query.target, query.edge_kinds, budget, clock)
+        if isinstance(query, KgImpactQueryV1):
+            return queries.impact(graph, query.id, budget, clock)
+        if isinstance(query, KgOverviewQueryV1):
+            return queries.overview(graph, budget, clock)
+        if isinstance(query, KgOutlineQueryV1):
+            return queries.file_outline(graph, query.path, budget, clock)
         raise ValueError("unsupported graph operation")
 
     async def _search(
@@ -96,11 +135,30 @@ class KnowledgeGraphService:
         snapshot_id: UUID,
         query: KgSearchQueryV1,
         budget: KgBudgetV1,
+        source: Literal["auto", "structural", "facts"] = "auto",
     ) -> KgResultV1:
         started = self.clock()
+        if source == "facts":
+            graph, origin = await self.graph(ctx, repository_id, snapshot_id, "facts")
+            return self._run_query(graph, query, budget).model_copy(update={"source": origin})
         async with transaction(self.factory) as s:
-            ref = await self._run(s, ctx, repository_id, snapshot_id)
-            rows = await store.search(s, ref, query.text, list(query.kinds), query.limit + 1)
+            await require_snapshot(s, ctx, repository_id, snapshot_id)
+            run = await store.latest_published_run(s, ctx.org_id, repository_id, snapshot_id)
+            if run is None and source == "structural":
+                raise NoPublishedGraphError(str(snapshot_id))
+            ref = (
+                RunRef(org_id=ctx.org_id, snapshot_id=snapshot_id, run_id=run)
+                if run is not None
+                else None
+            )
+            rows = (
+                await store.search(s, ref, query.text, list(query.kinds), query.limit + 1)
+                if ref is not None
+                else []
+            )
+        if ref is None:  # no structural run: the facts graph answers
+            graph, origin = await self.graph(ctx, repository_id, snapshot_id, "facts")
+            return self._run_query(graph, query, budget).model_copy(update={"source": origin})
         # Reuse the node mapping of the read model so ids are identical to every other operation.
         graph = build(ref.run_id, rows, [])
         nodes: list[KgNodeV1] = [

@@ -1483,7 +1483,10 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
         direction: str = "both",
         depth: int = 1,
         limit: int = 20,
+        source: str = "auto",
     ) -> KgResultV1:
+        if source not in {"auto", "structural", "facts"}:
+            raise HTTPException(422)
         ctx = await repository_context(request, repository_id, write=False)
         try:
             query = parse_kg_query(
@@ -1501,7 +1504,7 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
         except (ValueError, ValidationError):
             raise HTTPException(422) from None
         try:
-            return await kg_service.query(ctx, repository_id, snapshot_id, query)
+            return await kg_service.query(ctx, repository_id, snapshot_id, query, source=source)  # type: ignore[arg-type]
         except NoPublishedGraphError:
             raise HTTPException(404) from None
 

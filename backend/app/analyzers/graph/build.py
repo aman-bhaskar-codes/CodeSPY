@@ -57,11 +57,21 @@ def declared_identity(manifests: Iterable[FileEntry]) -> dict[str, Any]:
     return {"go_modules": go_modules, "npm_packages": npm, "cargo_crates": cargo}
 
 
-def build_graph(
+@dataclass(frozen=True)
+class ImportOutcomes:
+    """Every import fact of the analyzed files, resolved once, with the index it used."""
+
+    ordered: tuple[FileEntry, ...]
+    index: PathIndex
+    found: tuple[tuple[FileEntry, int, Outcome, str], ...]
+    by_import: dict[tuple[str, int], tuple[Outcome, ...]]
+
+
+def resolve_imports(
     files: Sequence[FileEntry],
     inventory: Iterable[str] = (),
     manifests: Sequence[FileEntry] = (),
-) -> DependencyGraphV1:
+) -> ImportOutcomes:
     """Resolve every import fact; the result depends only on the facts and the inventory."""
     ordered = sorted(files, key=lambda f: f.path)
     index = PathIndex.build((f.path for f in ordered), inventory)
@@ -83,6 +93,26 @@ def build_graph(
 
     resolve_all(emit=False)  # first pass lets a language learn context (e.g. Go module prefixes)
     resolved = resolve_all(emit=True)
+    grouped: dict[tuple[str, int], list[Outcome]] = {}
+    for entry, position, outcome, _ in resolved:
+        grouped.setdefault((entry.path, position), []).append(outcome)
+    return ImportOutcomes(
+        tuple(ordered),
+        index,
+        tuple(resolved),
+        {key: tuple(value) for key, value in grouped.items()},
+    )
+
+
+def build_graph(
+    files: Sequence[FileEntry],
+    inventory: Iterable[str] = (),
+    manifests: Sequence[FileEntry] = (),
+) -> DependencyGraphV1:
+    """Resolve every import fact; the result depends only on the facts and the inventory."""
+    outcomes = resolve_imports(files, inventory, manifests)
+    ordered = list(outcomes.ordered)
+    resolved = list(outcomes.found)
 
     nodes: dict[str, GraphNodeV1] = {
         FILE + f.path: GraphNodeV1(
