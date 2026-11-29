@@ -46,6 +46,7 @@ from app.services.agent.approvals import ApprovalService
 from app.services.agent.audit import AuditLog, KillSwitch
 from app.services.agent.checkpoints import CheckpointService, hidden
 from app.services.agent.context import budget_for, compact
+from app.services.agent.context import estimate as estimate_tokens
 from app.services.agent.control import FINISHED, SessionControl, SessionRow
 from app.services.agent.event_log import AgentEventLog
 from app.services.agent.explorer import Explorer
@@ -334,8 +335,35 @@ class SessionRunner:
         org, sid = run.ctx.org_id, run.row.id
         eid = f"model:{run.turn}:{step}"
         message_id = f"m{run.turn}.{step}"
+        limits = self.d.limits
         record = await self.d.journal.get(org, sid, eid, "receipt")
+        if record is not None and limits is not None:
+            # A replay: close the window between the receipt and its settlement (a no-op when it was settled).
+            await limits.settle(org, sid, eid, int(record["usage"]["cost_micros"]))
         if record is None:
+            request = await self._request(run)
+            if limits is not None:
+                estimate = limits.estimate_micros(
+                    estimate_tokens(request.messages) + len(request.system) // 4, request.max_tokens
+                )
+                if not await limits.reserve(
+                    org, sid, eid, estimate, run.row.limits["cost_micros_limit"]
+                ):
+                    await self._emit(
+                        run,
+                        "error",
+                        {
+                            "code": "cost_limit",
+                            "message": "The spending limit leaves no room for another model call.",
+                            "retryable": False,
+                            "scope": "turn",
+                        },
+                        key=f"error.cost_limit.{eid}",
+                    )
+                    await self.d.control.set_status(
+                        org, sid, "idle", turn=run.turn, reason="spending_budget_exhausted"
+                    )
+                    return RunOutcome("limit", "spending_budget_exhausted")
             await self._emit(
                 run,
                 "message.started",
@@ -343,10 +371,11 @@ class SessionRunner:
                 key=f"message.started.{message_id}",
                 parent=f"message:{message_id}",
             )
-            request = await self._request(run)
             try:
                 record = await self._call_model(run, request, message_id)
             except ModelUnavailable as unavailable:
+                if limits is not None:
+                    await limits.release(org, sid, eid)
                 await self._emit(
                     run,
                     "error",
@@ -363,8 +392,8 @@ class SessionRunner:
                 )
                 return RunOutcome("failed", unavailable.code)
             await self.d.journal.put(org, sid, eid, "receipt", "model", record)
-            if self.d.limits is not None:
-                await self.d.limits.add_spend(org, int(record["usage"]["cost_micros"]))
+            if limits is not None:
+                await limits.settle(org, sid, eid, int(record["usage"]["cost_micros"]))
         usage = record["usage"]
         await self._emit(
             run,

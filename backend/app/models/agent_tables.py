@@ -172,3 +172,19 @@ agent_daily_spend = sa.Table(
     col("cost_micros", "bigint", default="0"),
     pk("org_id", "day"),
 )
+
+agent_spend_reservations = sa.Table(
+    "agent_spend_reservations",
+    md,
+    orgid(),
+    col("session_id", "uuid"),
+    col("effect_id"),
+    col("reserved_micros", "bigint"),
+    col("settled_micros", "bigint", nullable=True),
+    col("state", default="'reserved'"),
+    col("estimated", "bool", default="false"),
+    created(),
+    col("settled_at", "time", nullable=True),
+    pk("org_id", "session_id", "effect_id"),
+    ck("ck_agent_reservation_state", "state IN ('reserved','settled','released')"),
+)

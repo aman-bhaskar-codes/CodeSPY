@@ -198,5 +198,11 @@ def build_agent_runtime(
         scheduler,
     )
     return AgentRuntime(
-        commands, cipher, scheduler, deps, RetentionService(worker_factory, settings.retention)
+        commands,
+        cipher,
+        scheduler,
+        deps,
+        RetentionService(
+            worker_factory, settings.retention, limits=deps.limits, journal=deps.journal
+        ),
     )
