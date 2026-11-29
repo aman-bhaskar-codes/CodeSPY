@@ -1,6 +1,6 @@
-# ADR 0011: Adopt VS Code's own workbench (draft)
+# ADR 0011: Adopt VS Code's own workbench
 
-Status: draft, awaiting the owner. Evidence: [the VSC-0 spike](../engineering/vscode-workbench-spike.md). Revisits
+Status: accepted (option 2, owner, 2026-11-29). Evidence: [the VSC-0 spike](../engineering/vscode-workbench-spike.md). Revisits
 [ADR 0010](0010-workbench-and-editor-architecture.md) decision 1.
 
 ## Context
@@ -19,7 +19,7 @@ terminal backend, without patching the library.
 3. **Keep the React shell** (ADR 0010 as it stands). Zero accessibility regressions and a small bundle, at the cost of
    rebuilding editor features VS Code already has.
 
-## Proposed decision (if option 2)
+## Decision (option 2)
 
 - The workbench is adopted behind its own entry (`vscode.html`), pinned exactly, with the React shell kept until parity.
 - The agent stays the React `AgentPanel` as a custom view (V6b). The Chat participant route (V6a) is deferred.
