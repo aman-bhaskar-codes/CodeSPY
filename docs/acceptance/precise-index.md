@@ -1,6 +1,6 @@
 # Precise index lane: SCIP importer (KG-3, importer only)
 
-Status: **partial**. The importer is done and tested against hand-encoded indexes and one real `scip-typescript` 0.6.2 index (generated once in a
+Status: **partial**. The importer is done and tested against hand-encoded indexes and two real `scip-typescript` 0.6.2 indexes (generated once in a
 throwaway folder with the owner's permission). The lane is not wired into analysis or the image (that needs owner decision O50 and storage design).
 
 ## What exists
@@ -19,11 +19,22 @@ throwaway folder with the owner's permission). The lane is not wired into analys
   made `resolved` and `observed` to the right one; foreign and unknown symbols adding nothing; a name mismatch skipped; type references;
   UTF-16 columns with an emoji converted to the correct byte offsets.
 
+## Precision measured (second real fixture)
+`evals/kg/fixtures/scip-typescript-hard/` (five TypeScript files, one real `scip-typescript` 0.6.2 index) has same-named `save` and `speak`
+methods on two classes called through typed parameters, and a renamed re-export (`format as fmt`). Eight true function and method calls,
+labelled by reading the sources (agent-authored, not independently validated):
+
+| | Precision | Recall |
+|---|---|---|
+| Heuristic | 0.64 | 0.88 |
+| With SCIP | 1.00 | 1.00 |
+
+The heuristic left four method calls ambiguous between both classes (half wrong) and missed the `fmt` alias; SCIP resolved all eight and every
+edge became `resolved`/`observed`. This meets the TypeScript half of the acceptance criterion on a small hand-built case; it says little about
+real projects, and the Python half (`scip-python`) is not tested.
+
 ## Not done
 - Only `scip-typescript` output was checked, on a 3-file fixture; `scip-python` and other indexers are untested.
-- The acceptance criterion (precision on the TypeScript and Python golden fixtures) is not measured. On the 3-file real fixture the heuristic
-  already found the same four call edges; SCIP made them `observed` (one was `inferred`) and added the type reference. That shows no precision
-  gain yet, because the fixture has no case the heuristic gets wrong.
 - No wiring: nothing runs an indexer, stores the index, or calls `merge_scip` when a graph is built; no image change or SBOM entry.
 - Only call and type references are imported; term references (fields, variables) and inheritance are not.
 

@@ -246,3 +246,55 @@ def test_real_scip_typescript_output_decodes_and_adds_precise_calls():
     assert any(e.target.endswith("open@a/one.ts") or "open" in e.target for e in precise.values())
     # the import line is not a call
     assert not [e for e in graph.out["mod:main.ts"] if e.properties.get("provider")]
+
+
+# --- a case the heuristic gets wrong: same-named methods on two classes, and a renamed re-export ----------
+
+HARD = REAL.parent / "scip-typescript-hard"
+TRUTH = {  # (caller, callee) the compiler resolves; labels written from reading the three source files
+    ("src.app.pet", "src.models.cat.Cat.save"),
+    ("src.app.pet", "src.models.cat.Cat.speak"),
+    ("src.app.pet", "src.util.format.format"),
+    ("src.app.walk", "src.models.dog.Dog.save"),
+    ("src.app.walk", "src.models.dog.Dog.speak"),
+    ("src.app.walk", "src.util.format.render"),
+    ("src.app.both", "src.app.pet"),
+    ("src.app.both", "src.app.walk"),
+}
+
+
+def hard_graph():
+    names = sorted(str(p.relative_to(HARD)) for p in (HARD / "src").rglob("*.ts"))
+    sources = {n: (HARD / n).read_bytes() for n in names}
+    return graph_of({n: ("typescript", sources[n].decode()) for n in names}), sources
+
+
+def call_pairs(graph):
+    pairs = set()
+    for e in graph.edges:
+        if (
+            e.kind == "calls"
+            and e.source.startswith("sym:src.app.")
+            and e.target.startswith("sym:src.")
+            and graph.nodes[e.target].kind
+            in {"function", "method"}  # constructor calls are not in the labels
+        ):
+            pairs.add((e.source.split("@")[0][4:], e.target.split("@")[0][4:], e.resolution))
+    return pairs
+
+
+def score(pairs):
+    found = {(a, b) for a, b, _ in pairs}
+    return len(found & TRUTH) / len(found), len(found & TRUTH) / len(TRUTH)
+
+
+def test_scip_is_more_precise_than_the_heuristic_where_names_collide():
+    graph, sources = hard_graph()
+    heuristic_precision, heuristic_recall = score(call_pairs(graph))
+    merge_scip(graph, decode_index((HARD / "index.scip").read_bytes()), sources)
+    precision, recall = score(call_pairs(graph))
+    assert (
+        heuristic_precision < 0.7 and heuristic_recall < 1.0
+    )  # ambiguous methods and a missed alias
+    assert precision == 1.0 and recall == 1.0
+    assert all(resolution == "resolved" for *_, resolution in call_pairs(graph))
