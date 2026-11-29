@@ -82,6 +82,10 @@ class AgentRuntimeSettings:
             raise SettingsError("AGENT_MODEL must be gemini or scripted")
         gemini = env.get("GEMINI_API_KEY", "")
         if model == "gemini":
+            if env.get("CODESPY_ENVIRONMENT", "local") == "hosted":
+                raise SettingsError(
+                    "Gemini is for owner testing only; a hosted deployment must use another model"
+                )
             if env.get("CODESPY_LIVE_GEMINI") != "1":
                 raise SettingsError(
                     "Gemini receives the conversation and the repository's files; "

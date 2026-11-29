@@ -363,14 +363,16 @@ sa.Index(
     cpg_nodes.c.org_id,
     cpg_nodes.c.snapshot_id,
     cpg_nodes.c.run_id,
-    sa.text("lower(symbol_name) text_pattern_ops"),
+    sa.func.lower(cpg_nodes.c.symbol_name),
+    postgresql_ops={"lower(symbol_name)": "text_pattern_ops"},
 )
 sa.Index(
     "ix_cpg_nodes_qualified",
     cpg_nodes.c.org_id,
     cpg_nodes.c.snapshot_id,
     cpg_nodes.c.run_id,
-    sa.text("lower(qualified_name) text_pattern_ops"),
+    sa.func.lower(cpg_nodes.c.qualified_name),
+    postgresql_ops={"lower(qualified_name)": "text_pattern_ops"},
 )
 
 evidence_records = sa.Table(

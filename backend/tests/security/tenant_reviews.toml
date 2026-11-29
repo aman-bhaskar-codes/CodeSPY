@@ -1,0 +1,78 @@
+# Reviewed database statements that name no organisation (SEC-0 finding S-9; see tenant_scan.py).
+#
+# Each entry matches a statement by file and a piece of its text, and says why it is safe. Kinds of reason:
+#   scope helper    the organisation is applied through a variable or helper the scan cannot see through
+#   maintenance     a retention or expiry job that works across organisations on purpose, run by a trusted role
+#   fenced worker   a worker acting on a row it already holds under a lease, claim token or fencing token
+#   principal-wide  an action that applies to one person everywhere (a revoked GitHub login)
+#   follow-up       acceptable today, to be given an organisation filter when its interface next changes
+
+[[review]]
+file = "app/services/agent/limits.py"
+contains = "select(table.c.state).where(*key)"
+verdict = "scope helper: key is built from table.c.org_id, session_id and effect_id just above"
+
+[[review]]
+file = "app/services/feature_trace.py"
+contains = "select(cpg_nodes.c.local_id)"
+verdict = "scope helper: node_scope carries the organisation, snapshot and run"
+
+[[review]]
+file = "app/services/lexical_search.py"
+contains = "select(source_chunks)"
+verdict = "scope helper: filters begin with the organisation, repository and snapshot of the request"
+
+[[review]]
+file = "app/services/persistence.py"
+contains = "update(analysis_runs)"
+verdict = "scope helper: run_filter(ref) is organisation, snapshot and run"
+
+[[review]]
+file = "app/services/retrieval_selection.py"
+contains = "select(retrieval_chunk_sets, search_indices.c.id.label"
+verdict = "scope helper: _qualified(scope) requires the person's membership and grant in the scope's organisation"
+
+[[review]]
+file = "app/workers/report_memory.py"
+contains = "outbox"
+verdict = "fenced worker: _owned() matches the row's own organisation, id and claim token"
+
+[[review]]
+file = "app/services/memory_service.py"
+contains = "select(repo_memories)"
+verdict = "maintenance: purges memories past their purge date in every organisation, run by the worker role"
+
+[[review]]
+file = "app/services/model_call_results.py"
+contains = "delete(model_call_results)"
+verdict = "maintenance: expires stored model results past their expiry in every organisation (a SECURITY DEFINER function on PostgreSQL)"
+
+[[review]]
+file = "app/services/model_call_results.py"
+contains = "investigations.c.status, investigations.c.current_job_id"
+verdict = "follow-up: the dispatch authority is called by the trusted gateway with the investigation of its own job (an unguessable id); give it an organisation argument when the port next changes"
+
+[[review]]
+file = "app/services/model_call_results.py"
+contains = "jobs.c.state, jobs.c.deadline"
+verdict = "follow-up: the job id comes from the investigation row read just above; same note as the investigation check"
+
+[[review]]
+file = "app/services/model_call_results.py"
+contains = "model_call_results.c.expires_at <= now"
+verdict = "maintenance: the non-PostgreSQL fallback of the same expiry"
+
+[[review]]
+file = "app/repositories/investigation_execution_repository.py"
+contains = "select(investigations)"
+verdict = "fenced worker: publication runs under a job lease, attempt and fencing token; the organisation is read from the locked row and used for everything after"
+
+[[review]]
+file = "app/services/webhooks.py"
+contains = "update(objects)"
+verdict = "principal-wide: a revoked GitHub login expires that person's own input objects, chosen by their submissions"
+
+[[review]]
+file = "app/workers/retention.py"
+contains = "delete(table)"
+verdict = "maintenance: removes rows whose retention has passed, in every organisation"

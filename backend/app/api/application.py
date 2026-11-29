@@ -1,5 +1,6 @@
 """Application factory: importing API contracts opens no clients or connections."""
 
+import hashlib
 import json
 import secrets
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -15,6 +16,8 @@ from app.analyzers.graph.render import graph_page
 from app.analyzers.graph.render import render_markdown as render_repository_markdown
 from app.analyzers.reporting import render_json, render_markdown
 from app.api.agent_routes import register_agent_routes
+from app.api.audit_routes import record as audit_record
+from app.api.rate_limit import RateLimiter, classify
 from app.contracts.architecture_report import (
     ArchitectureGraphPageV1,
     ArchitectureReportRefV1,
@@ -200,6 +203,7 @@ from app.security.cursors import CursorCodec
 from app.security.oauth import OAuthRejected, OAuthService
 from app.security.sessions import SessionService, token_digest
 from app.services import ast_reads
+from app.services.agent.audit import AuditLog
 from app.services.agent.commands import AgentCommands
 from app.services.agent.event_log import AgentEventLog, EventCipher, LocalWaiter, Waiter
 from app.services.analysis_sources import locate_source
@@ -303,6 +307,8 @@ class ApiSettings(BaseModel):
     auth_mode: Literal["disabled", "local_fixture", "github_app"] = "disabled"
     origin: str = "http://localhost:5173"
     structural_enabled: bool = False
+    #: Limit requests per route class and caller (``rate_limit.py``); on unless a test turns it off.
+    rate_limit: bool = True
     structural_toolchain_hash: str | None = None
 
     @model_validator(mode="after")
@@ -344,6 +350,8 @@ class ApplicationPorts:
     agent_waiter: Waiter | None = None
     agent_poll_seconds: float = 2.0
     agent_commands: AgentCommands | None = None
+    #: Gets an entry for each sensitive action (``audit_routes.py``); none means none are written.
+    audit: AuditLog | None = None
 
 
 def legacy_job_record(value: PublicJobRecord) -> JobRecordV2 | JobRecordV3:
@@ -440,8 +448,7 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
             },
         )
 
-    @app.middleware("http")
-    async def boundary(request: Request, call_next: RequestResponseEndpoint) -> Response:
+    async def guard(request: Request, call_next: RequestResponseEndpoint) -> Response:
         origin = request.headers.get("origin")
         if origin is not None and origin != settings.origin:
             return error(403, "csrf_invalid")
@@ -466,6 +473,50 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
                 return error(403, "csrf_invalid")
             request.state.principal_id = resolved[0]
         return await call_next(request)
+
+    limiter = RateLimiter()
+    api_headers = {
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+        "X-Frame-Options": "DENY",
+        "Cross-Origin-Resource-Policy": "same-origin",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    }
+
+    @app.middleware("http")
+    async def boundary(request: Request, call_next: RequestResponseEndpoint) -> Response:
+        path = request.url.path
+        klass = classify(request.method, path) if settings.rate_limit else None
+        response: Response | None = None
+        if klass is not None:
+            # A signed-in caller counts by session, anyone else by address, before any work.
+            session = request.cookies.get(cookie)
+            address = request.client.host if request.client else "unknown"
+            who = (
+                "s:" + hashlib.sha256(session.encode()).hexdigest()[:16]
+                if session and klass not in {"auth"}
+                else "a:" + address
+            )
+            wait = limiter.take(klass, who)
+            if wait is not None:
+                response = error(429, "rate_limited")
+                response.headers["Retry-After"] = str(wait)
+        if response is None:
+            response = await guard(request, call_next)
+        if ports.audit is not None:
+            await audit_record(ports.factory, ports.audit, request, response)
+        for name, value in api_headers.items():
+            response.headers.setdefault(name, value)
+        if path.startswith(("/api/", "/health/")):
+            response.headers.setdefault(
+                "Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"
+            )
+            response.headers.setdefault("Cache-Control", "no-store")
+        if secure:
+            response.headers.setdefault(
+                "Strict-Transport-Security", "max-age=63072000; includeSubDomains"
+            )
+        return response
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exception: HTTPException) -> Response:
