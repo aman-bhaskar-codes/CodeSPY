@@ -1,0 +1,180 @@
+# ruff: noqa: E501
+"""The knowledge graph over a really published analysis run (current schema head, owned database)."""
+
+import io
+import os
+import zipfile
+from uuid import uuid4
+
+import httpx
+import pytest
+from app.api.application import ApiSettings, ApplicationPorts, create_app
+from app.contracts.knowledge_graph import (
+    KgImpactQueryV1,
+    KgNeighborsQueryV1,
+    KgOutlineQueryV1,
+    KgOverviewQueryV1,
+    KgSearchQueryV1,
+    KgSymbolQueryV1,
+)
+from app.domain.errors import ScopeViolation
+from app.domain.scope import OrgRole, TenantContext
+from app.security.sessions import SessionService
+from app.services.knowledge_graph.ids import symbol_id
+from app.services.knowledge_graph.service import KnowledgeGraphService, NoPublishedGraphError
+from app.services.structural_finalization import StructuralFinalizer
+from app.workers.operations.analyze_structure import StructuralAnalysisOperation
+from sqlalchemy import text
+
+from tests.phase3.integration.test_structural_publication import FixtureRunner, structural
+
+pytestmark = pytest.mark.skipif(
+    os.environ.get("CODESPY_TEST_SCHEMA_TARGET") != "head",
+    reason="requires the current schema head",
+)
+
+SOURCES = {
+    "pkg/__init__.py": b"",
+    "pkg/b.py": b"def g():\n    return 1\n\n\ndef h():\n    return 2\n",
+    "pkg/a.py": b"from pkg.b import g, h\n\n\nclass C:\n    def m(self):\n        return g()\n\n\ndef f():\n    return g() + h()\n",
+    "tests/test_a.py": b"from pkg.a import f\n\n\ndef test_f():\n    assert f() == 3\n",
+}
+
+
+def archive() -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as z:
+        for name, data in SOURCES.items():
+            z.writestr(name, data)
+    return buffer.getvalue()
+
+
+async def published(factory, tmp_path, monkeypatch):
+    import tests.phase2.integration.test_submission_ingestion as ingestion
+
+    monkeypatch.setattr(ingestion, "zip_bytes", archive)
+    ctx, spec, job, lease, store = await structural(factory, tmp_path)
+    finalizer = StructuralFinalizer(factory, store)
+    await StructuralAnalysisOperation(factory, store, finalizer, FixtureRunner()).execute(lease)
+    return ctx, spec
+
+
+async def test_a_published_run_answers_every_operation(factory, tmp_path, monkeypatch):
+    ctx, spec = await published(factory, tmp_path, monkeypatch)
+    kg = KnowledgeGraphService(factory)
+    repo, snap = spec.repository_id, spec.snapshot_id
+
+    overview = await kg.query(ctx, repo, snap, KgOverviewQueryV1())
+    assert overview.summary["nodes_module"] >= 3 and overview.summary["call_sites"] >= 3
+    assert not overview.truncated
+
+    found = await kg.query(ctx, repo, snap, KgSearchQueryV1(text="g"))
+    assert found.nodes and found.nodes[0].name == "g"  # an exact name ranks first
+    prefix = await kg.query(ctx, repo, snap, KgSearchQueryV1(text="tes", kinds=["function"]))
+    assert [n.name for n in prefix.nodes] == ["test_f"]
+    by_path = await kg.query(ctx, repo, snap, KgSearchQueryV1(text="pkg/b"))
+    assert any(n.file_path == "pkg/b.py" for n in by_path.nodes)
+
+    g = next(n for n in found.nodes if n.name == "g")
+    assert g.id == symbol_id(g.qualified_name, "pkg/b.py")
+    symbol = await kg.query(ctx, repo, snap, KgSymbolQueryV1(id=g.id))
+    assert symbol.nodes[0].id == g.id and symbol.nodes[0].evidence.range
+
+    callers = await kg.query(
+        ctx, repo, snap, KgNeighborsQueryV1(id=g.id, edge_kinds=["calls"], direction="in")
+    )
+    assert {n.name for n in callers.nodes} >= {"g", "f", "m"}
+    assert all(
+        e.evidence.evidence_id for e in callers.edges
+    )  # each cites its stored evidence record
+
+    impact = await kg.query(ctx, repo, snap, KgImpactQueryV1(id=g.id))
+    assert {"f", "m"} <= {n.name for n in impact.nodes}
+    assert impact.summary["tests"] >= 1  # test_f reaches g through f
+
+    outline = await kg.query(ctx, repo, snap, KgOutlineQueryV1(path="pkg/a.py"))
+    assert [n.name for n in outline.nodes][:2] == ["a", "C"]
+
+
+async def test_another_organisation_and_an_unknown_node_get_nothing(factory, tmp_path, monkeypatch):
+    ctx, spec = await published(factory, tmp_path, monkeypatch)
+    kg = KnowledgeGraphService(factory)
+    stranger = TenantContext(org_id=uuid4(), principal_id=uuid4(), role=OrgRole.OWNER)
+    with pytest.raises(ScopeViolation):
+        await kg.query(stranger, spec.repository_id, spec.snapshot_id, KgOverviewQueryV1())
+    with pytest.raises(ScopeViolation):
+        await kg.query(
+            ctx, spec.repository_id, spec.snapshot_id, KgSymbolQueryV1(id="sym:nope@x.py")
+        )
+
+
+async def test_a_snapshot_without_a_published_run_has_no_graph(factory, tmp_path):
+    ctx, spec, _job, _lease, _store = await structural(
+        factory, tmp_path
+    )  # specified, never analysed
+    with pytest.raises(NoPublishedGraphError):
+        await KnowledgeGraphService(factory).query(
+            ctx, spec.repository_id, spec.snapshot_id, KgOverviewQueryV1()
+        )
+
+
+async def test_name_search_is_index_scoped_and_the_name_indexes_exist(
+    factory, tmp_path, monkeypatch
+):
+    ctx, spec = await published(factory, tmp_path, monkeypatch)
+    async with factory() as s, s.begin():
+        defined = {
+            r[0]: r[1]
+            for r in await s.execute(
+                text("select indexname, indexdef from pg_indexes where tablename = 'cpg_nodes'")
+            )
+        }
+        assert "lower(symbol_name) text_pattern_ops" in defined["ix_cpg_nodes_name"]
+        assert "lower(qualified_name) text_pattern_ops" in defined["ix_cpg_nodes_qualified"]
+        run = await s.scalar(
+            text("select run_id from structural_reports where snapshot_id = :s limit 1"),
+            {"s": spec.snapshot_id},
+        )
+        await s.execute(text("set local enable_seqscan = off"))
+        plan = "\n".join(
+            r[0]
+            for r in await s.execute(
+                text(
+                    "explain select local_id from cpg_nodes where org_id = :o and snapshot_id = :s "
+                    "and run_id = :r and lower(symbol_name) like 'te%'"
+                ),
+                {"o": ctx.org_id, "s": spec.snapshot_id, "r": run},
+            )
+        )
+    assert "Seq Scan" not in plan and "Index Cond" in plan and "run_id" in plan, plan
+
+
+async def test_the_http_route_answers_and_refuses(factory, tmp_path, monkeypatch):
+    from tests.agent.journey.support import LOG, build_world
+
+    ctx, spec = await published(factory, tmp_path, monkeypatch)
+
+    async def ready():
+        return True
+
+    app = create_app(
+        ApiSettings(environment="test", auth_mode="local_fixture", origin="http://testserver"),
+        ApplicationPorts(factory, None, ctx, readiness=ready, agent_event_cipher=LOG.cipher),
+    )
+    issued = await SessionService(factory).issue(ctx.principal_id)
+    base = f"/api/v1/repositories/{spec.repository_id}/snapshots/{spec.snapshot_id}/graph"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://testserver",
+        cookies={"codespy_dev": issued.token},
+    ) as client:
+        ok = await client.get(f"{base}/overview")
+        assert ok.status_code == 200 and ok.json()["operation"] == "overview"
+        search = await client.get(f"{base}/search", params={"q": "g", "kind": ["function"]})
+        assert search.status_code == 200 and search.json()["nodes"][0]["name"] == "g"
+        assert (await client.get(f"{base}/nonsense")).status_code == 422
+        assert (await client.get(f"{base}/search")).status_code == 422  # a search needs text
+        assert (
+            await client.get(f"{base}/symbol", params={"id": "sym:nope@x.py"})
+        ).status_code == 404
+    assert build_world  # imported so the journey support module is known to be importable here

@@ -1,0 +1,145 @@
+# ruff: noqa: E501
+"""SQL over a published run's stored graph. Every statement is scoped by organisation, snapshot and run,
+with bound parameters only."""
+
+from uuid import UUID
+
+from app.domain.scope import RunRef
+from app.models.phase3_tables import structural_reports
+from app.models.tables import cpg_edges, cpg_nodes, source_files
+from app.repositories.structural_repository import published_reports
+from app.services.knowledge_graph.projection import RawEdge, RawNode
+from sqlalchemy import case, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+MAX_LOAD_NODES = 50_000
+MAX_LOAD_EDGES = 200_000
+
+
+class GraphTooLargeError(Exception):
+    """The run's stored graph is larger than one query may load."""
+
+
+async def latest_published_run(
+    s: AsyncSession, org_id: UUID, repository_id: UUID, snapshot_id: UUID
+) -> UUID | None:
+    return await s.scalar(
+        published_reports()
+        .with_only_columns(structural_reports.c.run_id)
+        .where(
+            structural_reports.c.org_id == org_id,
+            structural_reports.c.repository_id == repository_id,
+            structural_reports.c.snapshot_id == snapshot_id,
+        )
+        .order_by(structural_reports.c.created_at.desc(), structural_reports.c.run_id.desc())
+        .limit(1)
+    )
+
+
+def _scope(table, ref: RunRef):  # type: ignore[no-untyped-def]
+    return (
+        table.c.org_id == ref.org_id,
+        table.c.snapshot_id == ref.snapshot_id,
+        table.c.run_id == ref.run_id,
+    )
+
+
+async def load(s: AsyncSession, ref: RunRef) -> tuple[list[RawNode], list[RawEdge]]:
+    node_rows = (
+        await s.execute(
+            select(
+                cpg_nodes.c.local_id,
+                cpg_nodes.c.file_id,
+                source_files.c.path,
+                source_files.c.language,
+                cpg_nodes.c.node_kind,
+                cpg_nodes.c.symbol_name,
+                cpg_nodes.c.qualified_name,
+                cpg_nodes.c.start_byte,
+                cpg_nodes.c.end_byte,
+                cpg_nodes.c.start_line,
+                cpg_nodes.c.end_line,
+                cpg_nodes.c.start_col,
+                cpg_nodes.c.end_col,
+                cpg_nodes.c.attributes,
+            )
+            .join(
+                source_files,
+                (source_files.c.org_id == cpg_nodes.c.org_id)
+                & (source_files.c.snapshot_id == cpg_nodes.c.snapshot_id)
+                & (source_files.c.id == cpg_nodes.c.file_id),
+            )
+            .where(*_scope(cpg_nodes, ref))
+            .order_by(cpg_nodes.c.local_id)
+            .limit(MAX_LOAD_NODES + 1)
+        )
+    ).all()
+    if len(node_rows) > MAX_LOAD_NODES:
+        raise GraphTooLargeError("nodes")
+    edge_rows = (
+        await s.execute(
+            select(
+                cpg_edges.c.source_local_id,
+                cpg_edges.c.target_local_id,
+                cpg_edges.c.edge_kind,
+                cpg_edges.c.support_evidence_id,
+            )
+            .where(*_scope(cpg_edges, ref))
+            .order_by(cpg_edges.c.id)
+            .limit(MAX_LOAD_EDGES + 1)
+        )
+    ).all()
+    if len(edge_rows) > MAX_LOAD_EDGES:
+        raise GraphTooLargeError("edges")
+    return [RawNode(*r) for r in node_rows], [RawEdge(*r) for r in edge_rows]
+
+
+async def search(
+    s: AsyncSession, ref: RunRef, text_: str, kinds: list[str], limit: int
+) -> list[RawNode]:
+    """Declarations by name: exact, then prefix, then contains, then path. Ranked in the database."""
+    needle = text_.strip().lower()
+    like_prefix = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    like_any = "%" + like_prefix
+    name = func.lower(cpg_nodes.c.symbol_name)
+    qualified = func.lower(cpg_nodes.c.qualified_name)
+    rank = case(
+        (name == needle, 0),
+        (name.like(like_prefix, escape="\\"), 1),
+        (name.like(like_any, escape="\\"), 2),
+        (qualified.like(like_any, escape="\\"), 3),
+        else_=4,
+    )
+    path_match = func.lower(source_files.c.path).like(like_any, escape="\\")
+    query = (
+        select(
+            cpg_nodes.c.local_id,
+            cpg_nodes.c.file_id,
+            source_files.c.path,
+            source_files.c.language,
+            cpg_nodes.c.node_kind,
+            cpg_nodes.c.symbol_name,
+            cpg_nodes.c.qualified_name,
+            cpg_nodes.c.start_byte,
+            cpg_nodes.c.end_byte,
+            cpg_nodes.c.start_line,
+            cpg_nodes.c.end_line,
+            cpg_nodes.c.start_col,
+            cpg_nodes.c.end_col,
+            cpg_nodes.c.attributes,
+        )
+        .join(
+            source_files,
+            (source_files.c.org_id == cpg_nodes.c.org_id)
+            & (source_files.c.snapshot_id == cpg_nodes.c.snapshot_id)
+            & (source_files.c.id == cpg_nodes.c.file_id),
+        )
+        .where(
+            *_scope(cpg_nodes, ref),
+            cpg_nodes.c.node_kind.in_(kinds or ["module", "class", "function", "method"]),
+            (rank < 4) | path_match,
+        )
+        .order_by(rank, source_files.c.path, cpg_nodes.c.start_byte)
+        .limit(limit)
+    )
+    return [RawNode(*r) for r in (await s.execute(query)).all()]

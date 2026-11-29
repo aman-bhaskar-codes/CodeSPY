@@ -731,6 +731,13 @@
       "method": "GET",
       "mutation": false,
       "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/graph/{operation}"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
       "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/index-jobs/{job_id}"
     },
     {

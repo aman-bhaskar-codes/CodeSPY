@@ -5,7 +5,7 @@ import secrets
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
@@ -102,6 +102,7 @@ from app.contracts.investigation_jobs import (
     InvestigationSummaryV2,
 )
 from app.contracts.jobs import JobRecordV2, JobRecordV3, RetryResponseV1, RetryResponseV2
+from app.contracts.knowledge_graph import KgResultV1
 from app.contracts.memory import (
     MemoryCreateRequestV1,
     MemoryEntryV1,
@@ -231,6 +232,11 @@ from app.services.investigation_jobs import InvestigationJobService
 from app.services.investigation_queries import InvestigationQueryService
 from app.services.investigator_tools import ToolExecutionContext
 from app.services.jobs import JobService
+from app.services.knowledge_graph.service import (
+    KnowledgeGraphService,
+    NoPublishedGraphError,
+    parse_kg_query,
+)
 from app.services.lexical_search import LexicalSearchService
 from app.services.memory_evidence import SourceMemoryEvidence
 from app.services.memory_service import MemoryService
@@ -1459,6 +1465,45 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
             if row is None:
                 raise HTTPException(404)
             return ctx, stored_report(row["report_json"])
+
+    kg_service = KnowledgeGraphService(ports.factory)
+
+    @app.get("/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/graph/{operation}")
+    async def knowledge_graph(
+        request: Request,
+        repository_id: UUID,
+        snapshot_id: UUID,
+        operation: str,
+        q: str | None = Query(default=None, max_length=1024),
+        id: str | None = Query(default=None, max_length=4096),
+        target: str | None = Query(default=None, max_length=4096),
+        path: str | None = Query(default=None, max_length=1024),
+        kind: Annotated[list[str] | None, Query(max_length=20)] = None,
+        edge_kind: Annotated[list[str] | None, Query(max_length=14)] = None,
+        direction: str = "both",
+        depth: int = 1,
+        limit: int = 20,
+    ) -> KgResultV1:
+        ctx = await repository_context(request, repository_id, write=False)
+        try:
+            query = parse_kg_query(
+                operation,
+                q=q,
+                node=id,
+                target=target,
+                path=path,
+                kinds=kind or [],
+                edge_kinds=edge_kind or [],
+                direction=direction,
+                depth=depth,
+                limit=limit,
+            )
+        except (ValueError, ValidationError):
+            raise HTTPException(422) from None
+        try:
+            return await kg_service.query(ctx, repository_id, snapshot_id, query)
+        except NoPublishedGraphError:
+            raise HTTPException(404) from None
 
     @app.get("/api/v1/repositories/{repository_id}/analyses/{run_id}/report/{section}")
     async def report_section(

@@ -3946,6 +3946,185 @@ export type JobRecordV3 = {
 };
 
 /**
+ * KgBudgetUsedV1
+ */
+export type KgBudgetUsedV1 = {
+    /**
+     * Edges
+     */
+    edges: number;
+    /**
+     * Elapsed Ms
+     */
+    elapsed_ms: number;
+    /**
+     * Nodes
+     */
+    nodes: number;
+    /**
+     * Visited
+     */
+    visited: number;
+};
+
+/**
+ * KgEdgeV1
+ */
+export type KgEdgeV1 = {
+    /**
+     * Basis
+     */
+    basis: 'observed' | 'derived' | 'inferred';
+    evidence: KgEvidenceV1;
+    /**
+     * Kind
+     */
+    kind: 'contains' | 'imports' | 'calls' | 'inherits' | 'implements' | 'references' | 'handles' | 'reads_model' | 'writes_model' | 'configures' | 'tests' | 'depends_on' | 'enters' | 'part_of';
+    /**
+     * Properties
+     */
+    properties?: {
+        [key: string]: string | number | number | boolean | null;
+    };
+    /**
+     * Resolution
+     */
+    resolution: 'resolved' | 'ambiguous' | 'external' | 'unresolved';
+    /**
+     * Source
+     */
+    source: string;
+    /**
+     * Target
+     */
+    target: string;
+};
+
+/**
+ * KgEvidenceV1
+ *
+ * Where a node or edge comes from: a file range, and the stored evidence record when there is one.
+ */
+export type KgEvidenceV1 = {
+    /**
+     * Evidence Id
+     */
+    evidence_id?: string | null;
+    /**
+     * File Id
+     */
+    file_id?: string | null;
+    /**
+     * Path
+     */
+    path?: string | null;
+    range?: SourceRangeV1 | null;
+};
+
+/**
+ * KgGroupV1
+ *
+ * A counted group in a result (impact by module, overview by package or language).
+ */
+export type KgGroupV1 = {
+    /**
+     * Count
+     */
+    count: number;
+    /**
+     * Ids
+     */
+    ids?: Array<string>;
+    /**
+     * Key
+     */
+    key: string;
+};
+
+/**
+ * KgNodeV1
+ */
+export type KgNodeV1 = {
+    evidence: KgEvidenceV1;
+    /**
+     * File Path
+     */
+    file_path?: string | null;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Kind
+     */
+    kind: 'repository' | 'package' | 'module' | 'class' | 'interface' | 'struct' | 'enum' | 'trait' | 'function' | 'method' | 'route' | 'data_model' | 'config_key' | 'test' | 'external' | 'entrypoint' | 'feature';
+    /**
+     * Language
+     */
+    language?: string | null;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Properties
+     */
+    properties?: {
+        [key: string]: string | number | number | boolean | null;
+    };
+    /**
+     * Qualified Name
+     */
+    qualified_name: string;
+    range?: SourceRangeV1 | null;
+    /**
+     * Stale
+     */
+    stale?: boolean;
+};
+
+/**
+ * KgResultV1
+ */
+export type KgResultV1 = {
+    budget_used: KgBudgetUsedV1;
+    /**
+     * Edges
+     */
+    edges?: Array<KgEdgeV1>;
+    /**
+     * Groups
+     */
+    groups?: Array<KgGroupV1>;
+    /**
+     * Nodes
+     */
+    nodes?: Array<KgNodeV1>;
+    /**
+     * Operation
+     */
+    operation: string;
+    /**
+     * Run Id
+     */
+    run_id: string;
+    /**
+     * Summary
+     */
+    summary?: {
+        [key: string]: string | number | number | boolean | null;
+    };
+    /**
+     * Truncated
+     */
+    truncated?: boolean;
+    /**
+     * Truncation Reason
+     */
+    truncation_reason?: 'nodes' | 'edges' | 'depth' | 'visited' | 'time' | 'limit' | null;
+};
+
+/**
  * LexicalSearchRequestV1
  */
 export type LexicalSearchRequestV1 = {
@@ -8687,6 +8866,81 @@ export type GetTriageHistoryApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdFind
 };
 
 export type GetTriageHistoryApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdFindingsFindingIdTriageHistoryGetResponse = GetTriageHistoryApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdFindingsFindingIdTriageHistoryGetResponses[keyof GetTriageHistoryApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdFindingsFindingIdTriageHistoryGetResponses];
+
+export type KnowledgeGraphApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdGraphOperationGetData = {
+    body?: never;
+    path: {
+        /**
+         * Repository Id
+         */
+        repository_id: string;
+        /**
+         * Snapshot Id
+         */
+        snapshot_id: string;
+        /**
+         * Operation
+         */
+        operation: string;
+    };
+    query?: {
+        /**
+         * Q
+         */
+        q?: string | null;
+        /**
+         * Id
+         */
+        id?: string | null;
+        /**
+         * Target
+         */
+        target?: string | null;
+        /**
+         * Path
+         */
+        path?: string | null;
+        /**
+         * Kind
+         */
+        kind?: Array<string> | null;
+        /**
+         * Edge Kind
+         */
+        edge_kind?: Array<string> | null;
+        /**
+         * Direction
+         */
+        direction?: string;
+        /**
+         * Depth
+         */
+        depth?: number;
+        /**
+         * Limit
+         */
+        limit?: number;
+    };
+    url: '/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/graph/{operation}';
+};
+
+export type KnowledgeGraphApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdGraphOperationGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type KnowledgeGraphApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdGraphOperationGetError = KnowledgeGraphApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdGraphOperationGetErrors[keyof KnowledgeGraphApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdGraphOperationGetErrors];
+
+export type KnowledgeGraphApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdGraphOperationGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: KgResultV1;
+};
+
+export type KnowledgeGraphApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdGraphOperationGetResponse = KnowledgeGraphApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdGraphOperationGetResponses[keyof KnowledgeGraphApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdGraphOperationGetResponses];
 
 export type GetIndexJobApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdIndexJobsJobIdGetData = {
     body?: never;
