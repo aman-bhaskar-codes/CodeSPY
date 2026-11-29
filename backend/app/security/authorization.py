@@ -7,6 +7,7 @@ from app.domain.errors import ScopeViolation
 from app.domain.scope import OrgRole, TenantContext
 from app.models.phase2_tables import PHASE2_TABLES
 from app.models.tables import memberships, repositories, source_snapshots
+from app.security.capabilities import Capability, can
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,7 +28,7 @@ async def require_repository(
     if lock:
         query = query.with_for_update()
     role = await session.scalar(query)
-    if role is None or (write and role == "viewer"):
+    if role is None or (write and not can(role, Capability.REPO_WRITE)):
         raise ScopeViolation("repository unavailable")
     query = select(grants).where(
         grants.c.org_id == org_id,

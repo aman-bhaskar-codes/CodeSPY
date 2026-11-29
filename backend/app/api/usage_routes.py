@@ -13,6 +13,7 @@ from app.contracts.usage import GroupBy, UsageGroupV1, UsageSummaryV1
 from app.db.transaction import transaction
 from app.models.agent_tables import usage_events as u
 from app.models.tables import memberships
+from app.security.capabilities import Capability, can
 from fastapi import FastAPI, HTTPException, Request
 from sqlalchemy import Select, cast, func, select
 from sqlalchemy.dialects.postgresql import TEXT
@@ -98,7 +99,7 @@ def register_usage_routes(
                     memberships.c.org_id == org_id, memberships.c.principal_id == user
                 )
             )
-            if role not in ("owner", "admin"):
+            if role is None or not can(role, Capability.ORG_USAGE_READ):
                 raise HTTPException(404)
             first, stop = _range(start, end)
             return await _summary(s, [u.c.org_id == org_id], first, stop, group_by)
