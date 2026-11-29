@@ -40,6 +40,7 @@ from app.services.agent.retention import AgentRetention, RetentionService
 from app.services.agent.runner import AgentDeps, SessionRunner
 from app.services.agent.snapshot_files import AdmittedBaseFiles, AdmittedSnapshotFiles
 from app.services.agent.tools.ports import BaseFilesPort
+from app.services.knowledge_graph.agent_port import BoundGraph
 from app.services.usage import UsageRecorder
 from app.services.workspace.service import WorkspaceService
 
@@ -58,6 +59,8 @@ class AgentRuntimeSettings:
     gemini_models: Mapping[str, str] = field(default_factory=dict)
     limits: AgentLimits = field(default_factory=AgentLimits)
     retention: AgentRetention = field(default_factory=AgentRetention)
+    #: Offer the graph tools and their prompt (``AGENT_KNOWLEDGE_GRAPH=1``); off until measured.
+    knowledge_graph: bool = False
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "AgentRuntimeSettings":
@@ -108,6 +111,7 @@ class AgentRuntimeSettings:
             gemini_models=models,
             limits=limits,
             retention=retention,
+            knowledge_graph=env.get("AGENT_KNOWLEDGE_GRAPH") == "1",
         )
 
 
@@ -187,6 +191,11 @@ def build_agent_runtime(
         kill=KillSwitch(worker_factory),
         audit=audit,
         limits=limits,
+        knowledge_graph=(
+            (lambda ctx, row: BoundGraph(api_factory, ctx, row.repository_id, row.snapshot_id))
+            if settings.knowledge_graph
+            else None
+        ),
     )
     runner = SessionRunner(deps)
     scheduler = LocalScheduler(runner)

@@ -17,6 +17,7 @@ from app.services.agent.tools.output import OutputSink
 from app.services.agent.tools.ports import (
     BaseFilesPort,
     CodeSearchPort,
+    KnowledgeGraphPort,
     SymbolIndexPort,
     WorkspaceEditPort,
 )
@@ -36,6 +37,7 @@ class ToolContext:
     symbols: SymbolIndexPort | None = None
     search: CodeSearchPort | None = None
     workspace: WorkspaceEditPort | None = None
+    graph: KnowledgeGraphPort | None = None
     #: Receives a running command's output as coalesced batches (the runner emits events).
     on_output: OutputSink | None = None
     #: Runs a subagent over the read tools and returns what it found (for ``delegate_explore``).

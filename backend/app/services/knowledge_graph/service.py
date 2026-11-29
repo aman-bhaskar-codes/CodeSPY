@@ -103,12 +103,12 @@ class KnowledgeGraphService:
             return await self._search(ctx, repository_id, snapshot_id, query, budget, source)
         graph, origin = await self.graph(ctx, repository_id, snapshot_id, source)
         try:
-            result = self._run_query(graph, query, budget)
+            result = self.run_query(graph, query, budget)
         except queries.UnknownNodeError:
             raise ScopeViolation("graph node unavailable") from None
         return result.model_copy(update={"source": origin})
 
-    def _run_query(self, graph: KgGraph, query: KgQueryV1, budget: KgBudgetV1) -> KgResultV1:
+    def run_query(self, graph: KgGraph, query: KgQueryV1, budget: KgBudgetV1) -> KgResultV1:
         clock = self.clock
         if isinstance(query, KgSearchQueryV1):
             return queries.search(graph, query.text, list(query.kinds), query.limit, budget, clock)
@@ -140,7 +140,7 @@ class KnowledgeGraphService:
         started = self.clock()
         if source == "facts":
             graph, origin = await self.graph(ctx, repository_id, snapshot_id, "facts")
-            return self._run_query(graph, query, budget).model_copy(update={"source": origin})
+            return self.run_query(graph, query, budget).model_copy(update={"source": origin})
         async with transaction(self.factory) as s:
             await require_snapshot(s, ctx, repository_id, snapshot_id)
             run = await store.latest_published_run(s, ctx.org_id, repository_id, snapshot_id)
@@ -158,7 +158,7 @@ class KnowledgeGraphService:
             )
         if ref is None:  # no structural run: the facts graph answers
             graph, origin = await self.graph(ctx, repository_id, snapshot_id, "facts")
-            return self._run_query(graph, query, budget).model_copy(update={"source": origin})
+            return self.run_query(graph, query, budget).model_copy(update={"source": origin})
         # Reuse the node mapping of the read model so ids are identical to every other operation.
         graph = build(ref.run_id, rows, [])
         nodes: list[KgNodeV1] = [
