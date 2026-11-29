@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
-async function ready(page: Page) {
-  await page.goto("/vscode.html");
+async function ready(page: Page, path = "/vscode.html") {
+  await page.goto(path);
   await page.waitForSelector('html[data-workbench="ready"]', { timeout: 120_000 });
   await expect(page.locator(".explorer-folders-view .monaco-list-row").first()).toBeVisible();
 }
@@ -101,7 +101,7 @@ test("the Terminal view runs on the CodeSPY terminal backend", async ({ page }) 
 test("V6a: chat participant answers, confirms a tool, and proposes an edit", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(String(e)));
-  await ready(page);
+  await ready(page, "/vscode.html?chat=1");
   await runCommand(page, "Chat: Open Chat");
   const input = page.locator(".interactive-input-part .monaco-editor textarea, .chat-input-container textarea").first();
   await input.waitFor({ timeout: 15000 });
