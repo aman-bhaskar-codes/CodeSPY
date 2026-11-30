@@ -16,18 +16,48 @@ export function registerCore() {
       version: "0.0.1",
       engines: { vscode: "*" },
       contributes: {
+        commands: [
+          {
+            command: "codespy.openLocalFolder",
+            title: "Open Local Folder...",
+            category: "CodeSPY",
+          },
+          {
+            command: "codespy.cloneRepository",
+            title: "Clone Git Repository...",
+            category: "CodeSPY",
+          },
+        ],
         themes: [
-          { id: "CodeSPY Dark", label: "CodeSPY Dark", uiTheme: "vs-dark", path: "./themes/codespy-dark.json" },
+          {
+            id: "CodeSPY Dark",
+            label: "CodeSPY Dark",
+            uiTheme: "vs-dark",
+            path: "./themes/codespy-dark.json",
+          },
         ],
         productIconThemes: [
-          { id: "codespy-icons", label: "CodeSPY Icons", path: "./icons/product-icon-theme.json" },
+          {
+            id: "codespy-icons",
+            label: "CodeSPY Icons",
+            path: "./icons/product-icon-theme.json",
+          },
         ],
       },
     },
     ExtensionHostKind.LocalProcess,
   );
-  extension.registerFileUrl("/themes/codespy-dark.json", new URL(darkTheme, import.meta.url).toString());
-  extension.registerFileUrl("/icons/product-icon-theme.json", new URL(iconTheme, import.meta.url).toString());
-  extension.registerFileUrl("/icons/codespy-icons.woff", new URL(iconFont, import.meta.url).toString());
+  extension.registerFileUrl(
+    "/themes/codespy-dark.json",
+    new URL(darkTheme, import.meta.url).toString(),
+  );
+  extension.registerFileUrl(
+    "/icons/product-icon-theme.json",
+    new URL(iconTheme, import.meta.url).toString(),
+  );
+  extension.registerFileUrl(
+    "/icons/codespy-icons.woff",
+    new URL(iconFont, import.meta.url).toString(),
+  );
   return extension;
 }

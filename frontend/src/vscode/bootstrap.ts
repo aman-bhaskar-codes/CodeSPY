@@ -23,6 +23,7 @@ import {
 import { registerSessionFileSystems } from "./providers/realFs";
 import { sessionFromLocation } from "./providers/sessionLocation";
 import { api } from "../api/client";
+import { registerOpenFolderCommands } from "./open/commands";
 import { buildServices } from "./services";
 import { Worker } from "./fakeWorker";
 
@@ -125,6 +126,7 @@ async function start(container: HTMLElement, options: { chat?: boolean }) {
   chat?.registerAgentParticipant();
   const core = registerCore();
   await core.getApi();
+  registerOpenFolderCommands();
   (window as unknown as { __workbenchReadyMs: number }).__workbenchReadyMs =
     performance.now() - started;
   document.documentElement.dataset.workbench = "ready";
