@@ -1,6 +1,8 @@
 """The session gateway against a real upstream server (HTTP and WebSocket), no database."""
+# ruff: noqa: SIM117
 
 import socket
+import tempfile
 import threading
 import time
 from uuid import uuid4
@@ -8,14 +10,15 @@ from uuid import uuid4
 import httpx
 import pytest
 import uvicorn
-from app.api.remote_gateway import RemoteTarget, register_remote_gateway
+from app.api.remote_gateway import register_remote_gateway
 from app.domain.scope import OrgRole, TenantContext
+from app.ports.remote import RemoteTarget
 from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-TOKEN = "t0ken-SECRET-value"
+TOKEN = "t0ken-SECRET-value"  # noqa: S105
 ORIGIN = "http://app.test"
 V = "stable-0123abc"
 
@@ -60,7 +63,7 @@ def _upstream() -> FastAPI:
                     await ws.send_bytes(message["bytes"][::-1])
                 else:
                     await ws.send_text("echo:" + message["text"])
-        except Exception:  # noqa: BLE001, S110
+        except Exception:
             return
 
     return app
@@ -239,3 +242,34 @@ def test_a_large_post_is_refused(upstream_port):
 
 
 _ = httpx  # the gateway's client type
+
+
+def test_a_server_on_a_unix_socket_is_reached_the_same_way():
+    sock = tempfile.mkdtemp(prefix="gw") + "/s.sock"  # a short path: socket paths are limited
+    server = uvicorn.Server(uvicorn.Config(_upstream(), uds=sock, log_level="error"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    for _ in range(100):
+        if server.started:
+            break
+        time.sleep(0.05)
+    try:
+        app = FastAPI()
+
+        class UdsTargets:
+            async def resolve(self, ctx, session_id):
+                return RemoteTarget(token=TOKEN, uds=sock)
+
+        async def resource_context(request, table, session_id, *, write=False):
+            return TenantContext(org_id=uuid4(), principal_id=uuid4(), role=OrgRole.MEMBER)
+
+        register_remote_gateway(app, UdsTargets(), resource_context=resource_context, origin=ORIGIN)
+        client = TestClient(app)
+        r = client.get(_url(uuid4()))
+        assert r.status_code == 200 and r.json()["tkn"] == [TOKEN]
+        with client.websocket_connect(_url(uuid4(), "sock"), headers={"Origin": ORIGIN}) as ws:
+            ws.send_text("hi")
+            assert ws.receive_text() == "echo:hi"
+    finally:
+        server.should_exit = True
+        thread.join(5)

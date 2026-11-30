@@ -33,3 +33,21 @@ Code - OSS was fetched shallowly at the workbench library's commit `c4453f8ea430
 `work/vscode-src` (ignored by git, 445 MB); its `package.json` version is 1.145.2, matching the library. The build was not
 started: a Linux server must be built in a Linux container (the native modules must be Linux ones), Docker Desktop here has
 4 GB of memory (the build needs about 8 GB), and it needs a base image pull plus the repository's npm dependencies.
+
+## Update: server in the container and a targets provider (2026-11-30)
+- **Transport.** The dev container keeps no network, so the server listens on a Unix socket inside it (`--socket-path`) and the
+  gateway reaches it through `ExecBridge` (`adapters/sandbox/exec_bridge.py`): a host Unix socket whose every connection starts a
+  fixed `docker exec -i ... python3 relay` to that socket. This also works on Docker Desktop for Mac, where a socket on a bind
+  mount cannot be used from the host. `RemoteTarget` (now in `app/ports/remote.py`) carries either host and port or a socket path.
+- **Start.** `DevContainerSandbox.remote_target(org, session)` mounts the server build read-only at `/opt/vscode-server`, writes a
+  fresh connection token through stdin (never an argument), starts the server once per container and waits for its socket.
+  `DevContainerTargets` adapts it for the gateway; settings `AGENT_VSCODE_SERVER_DIR` and `AGENT_VSCODE_SERVER_COMMAND`
+  (dev-container mode only); `AgentRuntime.remote_targets` and `Ports.agent_remote_targets` carry it to the routes.
+  The default server command name (`code-server-oss`) is a guess until the source build is checked.
+- **Verified (real Docker, VSCodium 1.143 server in the container):** the server starts, is started once, the container's network
+  mode is `none`; a `version` request and a file read through the gateway return the right content and no token appears in
+  headers or body (opt-in test `tests/agent/sandbox/test_dev_server.py`, set `CODESPY_REH_DIR`); a Unix-socket upstream works in the
+  gateway unit tests (11 tests); all sandbox suites still pass (175 tests with the dev server test).
+- **Security:** two new process starters were reviewed and added to the SEC-2 allowlist and the inventory baseline.
+- **Still open:** the source-built server (build running), the workbench pointed at the gateway, audit events, the `stream` rate
+  class, the Playwright token search, REH crash restart and the status-bar fallback item.

@@ -15,12 +15,19 @@ Ports view later.
 
 import asyncio
 import json
+import secrets
+from pathlib import Path
 from uuid import UUID
 
 from app.adapters.sandbox.docker import LABEL, DockerSandbox, _Sandbox
+from app.adapters.sandbox.exec_bridge import ExecBridge
 from app.contracts.workspace import ExecRequestV1, SandboxHandleV1, SandboxSpecV1
+from app.domain.scope import TenantContext
+from app.ports.remote import RemoteTarget
 from app.ports.sandbox import SandboxUnavailable
 
+SERVER_SOCKET = "/tmp/.cs-server.sock"  # noqa: S108
+SERVER_TOKEN_FILE = "/tmp/.cs-server-token"  # noqa: S108, S105
 PIDS_DIR = "/tmp/.cs"  # noqa: S108 - the container's own tmpfs
 
 # Runs inside the container as the command's launcher: record the pid, then become the command.
@@ -61,6 +68,8 @@ except OSError:
 """
 _KILL = _KILL_TEMPLATE.replace("%s", PIDS_DIR)
 
+_PROBE = "import socket,sys; s=socket.socket(socket.AF_UNIX); s.connect(sys.argv[1])"
+
 _LIST = r"""
 import json, os
 rows = []
@@ -82,9 +91,20 @@ print(json.dumps(rows))
 class DevContainerSandbox(DockerSandbox):
     """``DockerSandbox`` that keeps one container per session and runs everything inside it."""
 
-    def __init__(self, *args: object, **kwargs: object) -> None:
+    def __init__(
+        self,
+        *args: object,
+        server_dir: Path | None = None,
+        server_command: tuple[str, ...] = ("/opt/vscode-server/bin/codium-server",),
+        **kwargs: object,
+    ) -> None:
         super().__init__(*args, **kwargs)  # type: ignore[arg-type]
         self._containers: dict[UUID, str] = {}  # handle id -> container name
+        #: The VS Code server's files (mounted read-only at /opt/vscode-server) and the command that starts it.
+        self._server_dir = server_dir
+        self._server_command = server_command
+        self._tokens: dict[UUID, str] = {}
+        self._bridges: dict[UUID, ExecBridge] = {}
 
     async def acquire(self, spec: SandboxSpecV1) -> SandboxHandleV1:
         handle = await super().acquire(spec)
@@ -121,7 +141,40 @@ class DevContainerSandbox(DockerSandbox):
         )
         return code == 0
 
+    async def remote_target(self, org_id: UUID, session_id: UUID) -> RemoteTarget | None:
+        """Start the VS Code server in the session's container (once) and say how to reach it.
+
+        The server listens on a Unix socket inside the container (``--socket-path``) and the container
+        keeps no network; the host side is a bridge socket (see ``ExecBridge``). None when no server
+        was configured, the session has no live sandbox, or the server did not become ready.
+        """
+        if self._server_dir is None:
+            return None
+        sbx = self._live.get((org_id, session_id))
+        if sbx is None or sbx.released:
+            return None
+        name = self._containers.get(sbx.handle_id)
+        if name is None:
+            return None
+        async with sbx.lock:
+            token = self._tokens.get(sbx.handle_id)
+            if token is None or not await self._server_ready(name):
+                token = await self._start_server(name)
+                self._tokens[sbx.handle_id] = token
+                if not await self._wait_ready(name):
+                    return None
+            bridge = self._bridges.get(sbx.handle_id)
+            if bridge is None or not bridge.started:
+                bridge = ExecBridge(self._docker, name, SERVER_SOCKET)
+                await bridge.start()
+                self._bridges[sbx.handle_id] = bridge
+            return RemoteTarget(token=token, uds=bridge.path)
+
     async def release(self, handle: SandboxHandleV1) -> None:
+        bridge = self._bridges.pop(handle.id, None)
+        if bridge is not None:
+            await bridge.stop()
+        self._tokens.pop(handle.id, None)
         name = self._containers.pop(handle.id, None)
         if name is not None:
             await self._run_docker("rm", "-f", name, check=False)
@@ -150,6 +203,49 @@ class DevContainerSandbox(DockerSandbox):
 
     # --- internals -----------------------------------------------------------------------------
 
+    async def _server_ready(self, name: str) -> bool:
+        code, _, _ = await self._run_docker(
+            "exec", name, "python3", "-c", _PROBE, SERVER_SOCKET, check=False
+        )
+        return code == 0
+
+    async def _wait_ready(self, name: str, seconds: float = 40.0) -> bool:
+        deadline = asyncio.get_running_loop().time() + seconds
+        while asyncio.get_running_loop().time() < deadline:
+            if await self._server_ready(name):
+                return True
+            await asyncio.sleep(0.5)
+        return False
+
+    async def _start_server(self, name: str) -> str:
+        """Write a fresh connection token (through stdin, never an argument) and start the server."""
+        token = secrets.token_urlsafe(32)
+        write = await asyncio.create_subprocess_exec(
+            self._docker,
+            "exec",
+            "-i",
+            name,
+            "sh",
+            "-c",
+            f"umask 077; cat > {SERVER_TOKEN_FILE}",
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        await write.communicate(token.encode())
+        await self._run_docker(
+            "exec",
+            "-d",
+            name,
+            "sh",
+            "-c",
+            f"rm -f {SERVER_SOCKET}; exec {' '.join(self._server_command)} --socket-path {SERVER_SOCKET} "
+            f"--connection-token-file {SERVER_TOKEN_FILE} --accept-server-license-terms --without-browser-ui "
+            ">/dev/null 2>&1",
+            check=False,
+        )
+        return token
+
     async def _ensure_container(self, sbx: _Sandbox) -> None:
         name = f"codespy-dev-{sbx.spec.session_id}"
         async with sbx.lock:
@@ -163,9 +259,24 @@ class DevContainerSandbox(DockerSandbox):
             base = super()._run_args(sbx, name, ExecRequestV1(argv=("sleep", "infinity")), ".")
             args = [a for a in base if a != "--rm"]
             args.insert(1, "-d")
+            if self._server_dir is not None:
+                args[2:2] = [
+                    "--mount",
+                    f"type=bind,src={self._server_dir},dst=/opt/vscode-server,readonly",
+                ]
             await self._run_docker(*args)
             self._containers[sbx.handle_id] = name
             await asyncio.sleep(0)
 
 
-__all__ = ["LABEL", "DevContainerSandbox"]
+class DevContainerTargets:
+    """``RemoteTargets`` for the gateway: the VS Code server in the session's dev container."""
+
+    def __init__(self, sandbox: DevContainerSandbox) -> None:
+        self._sandbox = sandbox
+
+    async def resolve(self, ctx: TenantContext, session_id: UUID) -> RemoteTarget | None:
+        return await self._sandbox.remote_target(ctx.org_id, session_id)
+
+
+__all__ = ["LABEL", "DevContainerSandbox", "DevContainerTargets"]

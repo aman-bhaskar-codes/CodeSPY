@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 from app.api.agent_admin_routes import register_agent_admin_routes
 from app.api.agent_fs_routes import register_fs_routes
 from app.api.preferences_routes import register_preferences_routes
-from app.api.remote_gateway import NoRemoteTargets, RemoteTargets, register_remote_gateway
+from app.api.remote_gateway import register_remote_gateway
 from app.api.terminal_route import register_terminal_route
 from app.api.usage_routes import register_usage_routes
 from app.contracts.agent_session import (
@@ -24,6 +24,7 @@ from app.contracts.agent_session import (
 )
 from app.domain.scope import TenantContext
 from app.models.agent_tables import agent_sessions
+from app.ports.remote import NoRemoteTargets, RemoteTargets
 from app.services.agent.commands import AgentCommands
 from app.services.agent.event_log import AgentEventLog, Waiter, tail
 from app.services.agent.files import FileError, FileSaveConflict, WorkspaceFiles

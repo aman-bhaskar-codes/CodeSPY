@@ -192,6 +192,7 @@ from app.models.tables import memberships, repositories, source_files, source_sn
 from app.ports.embedding import EmbeddingPort
 from app.ports.model import ModelGatewayPort, ModelPort
 from app.ports.object_store import ObjectStore
+from app.ports.remote import RemoteTargets
 from app.ports.scan_execution import ScanCapabilities
 from app.ports.source_reader import SourceReaderPort, SourceReaderUnavailable
 from app.repositories.command_repository import record_command, replay_command
@@ -351,6 +352,7 @@ class ApplicationPorts:
     agent_waiter: Waiter | None = None
     agent_poll_seconds: float = 2.0
     agent_commands: AgentCommands | None = None
+    agent_remote_targets: RemoteTargets | None = None
     #: Gets an entry for each sensitive action (``audit_routes.py``); none means none are written.
     audit: AuditLog | None = None
 
@@ -3251,5 +3253,6 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
             commands=ports.agent_commands,
             principal=principal,
             origin=settings.origin,
+            remote_targets=ports.agent_remote_targets,
         )
     return app

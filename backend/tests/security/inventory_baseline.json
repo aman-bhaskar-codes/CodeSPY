@@ -1,6 +1,7 @@
 {
   "file_access_modules": {
     "app/adapters/sandbox/docker.py": 5,
+    "app/adapters/sandbox/exec_bridge.py": 1,
     "app/adapters/sandbox/hosttree.py": 18,
     "app/adapters/storage/local.py": 7,
     "app/adapters/storage/s3.py": 1,
@@ -84,6 +85,10 @@
   ],
   "process_sites": [
     {
+      "file": "app/adapters/sandbox/devcontainer.py",
+      "what": "calls asyncio.create_subprocess_exec"
+    },
+    {
       "file": "app/adapters/sandbox/docker.py",
       "what": "calls asyncio.create_subprocess_exec"
     },
@@ -94,6 +99,10 @@
     {
       "file": "app/adapters/sandbox/docker_terminal.py",
       "what": "imports pty"
+    },
+    {
+      "file": "app/adapters/sandbox/exec_bridge.py",
+      "what": "calls asyncio.create_subprocess_exec"
     },
     {
       "file": "app/adapters/typescript.py",

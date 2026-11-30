@@ -20,8 +20,6 @@ import asyncio
 import contextlib
 import re
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
-from typing import Protocol
 from urllib.parse import parse_qsl, urlencode
 from uuid import UUID
 
@@ -30,6 +28,7 @@ import websockets
 from app.domain.errors import PersistenceError
 from app.domain.scope import TenantContext
 from app.models.agent_tables import agent_sessions
+from app.ports.remote import RemoteTarget, RemoteTargets
 from app.security.capabilities import Capability, require
 from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import JSONResponse, Response, StreamingResponse
@@ -58,24 +57,6 @@ DROP_REQUEST = HOP | {"cookie", "authorization", "origin", "referer", "x-csrf-to
 DROP_RESPONSE = HOP | {"set-cookie", "set-cookie2"}
 
 
-@dataclass(frozen=True)
-class RemoteTarget:
-    host: str
-    port: int
-    token: str = field(repr=False)
-
-
-class RemoteTargets(Protocol):
-    async def resolve(self, ctx: TenantContext, session_id: UUID) -> RemoteTarget | None: ...
-
-
-class NoRemoteTargets:
-    """No dev environment is available (the default until one is wired)."""
-
-    async def resolve(self, ctx: TenantContext, session_id: UUID) -> RemoteTarget | None:
-        return None
-
-
 def _query(raw: str, token: str) -> str:
     kept = [(k, v) for k, v in parse_qsl(raw, keep_blank_values=True) if k.lower() != "tkn"]
     return urlencode([*kept, ("tkn", token)])
@@ -96,10 +77,12 @@ def register_remote_gateway(
     max_sockets: int = MAX_SOCKETS,
     idle_s: float = IDLE_SECONDS,
 ) -> None:
-    def new_client() -> httpx.AsyncClient:
+    def new_client(target: RemoteTarget) -> httpx.AsyncClient:
         # One client per request unless one is injected: a client belongs to one event loop.
         return client or httpx.AsyncClient(
-            timeout=httpx.Timeout(30.0, connect=5.0), follow_redirects=False
+            timeout=httpx.Timeout(30.0, connect=5.0),
+            follow_redirects=False,
+            transport=httpx.AsyncHTTPTransport(uds=target.uds) if target.uds else None,
         )
 
     sockets: dict[UUID, int] = {}
@@ -137,9 +120,10 @@ def register_remote_gateway(
             body = await request.body()
             if len(body) > MAX_REQUEST_BYTES:
                 return refused(413, "too_large")
-        url = f"http://{target.host}:{target.port}/{version}/{path}"
+        authority = "server" if target.uds else f"{target.host}:{target.port}"
+        url = f"http://{authority}/{version}/{path}"
         headers = {k: v for k, v in request.headers.items() if k.lower() not in DROP_REQUEST}
-        http = new_client()
+        http = new_client(target)
         try:
             upstream = await http.send(
                 http.build_request(
@@ -198,11 +182,17 @@ def register_remote_gateway(
         sockets[session_id] = sockets.get(session_id, 0) + 1
         try:
             query = _query(ws.url.query, target.token)
-            uri = f"ws://{target.host}:{target.port}/{version}/{path}?{query}"
+            authority = "server" if target.uds else f"{target.host}:{target.port}"
+            uri = f"ws://{authority}/{version}/{path}?{query}"
             try:
-                upstream = await websockets.connect(
-                    uri, max_size=16 * 1024 * 1024, open_timeout=10, subprotocols=None
-                )
+                if target.uds:
+                    upstream = await websockets.unix_connect(
+                        target.uds, uri, max_size=16 * 1024 * 1024, open_timeout=10
+                    )
+                else:
+                    upstream = await websockets.connect(
+                        uri, max_size=16 * 1024 * 1024, open_timeout=10, subprotocols=None
+                    )
             except (OSError, websockets.WebSocketException, TimeoutError):
                 await ws.close(code=CLOSE_UNAVAILABLE)
                 return
@@ -257,9 +247,4 @@ async def _pump(ws: WebSocket, upstream: websockets.ClientConnection, idle_s: fl
             await ws.close()
 
 
-__all__ = [
-    "NoRemoteTargets",
-    "RemoteTarget",
-    "RemoteTargets",
-    "register_remote_gateway",
-]
+__all__ = ["register_remote_gateway"]

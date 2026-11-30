@@ -15,6 +15,18 @@ what_runs = "sandbox container"
 executes_uploaded_code = true
 reason = "Runs the agent's commands, one short-lived container each: read-only root, no network, no capabilities, bounded memory, CPU, processes and file size (ADR 0009 tier 1)."
 
+["app/adapters/sandbox/devcontainer.py"]
+allows = "process"
+what_runs = "sandbox container"
+executes_uploaded_code = true
+reason = "Starts the VS Code server and writes its connection token (through stdin) inside the session's long-lived dev container: same isolation flags as the Docker tier, no network (DE-1, DE-2)."
+
+["app/adapters/sandbox/exec_bridge.py"]
+allows = "process"
+what_runs = "sandbox container"
+executes_uploaded_code = true
+reason = "One `docker exec -i python3 relay` per gateway connection, copying bytes to the server's Unix socket inside the dev container; the argument list is fixed and holds no user input."
+
 ["app/adapters/sandbox/docker_terminal.py"]
 allows = "process"
 what_runs = "sandbox container"
