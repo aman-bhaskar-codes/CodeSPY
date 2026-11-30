@@ -213,6 +213,12 @@ def register_agent_routes(
             json_body=json_body,
         )
         deps = commands.runner.d
+
+        async def stop_org_machines(org_id: UUID) -> None:
+            stop = getattr(deps.workspaces.sandbox, "stop_org", None)
+            if stop is not None:
+                await stop(org_id)
+
         if principal is not None and deps.audit is not None and deps.kill is not None:
             register_agent_admin_routes(
                 app,
@@ -221,6 +227,7 @@ def register_agent_routes(
                 json_body=json_body,
                 audit=deps.audit,
                 kill=deps.kill,
+                on_engaged=stop_org_machines,
             )
         if principal is not None:
             register_usage_routes(app, factory=factory, principal=principal)

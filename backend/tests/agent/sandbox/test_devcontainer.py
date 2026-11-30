@@ -172,3 +172,34 @@ async def test_release_removes_the_container(dev):
         check=True,
     )
     assert listed.stdout.strip() == ""
+
+
+async def test_the_kill_switch_stops_the_organisations_containers_within_five_seconds(dev):
+    import time
+
+    sandbox, handle, spec = dev
+    other = SandboxSpecV1(org_id=uuid4(), session_id=uuid4(), image=IMAGE)
+    other_handle = await sandbox.acquire(
+        other
+    )  # another organisation's container must be left alone
+    _, _ = await _run(sandbox, handle, "sh", "-c", "nohup sleep 305 >/dev/null 2>&1 &")
+    began = time.monotonic()
+    assert await sandbox.stop_org(spec.org_id) == 1
+    assert time.monotonic() - began < 5
+
+    def running(session):
+        return subprocess.run(
+            ["docker", "ps", "-q", "--filter", f"name=codespy-dev-{session}"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.split()
+
+    assert running(spec.session_id) == []
+    assert len(running(other.session_id)) == 1
+    out, _ = await _run(sandbox, other_handle, "echo", "untouched")
+    assert out.strip() == "untouched"
+    # the stopped session starts a fresh container on its next acquire
+    again = await sandbox.acquire(spec)
+    out, _ = await _run(sandbox, again, "echo", "back")
+    assert out.strip() == "back"

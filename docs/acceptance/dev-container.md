@@ -38,3 +38,10 @@ terminal capability, the session's owner and a live session; another sandbox kin
 Tested with a fake service (access rules, shapes, pid guard, conflicts: 3 tests) and, from the earlier slice, the real container
 methods. Not tested end to end through the API against a real container; the audit entry is not tested against the table.
 Still not built from the plan's DE-1: the `sbxd` daemon, lifecycle states, the kill switch within 5 seconds, larger resource defaults.
+
+## Update: kill switch (2026-12-01)
+Engaging an organisation's kill switch now also stops its running dev containers at once: the admin route calls
+`DevContainerSandbox.stop_org`, which closes the server bridges and `docker kill`s every container labelled with that organisation.
+Verified on real Docker: one container stopped in under 5 seconds, another organisation's container untouched, and the stopped
+session gets a fresh container on its next acquire. Journey and security suites (280 tests) pass. The workspaces stay. Not tested:
+the HTTP route against a real container; a switch engaged while a command is mid-flight in the agent loop (the loop already stops at its next step).

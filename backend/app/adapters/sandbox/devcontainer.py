@@ -170,6 +170,25 @@ class DevContainerSandbox(DockerSandbox):
                 self._bridges[sbx.handle_id] = bridge
             return RemoteTarget(token=token, uds=bridge.path)
 
+    async def stop_org(self, org_id: UUID) -> int:
+        """The kill switch: stop every running dev container of an organisation at once; returns how many.
+
+        The workspaces stay (this is a stop, not a release); the next ``acquire`` starts a fresh container.
+        """
+        for (org, _), sbx in list(self._live.items()):
+            if org == org_id:
+                bridge = self._bridges.pop(sbx.handle_id, None)
+                if bridge is not None:
+                    await bridge.stop()
+                self._tokens.pop(sbx.handle_id, None)
+        _, out, _ = await self._run_docker(
+            "ps", "-q", "--filter", f"label={LABEL}.org={org_id}", check=False
+        )
+        ids = out.decode().split()
+        if ids:
+            await self._run_docker("kill", *ids, check=False)
+        return len(ids)
+
     async def release(self, handle: SandboxHandleV1) -> None:
         bridge = self._bridges.pop(handle.id, None)
         if bridge is not None:
