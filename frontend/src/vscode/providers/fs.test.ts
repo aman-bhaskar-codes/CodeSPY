@@ -185,6 +185,12 @@ function memoryApi(
       store.set(path, new TextDecoder().decode(data));
       return { hash: hash(store.get(path)!), revision: 1 };
     },
+    async search() {
+      return { matches: [], truncated: false };
+    },
+    async files() {
+      return { paths: [...store.keys()], truncated: false };
+    },
     async mkdir(path) {
       store.set(`${path}/.gitkeep`, "");
     },

@@ -233,8 +233,31 @@ def _junit(failing: bool) -> str:
     return f'<testsuites><testsuite tests="{tests}" failures="{failures}" time="0.03">{cases}</testsuite></testsuites>'
 
 
+def _grep(request: ExecRequestV1, files: Mapping[str, bytes]) -> ScriptedExec:
+    """The demo's stand-in for ``grep -rnIHZ [-E|-F] [-i] [-w] -e PATTERN -- .`` over the workspace files."""
+    argv = request.argv
+    pattern = argv[argv.index("-e") + 1] if "-e" in argv else ""
+    source = pattern if "-E" in argv else re.escape(pattern)
+    if "-w" in argv:
+        source = rf"\b(?:{source})\b"
+    try:
+        compiled = re.compile(source, re.IGNORECASE if "-i" in argv else 0)
+    except re.error:
+        return ScriptedExec(stderr="grep: invalid regular expression\n", exit_code=2)
+    lines: list[str] = []
+    for path in sorted(files):
+        if path.split("/", 1)[0] == ".git" or b"\x00" in files[path]:
+            continue
+        for number, text in enumerate(files[path].decode("utf-8", "replace").split("\n"), 1):
+            if compiled.search(text):
+                lines.append(f"./{path}\x00{number}:{text}\n")
+    return ScriptedExec(stdout="".join(lines), exit_code=0 if lines else 1)
+
+
 def _run(request: ExecRequestV1, files: Mapping[str, bytes]) -> ScriptedExec:
     """The demo's "tests": they fail while the lifetime is off by one, and pass once the files are fixed."""
+    if request.argv[0] == "grep":
+        return _grep(request, files)
     failing = b"base - 1" in files.get(TOKENS_FILE, b"")
     tally = "1 failed, 2 passed" if failing else "3 passed"
     return ScriptedExec(

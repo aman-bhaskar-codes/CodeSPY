@@ -30,7 +30,27 @@ export interface FsApiOptions {
   fetchImpl?: typeof fetch;
 }
 
+export interface FsSearchOptions {
+  regex: boolean;
+  case: boolean;
+  word: boolean;
+  include: string[];
+  exclude: string[];
+  limit: number;
+}
+export interface FsSearchMatch {
+  path: string;
+  line: number;
+  text: string;
+}
+
 export interface FsApi {
+  search(
+    query: string,
+    options: FsSearchOptions,
+    signal?: AbortSignal,
+  ): Promise<{ matches: FsSearchMatch[]; truncated: boolean }>;
+  files(signal?: AbortSignal): Promise<{ paths: string[]; truncated: boolean }>;
   stat(path: string): Promise<FsStat>;
   dir(path: string): Promise<FsEntry[]>;
   read(path: string): Promise<{ data: Uint8Array; hash: string }>;
@@ -57,9 +77,14 @@ export function createFsApi(options: FsApiOptions): FsApi {
 
   async function call(
     op: string,
-    init: RequestInit & { query?: Record<string, string> },
+    init: RequestInit & {
+      query?: Record<string, string>;
+      params?: URLSearchParams;
+    },
   ): Promise<Response> {
-    const query = new URLSearchParams(init.query ?? {}).toString();
+    const query = (
+      init.params ?? new URLSearchParams(init.query ?? {})
+    ).toString();
     const response = await doFetch(`${base}/${op}${query ? `?${query}` : ""}`, {
       ...init,
       credentials: "same-origin",
@@ -93,6 +118,28 @@ export function createFsApi(options: FsApiOptions): FsApi {
     });
 
   return {
+    async search(query, options, signal) {
+      const params = new URLSearchParams({
+        q: query,
+        regex: String(options.regex),
+        case: String(options.case),
+        word: String(options.word),
+        limit: String(options.limit),
+      });
+      for (const g of options.include) params.append("include", g);
+      for (const g of options.exclude) params.append("exclude", g);
+      const response = await call("search", { signal, params });
+      return (await response.json()) as {
+        matches: FsSearchMatch[];
+        truncated: boolean;
+      };
+    },
+    async files(signal) {
+      return (await (await call("files", { signal })).json()) as {
+        paths: string[];
+        truncated: boolean;
+      };
+    },
     async stat(path) {
       return (await (await call("stat", { query: { path } })).json()) as FsStat;
     },

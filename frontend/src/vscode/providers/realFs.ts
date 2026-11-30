@@ -5,7 +5,11 @@ import {
 import { URI } from "@codingame/monaco-vscode-api/vscode/vs/base/common/uri";
 import { api, request } from "../../api/client";
 import type { InventoryPageV1 } from "../../api/generated/types.gen";
+import { getService } from "@codingame/monaco-vscode-api";
+import { ISearchService } from "@codingame/monaco-vscode-api/vscode/vs/workbench/services/search/common/search.service";
+import { SearchProviderType } from "@codingame/monaco-vscode-api/vscode/vs/workbench/services/search/common/search";
 import { createFsApi } from "./fsApi";
+import { WorkspaceSearchProvider } from "./workspaceSearch";
 import type { NamedSession } from "./sessionLocation";
 import { registerLabelFormatters } from "./labels";
 import type { SnapshotApi } from "./snapshotTree";
@@ -58,11 +62,12 @@ export async function registerSessionFileSystems(
     SNAPSHOT_SCHEME,
     new SnapshotFileSystemProvider(snapshotApi(s), Date.now()),
   );
+  const fsApi = createFsApi({ sessionId: s.sessionId, csrf: s.csrf });
   registerCustomProvider(
     WORKSPACE_SCHEME,
     new WorkspaceFileSystemProvider(
       WORKSPACE_SCHEME,
-      createFsApi({ sessionId: s.sessionId, csrf: s.csrf }),
+      fsApi,
       watchWorkspaceRevisions(s.sessionId),
     ),
   );
@@ -84,6 +89,18 @@ export async function registerSessionFileSystems(
     workspaceUri: URI.from({ scheme: CONFIG_SCHEME, path: WORKSPACE_FILE }),
     afterInitialize: async () => {
       await registerLabelFormatters(SNAPSHOT_SCHEME, WORKSPACE_SCHEME, s);
+      const search = await getService(ISearchService);
+      const provider = new WorkspaceSearchProvider(WORKSPACE_SCHEME, fsApi);
+      search.registerSearchResultProvider(
+        WORKSPACE_SCHEME,
+        SearchProviderType.text,
+        provider,
+      );
+      search.registerSearchResultProvider(
+        WORKSPACE_SCHEME,
+        SearchProviderType.file,
+        provider,
+      );
     },
   };
 }
