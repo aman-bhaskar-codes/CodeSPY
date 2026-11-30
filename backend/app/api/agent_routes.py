@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 from app.api.agent_admin_routes import register_agent_admin_routes
 from app.api.agent_fs_routes import register_fs_routes
 from app.api.preferences_routes import register_preferences_routes
+from app.api.remote_gateway import NoRemoteTargets, RemoteTargets, register_remote_gateway
 from app.api.terminal_route import register_terminal_route
 from app.api.usage_routes import register_usage_routes
 from app.contracts.agent_session import (
@@ -65,6 +66,7 @@ def register_agent_routes(
     commands: AgentCommands | None = None,
     principal: Callable[[Request], Awaitable[UUID]] | None = None,
     origin: str | None = None,
+    remote_targets: RemoteTargets | None = None,
 ) -> AgentSessionService:
     service = AgentSessionService(
         factory,
@@ -224,6 +226,12 @@ def register_agent_routes(
         register_terminal_route(
             app,
             TerminalService(commands),
+            resource_context=resource_context,
+            origin=origin,
+        )
+        register_remote_gateway(
+            app,
+            remote_targets or NoRemoteTargets(),
             resource_context=resource_context,
             origin=origin,
         )

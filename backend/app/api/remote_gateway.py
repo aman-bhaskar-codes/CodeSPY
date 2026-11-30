@@ -1,0 +1,265 @@
+# ruff: noqa: E501
+"""The session gateway: the only way a browser reaches the VS Code server in a session's dev container (DE-2).
+
+``/api/v1/agent-sessions/{id}/remote/{quality}-{commit}/{path}`` is forwarded over HTTP and WebSocket to the
+server in the session's container. The gateway does the checking the server cannot:
+
+* the person is signed in, owns the session (the usual tenant checks) and holds ``agent_terminal``;
+* a WebSocket handshake (it carries cookies from any page) and every write must come from this
+  application's own origin;
+* the server's connection token is added here and never reaches the browser: the browser's cookies,
+  authorisation header and any ``tkn`` it sent are dropped, the server's ``Set-Cookie`` and any token
+  in a redirect are removed;
+* at most ``MAX_SOCKETS`` open WebSockets per session, closed after ``idle_s`` without a frame.
+
+Where the server runs is a ``RemoteTargets`` question: ``None`` means no dev environment is ready, and the
+workbench falls back to the built-in providers (HTTP 409, or a close with code 4409).
+"""
+
+import asyncio
+import contextlib
+import re
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from typing import Protocol
+from urllib.parse import parse_qsl, urlencode
+from uuid import UUID
+
+import httpx
+import websockets
+from app.domain.errors import PersistenceError
+from app.domain.scope import TenantContext
+from app.models.agent_tables import agent_sessions
+from app.security.capabilities import Capability, require
+from fastapi import FastAPI, HTTPException, Request, WebSocket
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+from starlette.background import BackgroundTask
+
+MAX_SOCKETS = 8
+IDLE_SECONDS = 30 * 60
+MAX_REQUEST_BYTES = 8 * 1024 * 1024
+CLOSE_REFUSED = 1008
+CLOSE_UNAVAILABLE = 4409
+VERSION = re.compile(r"^[a-z]+-[0-9a-f]{7,40}$")
+HOP = {
+    "connection",
+    "keep-alive",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "te",
+    "trailers",
+    "transfer-encoding",
+    "upgrade",
+    "content-length",
+    "host",
+}
+# Never forwarded to the server (they identify the person to CodeSPY) or sent back to the browser.
+DROP_REQUEST = HOP | {"cookie", "authorization", "origin", "referer", "x-csrf-token", "forwarded"}
+DROP_RESPONSE = HOP | {"set-cookie", "set-cookie2"}
+
+
+@dataclass(frozen=True)
+class RemoteTarget:
+    host: str
+    port: int
+    token: str = field(repr=False)
+
+
+class RemoteTargets(Protocol):
+    async def resolve(self, ctx: TenantContext, session_id: UUID) -> RemoteTarget | None: ...
+
+
+class NoRemoteTargets:
+    """No dev environment is available (the default until one is wired)."""
+
+    async def resolve(self, ctx: TenantContext, session_id: UUID) -> RemoteTarget | None:
+        return None
+
+
+def _query(raw: str, token: str) -> str:
+    kept = [(k, v) for k, v in parse_qsl(raw, keep_blank_values=True) if k.lower() != "tkn"]
+    return urlencode([*kept, ("tkn", token)])
+
+
+def _scrub_location(value: str) -> str:
+    """Drop the connection token from a redirect before it can reach the browser."""
+    return re.sub(r"([?&])tkn=[^&#]*&?", r"\1", value).rstrip("?&")
+
+
+def register_remote_gateway(
+    app: FastAPI,
+    targets: RemoteTargets,
+    *,
+    resource_context: Callable[..., Awaitable[TenantContext]],
+    origin: str | None,
+    client: httpx.AsyncClient | None = None,
+    max_sockets: int = MAX_SOCKETS,
+    idle_s: float = IDLE_SECONDS,
+) -> None:
+    def new_client() -> httpx.AsyncClient:
+        # One client per request unless one is injected: a client belongs to one event loop.
+        return client or httpx.AsyncClient(
+            timeout=httpx.Timeout(30.0, connect=5.0), follow_redirects=False
+        )
+
+    sockets: dict[UUID, int] = {}
+    base = "/api/v1/agent-sessions/{session_id}/remote/{version}/{path:path}"
+
+    def refused(status: int, code: str) -> JSONResponse:
+        return JSONResponse(status_code=status, content={"code": code})
+
+    async def authorize(
+        request: Request, session_id: UUID, *, write: bool
+    ) -> tuple[TenantContext, RemoteTarget] | JSONResponse:
+        try:
+            ctx = await resource_context(request, agent_sessions, session_id, write=write)
+            require(ctx, Capability.AGENT_TERMINAL)
+        except (HTTPException, PersistenceError):
+            return refused(404, "resource_unavailable")
+        target = await targets.resolve(ctx, session_id)
+        if target is None:
+            return refused(409, "dev_environment_unavailable")
+        return ctx, target
+
+    async def forward(
+        request: Request, session_id: UUID, version: str, path: str, write: bool
+    ) -> Response:
+        if not VERSION.match(version):
+            return refused(404, "resource_unavailable")
+        if write and (origin is None or request.headers.get("origin") != origin):
+            return refused(403, "origin_refused")
+        found = await authorize(request, session_id, write=write)
+        if isinstance(found, JSONResponse):
+            return found
+        _, target = found
+        body = b""
+        if write:
+            body = await request.body()
+            if len(body) > MAX_REQUEST_BYTES:
+                return refused(413, "too_large")
+        url = f"http://{target.host}:{target.port}/{version}/{path}"
+        headers = {k: v for k, v in request.headers.items() if k.lower() not in DROP_REQUEST}
+        http = new_client()
+        try:
+            upstream = await http.send(
+                http.build_request(
+                    request.method,
+                    url,
+                    params=_query(request.url.query, target.token),
+                    headers=headers,
+                    content=body or None,
+                ),
+                stream=True,
+            )
+        except httpx.HTTPError:
+            if http is not client:
+                await http.aclose()
+            return refused(502, "dev_environment_unreachable")
+
+        async def close() -> None:
+            await upstream.aclose()
+            if http is not client:
+                await http.aclose()
+
+        out = {k: v for k, v in upstream.headers.items() if k.lower() not in DROP_RESPONSE}
+        if "location" in out:
+            out["location"] = _scrub_location(out["location"])
+        return StreamingResponse(
+            upstream.aiter_raw(),
+            status_code=upstream.status_code,
+            headers=out,
+            background=BackgroundTask(close),
+        )
+
+    @app.get(base)
+    async def remote_get(request: Request, session_id: UUID, version: str, path: str) -> Response:
+        return await forward(request, session_id, version, path, write=False)
+
+    @app.post(base)
+    async def remote_post(request: Request, session_id: UUID, version: str, path: str) -> Response:
+        return await forward(request, session_id, version, path, write=True)
+
+    @app.websocket(base)
+    async def remote_socket(ws: WebSocket, session_id: UUID, version: str, path: str) -> None:
+        if (origin is not None and ws.headers.get("origin") != origin) or not VERSION.match(
+            version
+        ):
+            await ws.close(code=CLOSE_REFUSED)
+            return
+        handshake = Request({**ws.scope, "type": "http", "method": "GET"})
+        found = await authorize(handshake, session_id, write=True)
+        if isinstance(found, JSONResponse):
+            await ws.close(code=CLOSE_UNAVAILABLE if found.status_code == 409 else CLOSE_REFUSED)
+            return
+        _, target = found
+        if sockets.get(session_id, 0) >= max_sockets:
+            await ws.close(code=4429)
+            return
+        sockets[session_id] = sockets.get(session_id, 0) + 1
+        try:
+            query = _query(ws.url.query, target.token)
+            uri = f"ws://{target.host}:{target.port}/{version}/{path}?{query}"
+            try:
+                upstream = await websockets.connect(
+                    uri, max_size=16 * 1024 * 1024, open_timeout=10, subprotocols=None
+                )
+            except (OSError, websockets.WebSocketException, TimeoutError):
+                await ws.close(code=CLOSE_UNAVAILABLE)
+                return
+            await ws.accept()
+            with contextlib.suppress(asyncio.CancelledError):
+                await _pump(ws, upstream, idle_s)
+        finally:
+            sockets[session_id] -= 1
+            if sockets[session_id] <= 0:
+                sockets.pop(session_id, None)
+
+
+async def _pump(ws: WebSocket, upstream: websockets.ClientConnection, idle_s: float) -> None:
+    """Copy frames both ways until either side closes or nothing moves for ``idle_s``."""
+    activity = asyncio.Event()
+
+    async def to_server() -> None:
+        while True:
+            message = await ws.receive()
+            if message["type"] == "websocket.disconnect":
+                return
+            activity.set()
+            data = message.get("bytes")
+            await upstream.send(data if data is not None else (message.get("text") or ""))
+
+    async def to_browser() -> None:
+        async for frame in upstream:
+            activity.set()
+            if isinstance(frame, bytes):
+                await ws.send_bytes(frame)
+            else:
+                await ws.send_text(frame)
+
+    async def watchdog() -> None:
+        while True:
+            activity.clear()
+            try:
+                await asyncio.wait_for(activity.wait(), timeout=idle_s)
+            except TimeoutError:
+                return
+
+    tasks = [asyncio.create_task(c()) for c in (to_server, to_browser, watchdog)]
+    try:
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        with contextlib.suppress(Exception):
+            await upstream.close()
+        with contextlib.suppress(Exception):
+            await ws.close()
+
+
+__all__ = [
+    "NoRemoteTargets",
+    "RemoteTarget",
+    "RemoteTargets",
+    "register_remote_gateway",
+]

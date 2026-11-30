@@ -1,0 +1,241 @@
+"""The session gateway against a real upstream server (HTTP and WebSocket), no database."""
+
+import socket
+import threading
+import time
+from uuid import uuid4
+
+import httpx
+import pytest
+import uvicorn
+from app.api.remote_gateway import RemoteTarget, register_remote_gateway
+from app.domain.scope import OrgRole, TenantContext
+from fastapi import FastAPI, HTTPException, Request, WebSocket
+from fastapi.responses import JSONResponse, RedirectResponse
+from starlette.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+TOKEN = "t0ken-SECRET-value"
+ORIGIN = "http://app.test"
+V = "stable-0123abc"
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _upstream() -> FastAPI:
+    app = FastAPI()
+
+    @app.get("/" + V + "/echo")
+    async def echo(request: Request) -> JSONResponse:
+        response = JSONResponse(
+            {"tkn": request.query_params.getlist("tkn"), "headers": dict(request.headers)}
+        )
+        response.set_cookie("vscode-tkn", TOKEN)
+        return response
+
+    @app.post("/" + V + "/post")
+    async def post(request: Request) -> dict[str, int]:
+        return {"bytes": len(await request.body())}
+
+    @app.get("/" + V + "/redirect")
+    async def redirect() -> RedirectResponse:
+        return RedirectResponse(f"/{V}/next?tkn={TOKEN}&x=1")
+
+    @app.websocket("/" + V + "/sock")
+    async def sock(ws: WebSocket) -> None:
+        if ws.query_params.get("tkn") != TOKEN:
+            await ws.close(code=1008)
+            return
+        await ws.accept()
+        try:
+            while True:
+                message = await ws.receive()
+                if message["type"] == "websocket.disconnect":
+                    return
+                if message.get("bytes") is not None:
+                    await ws.send_bytes(message["bytes"][::-1])
+                else:
+                    await ws.send_text("echo:" + message["text"])
+        except Exception:  # noqa: BLE001, S110
+            return
+
+    return app
+
+
+@pytest.fixture(scope="module")
+def upstream_port():
+    port = _free_port()
+    server = uvicorn.Server(uvicorn.Config(_upstream(), port=port, log_level="error"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    for _ in range(100):
+        if server.started:
+            break
+        time.sleep(0.05)
+    yield port
+    server.should_exit = True
+    thread.join(5)
+
+
+class Targets:
+    def __init__(self, port):
+        self.port = port
+        self.up = True
+
+    async def resolve(self, ctx, session_id):
+        return RemoteTarget("127.0.0.1", self.port, TOKEN) if self.up else None
+
+
+def _gateway(port, *, role=OrgRole.MEMBER, signed_in=True, **kw):
+    app = FastAPI()
+    sessions: dict = {}
+
+    async def resource_context(request, table, session_id, *, write=False):
+        if not signed_in:
+            raise HTTPException(401)
+        return TenantContext(org_id=uuid4(), principal_id=uuid4(), role=role)
+
+    targets = Targets(port)
+    register_remote_gateway(app, targets, resource_context=resource_context, origin=ORIGIN, **kw)
+    return app, targets, sessions
+
+
+def _url(sid, path="echo", version=V):
+    return f"/api/v1/agent-sessions/{sid}/remote/{version}/{path}"
+
+
+def test_http_adds_the_token_and_drops_what_identifies_the_person(upstream_port):
+    app, _, _ = _gateway(upstream_port)
+    client = TestClient(app)
+    sid = uuid4()
+    r = client.get(
+        _url(sid) + "?tkn=browser-chosen&a=1",
+        headers={
+            "Cookie": "codespy_session=secret",
+            "Authorization": "Bearer abc",
+            "X-CSRF-Token": "c",
+        },
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["tkn"] == [TOKEN]  # the browser's own tkn was replaced
+    seen = {k.lower() for k in body["headers"]}
+    assert not {"cookie", "authorization", "x-csrf-token"} & seen
+    assert "set-cookie" not in {k.lower() for k in r.headers}
+    assert TOKEN not in r.headers.get("location", "") and TOKEN not in str(dict(r.headers))
+
+
+def test_a_redirect_does_not_carry_the_token_to_the_browser(upstream_port):
+    app, _, _ = _gateway(upstream_port)
+    r = TestClient(app).get(_url(uuid4(), "redirect"), follow_redirects=False)
+    assert r.status_code in (302, 307)
+    assert "tkn" not in r.headers["location"] and "x=1" in r.headers["location"]
+
+
+def test_a_post_needs_this_applications_origin(upstream_port):
+    app, _, _ = _gateway(upstream_port)
+    client = TestClient(app)
+    assert client.post(_url(uuid4(), "post"), content=b"x").status_code == 403
+    assert (
+        client.post(
+            _url(uuid4(), "post"), content=b"x", headers={"Origin": "http://evil.test"}
+        ).status_code
+        == 403
+    )
+    ok = client.post(_url(uuid4(), "post"), content=b"abc", headers={"Origin": ORIGIN})
+    assert ok.status_code == 200 and ok.json() == {"bytes": 3}
+
+
+def test_not_signed_in_wrong_role_unready_and_bad_version_are_refused(upstream_port):
+    sid = uuid4()
+    anon, _, _ = _gateway(upstream_port, signed_in=False)
+    assert TestClient(anon).get(_url(sid)).status_code == 404
+    viewer, _, _ = _gateway(upstream_port, role=OrgRole.VIEWER)
+    assert TestClient(viewer).get(_url(sid)).status_code == 404  # no agent_terminal capability
+    app, targets, _ = _gateway(upstream_port)
+    client = TestClient(app)
+    assert client.get(_url(sid, version="..%2f")).status_code in (404, 422)
+    assert client.get(_url(sid, version="NOPE")).status_code == 404
+    targets.up = False
+    refused = client.get(_url(sid))
+    assert refused.status_code == 409 and refused.json()["code"] == "dev_environment_unavailable"
+
+
+def test_an_unreachable_server_is_a_502_without_details():
+    app, _, _ = _gateway(_free_port())
+    r = TestClient(app).get(_url(uuid4()))
+    assert r.status_code == 502 and r.json() == {"code": "dev_environment_unreachable"}
+
+
+def test_websocket_frames_pass_both_ways_and_the_token_is_added(upstream_port):
+    app, _, _ = _gateway(upstream_port)
+    client = TestClient(app)
+    with client.websocket_connect(_url(uuid4(), "sock"), headers={"Origin": ORIGIN}) as ws:
+        ws.send_text("hi")
+        assert ws.receive_text() == "echo:hi"
+        ws.send_bytes(b"abc")
+        assert ws.receive_bytes() == b"cba"
+
+
+def test_websocket_from_another_origin_or_without_a_session_is_refused(upstream_port):
+    app, targets, _ = _gateway(upstream_port)
+    client = TestClient(app)
+    for headers in ({"Origin": "http://evil.test"}, {}):
+        with pytest.raises(WebSocketDisconnect) as stop:
+            with client.websocket_connect(_url(uuid4(), "sock"), headers=headers):
+                pass
+        assert stop.value.code == 1008
+    targets.up = False
+    with pytest.raises(WebSocketDisconnect) as stop:
+        with client.websocket_connect(_url(uuid4(), "sock"), headers={"Origin": ORIGIN}):
+            pass
+    assert stop.value.code == 4409
+    anon, _, _ = _gateway(upstream_port, signed_in=False)
+    with pytest.raises(WebSocketDisconnect) as stop:
+        with TestClient(anon).websocket_connect(_url(uuid4(), "sock"), headers={"Origin": ORIGIN}):
+            pass
+    assert stop.value.code == 1008
+
+
+def test_a_session_may_hold_only_so_many_sockets_and_the_count_is_released(upstream_port):
+    app, _, _ = _gateway(upstream_port, max_sockets=2)
+    client = TestClient(app)
+    sid = uuid4()
+    url = _url(sid, "sock")
+    with client.websocket_connect(url, headers={"Origin": ORIGIN}) as a:
+        with client.websocket_connect(url, headers={"Origin": ORIGIN}) as b:
+            with pytest.raises(WebSocketDisconnect) as stop:
+                with client.websocket_connect(url, headers={"Origin": ORIGIN}):
+                    pass
+            assert stop.value.code == 4429
+            b.send_text("x")
+            assert b.receive_text() == "echo:x"
+        a.send_text("y")
+        assert a.receive_text() == "echo:y"
+    time.sleep(0.3)
+    with client.websocket_connect(url, headers={"Origin": ORIGIN}) as again:  # the slots came back
+        again.send_text("z")
+        assert again.receive_text() == "echo:z"
+
+
+def test_an_idle_socket_is_closed(upstream_port):
+    app, _, _ = _gateway(upstream_port, idle_s=0.5)
+    client = TestClient(app)
+    with client.websocket_connect(_url(uuid4(), "sock"), headers={"Origin": ORIGIN}) as ws:
+        with pytest.raises(WebSocketDisconnect):
+            ws.receive_text()  # nothing is sent, the gateway closes after the idle time
+
+
+def test_a_large_post_is_refused(upstream_port):
+    app, _, _ = _gateway(upstream_port)
+    r = TestClient(app).post(
+        _url(uuid4(), "post"), content=b"0" * (8 * 1024 * 1024 + 1), headers={"Origin": ORIGIN}
+    )
+    assert r.status_code == 413
+
+
+_ = httpx  # the gateway's client type

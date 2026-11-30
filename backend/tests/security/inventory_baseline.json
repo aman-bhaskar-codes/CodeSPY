@@ -325,6 +325,27 @@
       "path": "/api/v1/agent-sessions/{session_id}/patches/{patch_id}"
     },
     {
+      "capability": "agent_terminal",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/agent-sessions/{session_id}/remote/{version}/{path:path}"
+    },
+    {
+      "capability": "agent_terminal",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/agent-sessions/{session_id}/remote/{version}/{path:path}"
+    },
+    {
+      "capability": "agent_terminal",
+      "method": "WS",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/agent-sessions/{session_id}/remote/{version}/{path:path}"
+    },
+    {
       "capability": "repo_read",
       "method": "GET",
       "mutation": false,
