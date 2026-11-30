@@ -263,7 +263,7 @@ class DockerSandbox:
         last = {"size": baseline}
 
         async def kill() -> None:
-            await self._run_docker("kill", name, check=False)
+            await self._kill(sbx, name)
 
         async def disk_exceeded() -> bool:
             try:
@@ -276,7 +276,7 @@ class DockerSandbox:
 
         async def after() -> None:
             sbx.running.discard(name)
-            await self._run_docker("rm", "-f", name, check=False)
+            await self._discard(sbx, name)
             if not sbx.released:
                 async with sbx.lock:
                     await self._sync_revision(sbx)
@@ -328,7 +328,7 @@ class DockerSandbox:
             return
         sbx.released = True
         for name in list(sbx.running):
-            await self._run_docker("kill", name, check=False)
+            await self._kill(sbx, name)
         await asyncio.to_thread(self._destroy, sbx)
 
     async def reap(self) -> None:
@@ -404,7 +404,7 @@ class DockerSandbox:
             for task in pumps:
                 task.cancel()
             if proc.returncode is None:
-                await self._run_docker("kill", name, check=False)
+                await self._kill(sbx, name)
                 with contextlib.suppress(ProcessLookupError):
                     proc.kill()
                 await proc.wait()
@@ -461,7 +461,7 @@ class DockerSandbox:
                 last = size
                 pause = min(max(DISK_POLL_SECONDS_MIN, 4 * (time.monotonic() - began)), 2.0)
             if verdict:
-                await self._run_docker("kill", name, check=False)
+                await self._kill(sbx, name)
                 return
 
     def _run_args(self, sbx: _Sandbox, name: str, request: ExecRequestV1, cwd: str) -> list[str]:
@@ -527,6 +527,14 @@ class DockerSandbox:
         return [*args, sbx.spec.image, *request.argv]
 
     # --- internals -----------------------------------------------------------------------------
+
+    async def _kill(self, sbx: _Sandbox, name: str) -> None:
+        """Stop one command; a dev container stops only that command, not itself."""
+        await self._run_docker("kill", name, check=False)
+
+    async def _discard(self, sbx: _Sandbox, name: str) -> None:
+        """Remove what a finished terminal left behind."""
+        await self._run_docker("rm", "-f", name, check=False)
 
     @staticmethod
     def _safe_total(sbx: _Sandbox) -> int:

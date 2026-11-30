@@ -22,6 +22,7 @@ from uuid import uuid4
 from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.adapters.sandbox.devcontainer import DevContainerSandbox
 from app.adapters.sandbox.docker import DockerSandbox
 from app.contracts.workspace import SnapshotRefV1
 from app.ports.agent_model import AgentModelPort
@@ -61,6 +62,9 @@ class AgentRuntimeSettings:
     retention: AgentRetention = field(default_factory=AgentRetention)
     #: Offer the graph tools and their prompt (``AGENT_KNOWLEDGE_GRAPH=1``); off until measured.
     knowledge_graph: bool = False
+    #: ``per_command`` starts a container for each command; ``dev_container`` keeps one per session
+    #: (``AGENT_SANDBOX_MODE=dev_container``, DE-1) so a person's processes outlive a command.
+    sandbox_mode: Literal["per_command", "dev_container"] = "per_command"
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "AgentRuntimeSettings":
@@ -77,6 +81,9 @@ class AgentRuntimeSettings:
         root = env.get("AGENT_SANDBOX_ROOT", "")
         if not root or not Path(root).is_absolute():
             raise SettingsError("AGENT_SANDBOX_ROOT must be an absolute path")
+        mode = env.get("AGENT_SANDBOX_MODE", "per_command")
+        if mode not in ("per_command", "dev_container"):
+            raise SettingsError("AGENT_SANDBOX_MODE must be per_command or dev_container")
         model = env.get("AGENT_MODEL", "gemini")
         if model not in ("gemini", "scripted"):
             raise SettingsError("AGENT_MODEL must be gemini or scripted")
@@ -116,6 +123,7 @@ class AgentRuntimeSettings:
             limits=limits,
             retention=retention,
             knowledge_graph=env.get("AGENT_KNOWLEDGE_GRAPH") == "1",
+            sandbox_mode=mode,  # type: ignore[arg-type]
         )
 
 
@@ -164,7 +172,10 @@ def build_agent_runtime(
     limits = LimitService(worker_factory, settings.limits, UsageRecorder())
     if sandbox is None:
         settings.sandbox_root.mkdir(parents=True, exist_ok=True, mode=0o700)
-        sandbox = DockerSandbox(
+        sandbox_class = (
+            DevContainerSandbox if settings.sandbox_mode == "dev_container" else DockerSandbox
+        )
+        sandbox = sandbox_class(
             settings.sandbox_root,
             AdmittedSnapshotFiles(worker_factory, reader),
             image=settings.sandbox_image,

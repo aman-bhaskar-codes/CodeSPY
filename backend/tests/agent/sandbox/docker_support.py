@@ -38,10 +38,10 @@ requires_docker = pytest.mark.skipif(
 class Harness:
     """A DockerSandbox over a temporary root, with every container it starts removed afterwards."""
 
-    def __init__(self, snapshots, **kw):
+    def __init__(self, snapshots, cls=DockerSandbox, **kw):
         self.root = Path(tempfile.mkdtemp(prefix="codespy-sbx-"))
         self.marker = uuid4().hex
-        self.sandbox = DockerSandbox(
+        self.sandbox = cls(
             self.root, MappingSnapshots(snapshots), image=IMAGE, marker=self.marker, **kw
         )
 

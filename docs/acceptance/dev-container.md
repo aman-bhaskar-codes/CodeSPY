@@ -1,0 +1,32 @@
+# DE-1: long-lived dev container (first slice)
+
+Status: **partial** (2026-11-30). Code: `backend/app/adapters/sandbox/devcontainer.py`, hooks in `docker.py`, setting
+`AGENT_SANDBOX_MODE=dev_container` (default `per_command`, so nothing changes unless chosen).
+
+## What was built
+`DevContainerSandbox` extends `DockerSandbox`: `acquire` starts one container per session (`codespy-dev-<session>`, same
+flags as before: no network, read-only root, non-root, all capabilities dropped, memory, cpu and pid limits, tmpfs
+`/tmp` and home, workspace bind-mounted). Every command and terminal is a `docker exec` into it. A command is killed by
+its process tree (found through `/proc`), never the container; a timeout therefore leaves the person's own background
+processes alone. New methods `processes(handle)` and `kill_process(handle, pid)`. `release` removes the container.
+Files, revisions, checkpoints, disk quota stay on the host workspace as before.
+
+## Verified (real Docker, `CODESPY_SANDBOX_IMAGE=codespy-sandbox:dev`)
+- The shared sandbox contract suite passes on the new adapter (45 tests with the extra ones below; the old Docker
+  contract, isolation and terminal suites still pass: 160 tests in `tests/agent/sandbox`).
+- One container serves successive commands; a `nohup` process outlives its command, is listed, seen by a later command,
+  and killed through `kill_process`.
+- A timeout kills the command and its children but keeps another background process and the container.
+- Container flags: network `none`, read-only root, pids limit equals the spec, `CapDrop ALL`, non-root uid.
+- A fork loop is contained by the pids cap and the container stays usable.
+- `release` removes the container. No containers are left after the suites.
+- Lint, format, mypy, security inventory baseline unchanged; unit tests for the setting.
+
+## Not done (differs from the plan's DE-1)
+- **No `codespy-sbxd` daemon and no Unix-socket protocol.** `docker exec` gives the same persistence locally; the daemon
+  is still needed for the hosted Fargate tier (HB-4). The plan's files/hashes/archive operations over the daemon are not built.
+- Agent `run_command`/`run_tests` use the new adapter only when the setting is on; the old `DockerSandbox` is not removed.
+- Kill switch within 5 s, the lifecycle states (idle, suspend), the 8-hour cap, the larger resource defaults (2 vCPU, 4 GiB,
+  20 GiB), the persistent home and the `processes` API routes for the Ports view are not built.
+- The interactive terminal path (`open_terminal`) inherits the exec form but has no dev-container test of its own.
+- A command's leftover processes now outlive it by design (the port's old "do not outlive it" rule is not asserted for this adapter).

@@ -1,6 +1,6 @@
 # ADR 0014: Dev environment: one container per session with a VS Code server
 
-Status: **Proposed** (needs owner acceptance; O68 and the spike are open)
+Status: **Accepted** by the owner on 2026-11-30 (source build of the server at the library commit; pin-to-1.143 is the fallback)
 Date: 2026-11-30
 Plan: `.local/plans/dev-environment-terminal-plan.md` (P23), phase DE-0
 
