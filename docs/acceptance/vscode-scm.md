@@ -1,7 +1,7 @@
 # VSC-9: Source Control for the session workspace
 
 Status: **partial**. Source Control shows what the session changed against the snapshot it started from, and each change opens VS Code's own diff; the agent's problems appear in the Problems panel.
-The Timeline of checkpoints, commit and publish are not built.
+The Timeline shows the session's checkpoints per file with Restore; commit and publish are not built.
 
 ## Backend
 - `GET /api/v1/agent-sessions/{id}/fs/changes`: files added (`A`), modified (`M`) or deleted (`D`) against the snapshot the session started from, using the same base-files port the
@@ -33,8 +33,17 @@ Opening `tokens.py` showed VS Code's diff editor with the original `ttl = base -
   until the fix above; after the fix and a reload the status bar showed 0 errors. Tests: 3 for the grouping, and the problems test.
 - The test report names no line, so entries show at line 1.
 
+## Timeline "CodeSPY Checkpoints" (added)
+- `timeline/items.ts`, `timelineProvider.ts`: the Timeline view for a workspace file lists each revision of the session that changed it, newest first, named by the agent's checkpoint ("After applying 3 hunk(s)") or by who
+  made it ("Agent edit", "Your save"), with "revision N · restore point" and the time. A revision is a restore point when its checkpoint can be found, by the revision event's own id or by the checkpoint event that names
+  that revision (the agent's checkpoint event follows the revision event, so the second case is the usual one: found while driving it live; a test covers it). Revisions gained a timestamp from the event.
+- Choosing a restore point opens **Restore checkpoint** with three choices (Files, Conversation, Files and conversation, each with a plain description), then a modal confirmation, then the existing restore request.
+- Driven live: after the agent applied its change, `tokens.py`'s Timeline showed "After applying 3 hunk(s) · revision 1 · restore point · 1 min"; choosing it, picking Files and confirming recorded `checkpoint.restored` (`cp1`, `files`) in the session's events.
+- Not seen: a restore that actually changes the file (the checkpoint chosen was the current state), and the Conversation and Files-and-conversation choices; an entry that is not a restore point (clicking it does nothing).
+- Tests: 5 for the entries and signature; the whole frontend suite, typecheck and lint pass.
+
 ## Not done
-- The Timeline "CodeSPY Checkpoints" provider with Restore; commit and Publish Branch.
+- Commit and Publish Branch.
 - The editor gutter's quick-diff markers were not looked at live (the provider is registered, the diff editor was).
 - Opening a deleted or added file's command, and reverting a change from Source Control, were not tried.
 - The agent journey in the browser did not run in this check (the message did not send from my script), so the changes came from direct writes; the agent's own writes use the same route and event.

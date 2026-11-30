@@ -117,6 +117,8 @@ export interface RevisionView {
   author: "agent" | "user";
   changedPaths: string[];
   checkpointId: string | null;
+  /** When the server recorded it (ms since the epoch), if the event said. */
+  at?: number;
 }
 
 export interface TerminalView {

@@ -378,6 +378,9 @@ function apply(view: AgentViewModel, event: KnownAgentEvent): AgentViewModel {
             author: p.author,
             changedPaths: p.changed_paths ?? [],
             checkpointId: p.checkpoint_id ?? null,
+            at: Number.isFinite(Date.parse(event.ts))
+              ? Date.parse(event.ts)
+              : undefined,
           },
         ],
       };
