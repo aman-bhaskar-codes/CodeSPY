@@ -7,7 +7,9 @@ import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import { createAgentCommands } from "../../features/agent/commands";
 import { AgentPanel } from "../../features/agent/panel/AgentPanel";
-import { AgentConnector, AgentPanelSlot } from "../../features/agent/slots";
+import { AgentPanelSlot } from "../../features/agent/slots";
+import { OpenSourceContext } from "../../features/agent/panel/openSource";
+import { openInWorkbench } from "./openInWorkbench";
 import { sessionFromLocation } from "../providers/sessionLocation";
 import type { AgentCommands } from "../../features/agent/commands";
 import { foldEvents } from "../../features/agent/state/reduceAgentEvent";
@@ -74,9 +76,10 @@ function ConnectedAgent({ sessionId }: { sessionId: string }) {
     );
   return (
     <>
-      <AgentConnector sessionId={sessionId} />
       {commands ? (
-        <AgentPanelSlot sessionId={sessionId} commands={commands} />
+        <OpenSourceContext.Provider value={openInWorkbench}>
+          <AgentPanelSlot sessionId={sessionId} commands={commands} />
+        </OpenSourceContext.Provider>
       ) : null}
     </>
   );

@@ -13,6 +13,8 @@ import { createIndexedDBProviders } from "@codingame/monaco-vscode-files-service
 import * as vscode from "vscode";
 import "./views/agentView";
 import "./views/sessionsView";
+import "./views/agentPanels";
+import { startSessionConnector } from "./views/sessionConnector";
 import "./editors/reportEditor";
 import { registerCore } from "./extension";
 import { workbenchOptions } from "./workbenchConfig";
@@ -141,6 +143,7 @@ async function start(container: HTMLElement, options: { chat?: boolean }) {
   );
 
   await afterInitialize();
+  if (named) startSessionConnector(named.sessionId);
   await startPreferenceSync(preferences);
   chat?.registerAgentParticipant();
   const core = registerCore();
