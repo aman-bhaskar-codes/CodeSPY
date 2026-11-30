@@ -27,3 +27,9 @@ security inventory baseline updated for the three new routes (GET, POST, WebSock
 - A WebSocket through the gateway to the real server was accepted but the VS Code handshake itself was not driven.
 - Audit events `remote.connected` / `remote.disconnected` and the rate class `stream` are not wired.
 - No Playwright test that searches every browser-visible response for the token; the REH-crash-restart test is not written.
+
+## Source fetch for the server build (2026-11-30)
+Code - OSS was fetched shallowly at the workbench library's commit `c4453f8ea430795f941c1b2ff6c9321135a74a02` into
+`work/vscode-src` (ignored by git, 445 MB); its `package.json` version is 1.145.2, matching the library. The build was not
+started: a Linux server must be built in a Linux container (the native modules must be Linux ones), Docker Desktop here has
+4 GB of memory (the build needs about 8 GB), and it needs a base image pull plus the repository's npm dependencies.
