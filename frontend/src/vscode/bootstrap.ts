@@ -24,6 +24,9 @@ import { registerSessionFileSystems } from "./providers/realFs";
 import { sessionFromLocation } from "./providers/sessionLocation";
 import { api } from "../api/client";
 import { registerOpenFolderCommands } from "./open/commands";
+import { realPreferencesApi } from "./preferences/api";
+import { startPreferenceSync } from "./preferences/wire";
+import { initialContent, loadInitial } from "./preferences/sync";
 import { buildServices } from "./services";
 import { Worker } from "./fakeWorker";
 
@@ -111,7 +114,21 @@ async function start(container: HTMLElement, options: { chat?: boolean }) {
     },
   } as typeof window.MonacoEnvironment;
 
-  await Promise.all([initUserConfiguration("{}"), initUserKeybindings("[]")]);
+  // The person's settings and keybindings come from the server (VSC-10); unreachable, the browser starts empty and saves nothing.
+  const preferences = await loadInitial(realPreferencesApi());
+  // The server's copy wins once it has one. Before that (revision 0) the file already in this browser is kept, and the
+  // first sync below saves it, so settings made before this existed are not lost.
+  await Promise.all([
+    initUserConfiguration(initialContent("settings", preferences.settings), {
+      overwrite: !preferences.offline && preferences.settings.revision > 0,
+    }),
+    initUserKeybindings(
+      initialContent("keybindings", preferences.keybindings),
+      {
+        overwrite: !preferences.offline && preferences.keybindings.revision > 0,
+      },
+    ),
+  ]);
 
   while (!container.isConnected)
     await new Promise((r) => requestAnimationFrame(r));
@@ -123,6 +140,7 @@ async function start(container: HTMLElement, options: { chat?: boolean }) {
   );
 
   await afterInitialize();
+  await startPreferenceSync(preferences);
   chat?.registerAgentParticipant();
   const core = registerCore();
   await core.getApi();
