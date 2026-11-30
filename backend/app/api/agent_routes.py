@@ -5,6 +5,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from app.api.agent_admin_routes import register_agent_admin_routes
+from app.api.agent_fs_routes import register_fs_routes
 from app.api.terminal_route import register_terminal_route
 from app.api.usage_routes import register_usage_routes
 from app.contracts.agent_session import (
@@ -24,6 +25,7 @@ from app.models.agent_tables import agent_sessions
 from app.services.agent.commands import AgentCommands
 from app.services.agent.event_log import AgentEventLog, Waiter, tail
 from app.services.agent.files import FileError, FileSaveConflict, WorkspaceFiles
+from app.services.agent.fs import WorkspaceFs
 from app.services.agent.sessions import AgentSessionService
 from app.services.agent.terminal import TerminalService
 from fastapi import FastAPI, HTTPException, Request
@@ -197,6 +199,12 @@ def register_agent_routes(
             return JSONResponse(status_code=202, content={})
 
         files = WorkspaceFiles(commands)
+        register_fs_routes(
+            app,
+            WorkspaceFs(files),
+            resource_context=resource_context,
+            json_body=json_body,
+        )
         deps = commands.runner.d
         if principal is not None and deps.audit is not None and deps.kill is not None:
             register_agent_admin_routes(
