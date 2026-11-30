@@ -23,7 +23,8 @@ export function errorCodeFor(
   }
   if (status === 412) return FileSystemProviderErrorCode.Unavailable;
   if (status === 403) return FileSystemProviderErrorCode.NoPermissions;
-  if (status === 413) return FileSystemProviderErrorCode.NoPermissions;
+  // VS Code has a wording and a flow of its own for a file it was refused for size.
+  if (status === 413) return FileSystemProviderErrorCode.FileTooLarge;
   if (status === 422)
     return code === "not_a_directory"
       ? FileSystemProviderErrorCode.FileNotADirectory

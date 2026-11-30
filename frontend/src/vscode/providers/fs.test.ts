@@ -108,7 +108,7 @@ describe("error mapping", () => {
     [409, "is_a_directory", FileSystemProviderErrorCode.FileIsADirectory],
     [412, "workspace_conflict", FileSystemProviderErrorCode.Unavailable],
     [403, "sensitive_path", FileSystemProviderErrorCode.NoPermissions],
-    [413, "file_too_large", FileSystemProviderErrorCode.NoPermissions],
+    [413, "file_too_large", FileSystemProviderErrorCode.FileTooLarge],
     [422, "not_a_directory", FileSystemProviderErrorCode.FileNotADirectory],
     [429, "rate_limited", FileSystemProviderErrorCode.Unavailable],
     [503, "x", FileSystemProviderErrorCode.Unavailable],
