@@ -20,6 +20,9 @@ import {
   WORKSPACE_FILE,
   WORKSPACE_SCHEME,
 } from "./providers/memoryFs";
+import { registerSessionFileSystems } from "./providers/realFs";
+import { sessionFromLocation } from "./providers/sessionLocation";
+import { api } from "../api/client";
 import { buildServices } from "./services";
 import { Worker } from "./fakeWorker";
 
@@ -44,7 +47,28 @@ async function start(container: HTMLElement, options: { chat?: boolean }) {
   const started = performance.now();
   const chat = options.chat ? await import("./chatStack") : null;
   await createIndexedDBProviders(); // where user settings and keybindings live (VSC-2 moves them server-side)
-  await registerFixtureFileSystems();
+  // A session named in the address opens the real workspace and snapshot; otherwise the fixture (tests, spikes).
+  const named = sessionFromLocation(window.location.search);
+  let workspaceUri: vscode.Uri = vscode.Uri.from({
+    scheme: WORKSPACE_SCHEME,
+    path: WORKSPACE_FILE,
+  });
+  if (named) {
+    const [session, repositories] = await Promise.all([
+      api.session(),
+      api.repositories(),
+    ]);
+    const repositoryName =
+      repositories.items.find((r) => r.id === named.repositoryId)
+        ?.display_name ?? "Repository";
+    workspaceUri = (await registerSessionFileSystems({
+      ...named,
+      repositoryName,
+      csrf: () => session.csrf_token,
+    })) as unknown as vscode.Uri;
+  } else {
+    await registerFixtureFileSystems();
+  }
 
   const workers: Partial<Record<string, Worker>> = {
     editorWorkerService: new Worker(
@@ -90,15 +114,7 @@ async function start(container: HTMLElement, options: { chat?: boolean }) {
   await initialize(
     buildServices(chat ? chat.chatServices() : {}),
     container,
-    workbenchOptions(
-      {
-        workspaceUri: vscode.Uri.from({
-          scheme: WORKSPACE_SCHEME,
-          path: WORKSPACE_FILE,
-        }),
-      },
-      LogLevel.Warning,
-    ),
+    workbenchOptions({ workspaceUri }, LogLevel.Warning),
     { userHome: vscode.Uri.file("/") },
   );
 

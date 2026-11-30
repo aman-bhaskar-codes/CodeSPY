@@ -1,0 +1,79 @@
+import {
+  InMemoryFileSystemProvider,
+  registerCustomProvider,
+} from "@codingame/monaco-vscode-files-service-override";
+import { URI } from "@codingame/monaco-vscode-api/vscode/vs/base/common/uri";
+import { api, request } from "../../api/client";
+import type { InventoryPageV1 } from "../../api/generated/types.gen";
+import { createFsApi } from "./fsApi";
+import type { NamedSession } from "./sessionLocation";
+import { registerLabelFormatters } from "./labels";
+import type { SnapshotApi } from "./snapshotTree";
+import { SnapshotFileSystemProvider } from "./snapshotFs";
+import { WorkspaceFileSystemProvider } from "./workspaceFs";
+import { watchWorkspaceRevisions } from "./workspaceWatch";
+
+export const SNAPSHOT_SCHEME = "codespy-snapshot";
+export const WORKSPACE_SCHEME = "codespy-workspace";
+export const CONFIG_SCHEME = "codespy-config";
+export const WORKSPACE_FILE = "/codespy.code-workspace";
+
+export interface RealSession extends NamedSession {
+  repositoryName: string;
+  csrf: () => string;
+}
+
+function snapshotApi(s: RealSession): SnapshotApi {
+  return {
+    async inventory(cursor) {
+      const q = new URLSearchParams({
+        limit: "200",
+        repository_id: s.repositoryId,
+      });
+      if (cursor) q.set("after", cursor);
+      return request<InventoryPageV1>(
+        `/snapshots/${s.snapshotId}/inventory?${q}`,
+      );
+    },
+    async sourceText(fileId) {
+      const view = await api.sourceView(s.repositoryId, s.snapshotId, fileId, {
+        representation: "model_safe",
+      });
+      if (view.is_omitted || view.content_text == null)
+        return { text: null, reason: view.omission_reason ?? "omitted" };
+      return { text: view.content_text };
+    },
+  };
+}
+
+/** Registers the snapshot (read-only) and the session workspace (editable) file systems; returns the workspace file. */
+export async function registerSessionFileSystems(s: RealSession): Promise<URI> {
+  registerCustomProvider(
+    SNAPSHOT_SCHEME,
+    new SnapshotFileSystemProvider(snapshotApi(s), Date.now()),
+  );
+  registerCustomProvider(
+    WORKSPACE_SCHEME,
+    new WorkspaceFileSystemProvider(
+      WORKSPACE_SCHEME,
+      createFsApi({ sessionId: s.sessionId, csrf: s.csrf }),
+      watchWorkspaceRevisions(s.sessionId),
+    ),
+  );
+  const config = new InMemoryFileSystemProvider();
+  await config.writeFile(
+    URI.from({ scheme: CONFIG_SCHEME, path: WORKSPACE_FILE }),
+    new TextEncoder().encode(
+      JSON.stringify({
+        folders: [
+          { name: "Workspace", uri: `${WORKSPACE_SCHEME}:/` },
+          { name: "Snapshot (read-only)", uri: `${SNAPSHOT_SCHEME}:/` },
+        ],
+      }),
+    ),
+    { create: true, overwrite: true, unlock: false, atomic: false },
+  );
+  registerCustomProvider(CONFIG_SCHEME, config);
+  await registerLabelFormatters(SNAPSHOT_SCHEME, WORKSPACE_SCHEME, s);
+  return URI.from({ scheme: CONFIG_SCHEME, path: WORKSPACE_FILE });
+}
