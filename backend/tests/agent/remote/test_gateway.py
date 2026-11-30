@@ -48,6 +48,13 @@ def _upstream() -> FastAPI:
     async def redirect() -> RedirectResponse:
         return RedirectResponse(f"/{V}/next?tkn={TOKEN}&x=1")
 
+    @app.websocket("/" + V + "/auth")
+    async def auth(ws: WebSocket) -> None:
+        await ws.accept()
+        first = await ws.receive()
+        await ws.send_text("saw:" + (first.get("text") or first["bytes"].decode()))
+        await ws.close()
+
     @app.websocket("/" + V + "/sock")
     async def sock(ws: WebSocket) -> None:
         if ws.query_params.get("tkn") != TOKEN:
@@ -273,3 +280,38 @@ def test_a_server_on_a_unix_socket_is_reached_the_same_way():
     finally:
         server.should_exit = True
         thread.join(5)
+
+
+def test_the_placeholder_token_in_the_first_frame_is_replaced_by_the_real_one(upstream_port):
+    app, _, _ = _gateway(upstream_port)
+    client = TestClient(app)
+    for send in ("send_text", "send_bytes"):
+        with client.websocket_connect(_url(uuid4(), "auth"), headers={"Origin": ORIGIN}) as ws:
+            frame = '{"type":"auth","auth":"placeholder","datetime":1}'
+            getattr(ws, send)(frame if send == "send_text" else frame.encode())
+            seen = ws.receive_text()
+        assert TOKEN in seen and "placeholder" not in seen and '"datetime":1' in seen
+    # a first frame that is not an auth message passes through unchanged
+    with client.websocket_connect(_url(uuid4(), "auth"), headers={"Origin": ORIGIN}) as ws:
+        ws.send_text("hello")
+        assert ws.receive_text() == "saw:hello"
+
+
+def test_the_framed_auth_message_the_workbench_sends_is_rewritten_with_a_correct_length(
+    upstream_port,
+):
+    app, _, _ = _gateway(upstream_port)
+    client = TestClient(app)
+    body = b'{"type":"auth","auth":"placeholder","datetime":1}'
+    framed = (
+        b"\x02"
+        + (7).to_bytes(4, "big")
+        + (0).to_bytes(4, "big")
+        + len(body).to_bytes(4, "big")
+        + body
+    )
+    with client.websocket_connect(_url(uuid4(), "auth"), headers={"Origin": ORIGIN}) as ws:
+        ws.send_bytes(framed)
+        seen = ws.receive_text()
+    # the upstream test server echoes the frame as text; it decodes (latin-1 safe) to the rewritten bytes
+    assert TOKEN in seen and "placeholder" not in seen

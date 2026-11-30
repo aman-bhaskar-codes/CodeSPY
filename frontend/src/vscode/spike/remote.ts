@@ -7,10 +7,15 @@ import getTerminalServiceOverride from "@codingame/monaco-vscode-terminal-servic
 import * as vscode from "vscode";
 import { buildServices } from "../services";
 import { productConfiguration } from "../product";
+import {
+  gatewaySocketFactory,
+  PLACEHOLDER_TOKEN,
+} from "../remote/gatewaySocket";
 
 const q = new URLSearchParams(window.location.search);
 const authority = q.get("authority") ?? "127.0.0.1:18000";
-const token = q.get("token") ?? "";
+const gateway = q.get("gateway"); // a session id: connect through the session gateway on this site
+const token = gateway ? PLACEHOLDER_TOKEN : (q.get("token") ?? "");
 const folder = q.get("folder") ?? "/tmp";
 const commit = q.get("commit") ?? undefined;
 const container = document.getElementById("workbench")!;
@@ -32,6 +37,7 @@ await initialize(
   {
     remoteAuthority: authority,
     connectionToken: token,
+    ...(gateway ? { webSocketFactory: gatewaySocketFactory(gateway) } : {}),
     developmentOptions: { logLevel: LogLevel.Debug },
     productConfiguration: {
       ...productConfiguration,

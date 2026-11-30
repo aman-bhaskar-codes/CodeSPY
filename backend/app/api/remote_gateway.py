@@ -18,6 +18,7 @@ workbench falls back to the built-in providers (HTTP 409, or a close with code 4
 
 import asyncio
 import contextlib
+import json
 import re
 from collections.abc import Awaitable, Callable
 from urllib.parse import parse_qsl, urlencode
@@ -60,6 +61,46 @@ DROP_RESPONSE = HOP | {"set-cookie", "set-cookie2"}
 def _query(raw: str, token: str) -> str:
     kept = [(k, v) for k, v in parse_qsl(raw, keep_blank_values=True) if k.lower() != "tkn"]
     return urlencode([*kept, ("tkn", token)])
+
+
+HEADER = (
+    13  # the workbench's connection framing: type (1), id (4), ack (4), length (4), then the data
+)
+
+
+def _auth_body(data: bytes) -> dict[str, object] | None:
+    try:
+        body = json.loads(data.decode())
+    except (ValueError, UnicodeDecodeError):
+        return None
+    return body if isinstance(body, dict) and body.get("type") == "auth" else None
+
+
+def _with_server_token(frame: bytes | str, token: str) -> bytes | str:
+    """The workbench opens a server connection with an ``{"type": "auth", "auth": <token>}`` message, as
+    plain JSON or inside its 13-byte frame header. The browser never holds the real token (it sends a
+    placeholder), so the gateway puts the real one in that first message and fixes the frame's length."""
+    if not token:
+        return frame
+    raw = frame.encode() if isinstance(frame, str) else frame
+    header = b""
+    data = raw
+    body = _auth_body(raw)
+    if (
+        body is None
+        and len(raw) > HEADER
+        and int.from_bytes(raw[9:HEADER], "big") == len(raw) - HEADER
+    ):
+        header, data = raw[:HEADER], raw[HEADER:]
+        body = _auth_body(data)
+    if body is None:
+        return frame
+    body["auth"] = token
+    encoded = json.dumps(body, separators=(",", ":")).encode()
+    if header:
+        header = header[:9] + len(encoded).to_bytes(4, "big")
+    out = header + encoded
+    return out.decode() if isinstance(frame, str) else out
 
 
 def _scrub_location(value: str) -> str:
@@ -198,25 +239,32 @@ def register_remote_gateway(
                 return
             await ws.accept()
             with contextlib.suppress(asyncio.CancelledError):
-                await _pump(ws, upstream, idle_s)
+                await _pump(ws, upstream, idle_s, target.token)
         finally:
             sockets[session_id] -= 1
             if sockets[session_id] <= 0:
                 sockets.pop(session_id, None)
 
 
-async def _pump(ws: WebSocket, upstream: websockets.ClientConnection, idle_s: float) -> None:
+async def _pump(
+    ws: WebSocket, upstream: websockets.ClientConnection, idle_s: float, token: str = ""
+) -> None:
     """Copy frames both ways until either side closes or nothing moves for ``idle_s``."""
     activity = asyncio.Event()
 
     async def to_server() -> None:
+        first = True
         while True:
             message = await ws.receive()
             if message["type"] == "websocket.disconnect":
                 return
             activity.set()
             data = message.get("bytes")
-            await upstream.send(data if data is not None else (message.get("text") or ""))
+            payload: bytes | str = data if data is not None else (message.get("text") or "")
+            if first:
+                first = False
+                payload = _with_server_token(payload, token)
+            await upstream.send(payload)
 
     async def to_browser() -> None:
         async for frame in upstream:

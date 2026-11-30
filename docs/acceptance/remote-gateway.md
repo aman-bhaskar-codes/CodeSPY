@@ -51,3 +51,17 @@ started: a Linux server must be built in a Linux container (the native modules m
 - **Security:** two new process starters were reviewed and added to the SEC-2 allowlist and the inventory baseline.
 - **Still open:** the source-built server (build running), the workbench pointed at the gateway, audit events, the `stream` rate
   class, the Playwright token search, REH crash restart and the status-bar fallback item.
+
+## Update: the workbench through the gateway (2026-12-01)
+- `frontend/src/vscode/remote/gatewaySocket.ts`: a WebSocket factory that rewrites the workbench's server address
+  (`ws://<authority>/<quality>-<commit>/...`, with the trailing slash the route needs) to the session gateway on this site and drops any
+  `tkn`. The workbench holds only a placeholder token (`via-gateway`).
+- The gateway replaces the placeholder in the first message of a connection. That message is `{"type":"auth","auth":...}`; the real
+  workbench sends it inside its 13-byte frame header (type, id, ack, length), so the gateway parses the frame, swaps the token
+  and rewrites the length. Unit tests cover plain text, plain bytes, framed bytes and non-auth first frames (13 gateway tests).
+- Verified in the browser (VSCodium 1.143 server in a container, a throwaway no-login gateway `scripts/remote_gateway_dev.py`, the
+  spike page with `?gateway=<session id>`): the workbench connected through the gateway, the Explorer listed `/opt/reh`, and the
+  terminal ran `ls /opt/reh && echo via-gateway-ok` with the right output. The browser's buffered network log (the tab keeps only the
+  latest requests) showed no request containing the real token; a full capture test is still not written.
+- Still not run against a real login, a real session or the dev container (the browser test used the standalone gateway and a
+  server started by hand), and the product bootstrap does not yet choose the remote workspace.
