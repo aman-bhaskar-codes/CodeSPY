@@ -22,6 +22,7 @@ from app.contracts.agent_session import (
     AgentSessionCreateRequestV1,
     AgentSessionListV1,
 )
+from app.db.transaction import transaction
 from app.domain.scope import TenantContext
 from app.models.agent_tables import agent_sessions
 from app.ports.remote import NoRemoteTargets, RemoteTargets
@@ -230,11 +231,30 @@ def register_agent_routes(
             resource_context=resource_context,
             origin=origin,
         )
+        gateway_audit = deps.audit
+
+        async def audit_remote(
+            kind: str, ctx: TenantContext, session_id: UUID, subject: str, detail: dict[str, Any]
+        ) -> None:
+            if gateway_audit is None:
+                return
+            async with transaction(factory) as s:
+                await gateway_audit.append(
+                    s,
+                    ctx.org_id,
+                    kind,
+                    subject,
+                    detail,
+                    session_id=session_id,
+                    principal_id=ctx.principal_id,
+                )
+
         register_remote_gateway(
             app,
             remote_targets or NoRemoteTargets(),
             resource_context=resource_context,
             origin=origin,
+            audit=audit_remote,
         )
 
         def refused(status: int, code: str, **extra: Any) -> JSONResponse:

@@ -328,3 +328,47 @@ def test_the_status_says_whether_a_dev_environment_is_ready_without_revealing_wh
     assert TestClient(anon).get(url).json() == {"state": "unavailable"}
     viewer, _, _ = _gateway(upstream_port, role=OrgRole.VIEWER)
     assert TestClient(viewer).get(url).json() == {"state": "unavailable"}
+
+
+def test_a_connection_is_audited_when_it_opens_and_when_it_closes_and_a_failing_audit_changes_nothing(
+    upstream_port,
+):
+    events: list = []
+
+    async def record(kind, ctx, session_id, subject, detail):
+        events.append((kind, subject, dict(detail)))
+        if kind == "remote.disconnected" and events and events[0][0] == "boom":
+            raise RuntimeError("never reached")
+
+    app = FastAPI()
+
+    async def resource_context(request, table, session_id, *, write=False):
+        return TenantContext(org_id=uuid4(), principal_id=uuid4(), role=OrgRole.MEMBER)
+
+    register_remote_gateway(
+        app, Targets(upstream_port), resource_context=resource_context, origin=ORIGIN, audit=record
+    )
+    client = TestClient(app)
+    with client.websocket_connect(_url(uuid4(), "sock"), headers={"Origin": ORIGIN}) as ws:
+        ws.send_text("x")
+        assert ws.receive_text() == "echo:x"
+    time.sleep(0.3)
+    assert [e[0] for e in events] == ["remote.connected", "remote.disconnected"]
+    assert events[0][1] == events[1][1] and "seconds" in events[1][2]
+
+    async def failing(kind, ctx, session_id, subject, detail):
+        raise RuntimeError("audit store down")
+
+    app2 = FastAPI()
+    register_remote_gateway(
+        app2,
+        Targets(upstream_port),
+        resource_context=resource_context,
+        origin=ORIGIN,
+        audit=failing,
+    )
+    with TestClient(app2).websocket_connect(
+        _url(uuid4(), "sock"), headers={"Origin": ORIGIN}
+    ) as ws:
+        ws.send_text("y")
+        assert ws.receive_text() == "echo:y"

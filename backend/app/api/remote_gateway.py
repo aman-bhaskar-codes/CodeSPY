@@ -20,9 +20,10 @@ import asyncio
 import contextlib
 import json
 import re
+import time
 from collections.abc import Awaitable, Callable
 from urllib.parse import parse_qsl, urlencode
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 import websockets
@@ -117,6 +118,8 @@ def register_remote_gateway(
     client: httpx.AsyncClient | None = None,
     max_sockets: int = MAX_SOCKETS,
     idle_s: float = IDLE_SECONDS,
+    audit: Callable[[str, TenantContext, UUID, str, dict[str, object]], Awaitable[None]]
+    | None = None,
 ) -> None:
     def new_client(target: RemoteTarget) -> httpx.AsyncClient:
         # One client per request unless one is injected: a client belongs to one event loop.
@@ -224,7 +227,7 @@ def register_remote_gateway(
         if isinstance(found, JSONResponse):
             await ws.close(code=CLOSE_UNAVAILABLE if found.status_code == 409 else CLOSE_REFUSED)
             return
-        _, target = found
+        ctx, target = found
         if sockets.get(session_id, 0) >= max_sockets:
             await ws.close(code=4429)
             return
@@ -246,12 +249,40 @@ def register_remote_gateway(
                 await ws.close(code=CLOSE_UNAVAILABLE)
                 return
             await ws.accept()
-            with contextlib.suppress(asyncio.CancelledError):
-                await _pump(ws, upstream, idle_s, target.token)
+            connection = uuid4().hex[:12]
+            opened = time.monotonic()
+            await _audit(audit, "remote.connected", ctx, session_id, connection, {})
+            try:
+                with contextlib.suppress(asyncio.CancelledError):
+                    await _pump(ws, upstream, idle_s, target.token)
+            finally:
+                await _audit(
+                    audit,
+                    "remote.disconnected",
+                    ctx,
+                    session_id,
+                    connection,
+                    {"seconds": round(time.monotonic() - opened)},
+                )
         finally:
             sockets[session_id] -= 1
             if sockets[session_id] <= 0:
                 sockets.pop(session_id, None)
+
+
+async def _audit(
+    audit: Callable[[str, TenantContext, UUID, str, dict[str, object]], Awaitable[None]] | None,
+    kind: str,
+    ctx: TenantContext,
+    session_id: UUID,
+    subject: str,
+    detail: dict[str, object],
+) -> None:
+    """Record a connection event; a failure to record never ends the connection or hides an error."""
+    if audit is None:
+        return
+    with contextlib.suppress(Exception):
+        await audit(kind, ctx, session_id, subject, detail)
 
 
 async def _pump(

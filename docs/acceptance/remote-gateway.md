@@ -75,3 +75,8 @@ started: a Linux server must be built in a Linux container (the native modules m
   service set, a workspace file with the remote `/workspace` folder plus the read-only snapshot folder, the library's terminal
   service without our custom backend in that mode, and the "Dev environment: starting / unavailable" status-bar item. That needs a real
   session with a Docker sandbox behind the API for an end-to-end check (the local demo uses a fake sandbox).
+
+## Update: audit events (2026-12-01)
+The gateway records `remote.connected` and `remote.disconnected` (subject: a connection id, detail: seconds open) through an injected
+callback; `agent_routes` writes them to the hash-chained audit log in their own transaction. A failing audit store never ends a
+connection (tested with a throwing callback). Not tested against the real audit table; the `stream` rate class is still not wired.
