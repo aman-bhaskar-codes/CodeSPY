@@ -33,5 +33,7 @@ Result (2026-12-01): a Linux **arm64** server built from Code - OSS at commit `c
 - The workbench (library 1.145.2) connected through the session gateway **without** any commit override: the Explorer listed the remote folder,
   the terminal opened, and a fresh browser tab showed **no console errors** (the version-skew errors seen with the 1.143 server are gone).
 - `AGENT_VSCODE_SERVER_COMMAND` defaults to `/opt/vscode-server/bin/code-server-oss`, which is this build's binary.
-- Not verified: starting this build through `DevContainerSandbox.remote_target` (the opt-in test used the 1.143 build; it should pass
-  with `CODESPY_REH_DIR` pointing at this one and `server_command` set to `code-server-oss`), a mismatched-commit connection, crash restart.
+- Started through `DevContainerSandbox.remote_target` inside a no-network dev container and reached through the gateway (version and file read,
+  no token in the response): opt-in test `backend/tests/agent/sandbox/test_dev_server.py` with `CODESPY_REH_DIR=<built dir>` and
+  `CODESPY_REH_BIN=code-server-oss` passes. The URL prefix for this build is `oss-<commit>` (no `quality` in its `product.json`).
+- Not verified: a mismatched-commit connection, crash restart, the build inside the dev image.

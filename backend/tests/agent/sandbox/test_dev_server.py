@@ -32,7 +32,9 @@ async def test_the_server_starts_in_the_container_and_answers_through_the_gatewa
         {},
         cls=DevContainerSandbox,
         server_dir=Path(REH),
-        server_command=("/opt/vscode-server/bin/codium-server",),
+        server_command=(
+            "/opt/vscode-server/bin/" + os.environ.get("CODESPY_REH_BIN", "codium-server"),
+        ),
     )
     spec = SandboxSpecV1(org_id=uuid4(), session_id=uuid4(), image=IMAGE)
     handle = None
@@ -67,12 +69,16 @@ async def test_the_server_starts_in_the_container_and_answers_through_the_gatewa
 
         app = FastAPI()
         register_remote_gateway(app, Targets(), resource_context=resource_context, origin=ORIGIN)
-        commit = json.loads((Path(REH) / "product.json").read_text())["commit"]
+        product = json.loads((Path(REH) / "product.json").read_text())
+        commit = product["commit"]
+        quality = (
+            product.get("quality") or "oss"
+        )  # the workbench uses oss when the product has no quality
         # The bridge lives on this event loop, so the gateway is called on it too (no blocking client).
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://gateway.test"
         ) as client:
-            base = f"/api/v1/agent-sessions/{spec.session_id}/remote/stable-{commit}"
+            base = f"/api/v1/agent-sessions/{spec.session_id}/remote/{quality}-{commit}"
             version = await client.get(f"{base}/version")
             assert version.status_code == 200 and version.text.strip() == commit
             assert target.token not in str(dict(version.headers)) + version.text
