@@ -1,0 +1,266 @@
+{
+  "iconDefinitions": {
+    "file": {
+      "iconPath": "./icons/files/file.svg"
+    },
+    "folder": {
+      "iconPath": "./icons/files/folder.svg"
+    },
+    "folder-open": {
+      "iconPath": "./icons/files/folder-open.svg"
+    },
+    "python": {
+      "iconPath": "./icons/files/python.svg"
+    },
+    "javascript": {
+      "iconPath": "./icons/files/javascript.svg"
+    },
+    "typescript": {
+      "iconPath": "./icons/files/typescript.svg"
+    },
+    "json": {
+      "iconPath": "./icons/files/json.svg"
+    },
+    "markdown": {
+      "iconPath": "./icons/files/markdown.svg"
+    },
+    "go": {
+      "iconPath": "./icons/files/go.svg"
+    },
+    "rust": {
+      "iconPath": "./icons/files/rust.svg"
+    },
+    "java": {
+      "iconPath": "./icons/files/java.svg"
+    },
+    "c": {
+      "iconPath": "./icons/files/c.svg"
+    },
+    "cpp": {
+      "iconPath": "./icons/files/cpp.svg"
+    },
+    "ruby": {
+      "iconPath": "./icons/files/ruby.svg"
+    },
+    "php": {
+      "iconPath": "./icons/files/php.svg"
+    },
+    "swift": {
+      "iconPath": "./icons/files/swift.svg"
+    },
+    "shell": {
+      "iconPath": "./icons/files/shell.svg"
+    },
+    "yaml": {
+      "iconPath": "./icons/files/yaml.svg"
+    },
+    "toml": {
+      "iconPath": "./icons/files/toml.svg"
+    },
+    "html": {
+      "iconPath": "./icons/files/html.svg"
+    },
+    "css": {
+      "iconPath": "./icons/files/css.svg"
+    },
+    "xml": {
+      "iconPath": "./icons/files/xml.svg"
+    },
+    "sql": {
+      "iconPath": "./icons/files/sql.svg"
+    },
+    "docker": {
+      "iconPath": "./icons/files/docker.svg"
+    },
+    "make": {
+      "iconPath": "./icons/files/make.svg"
+    },
+    "text": {
+      "iconPath": "./icons/files/text.svg"
+    },
+    "image": {
+      "iconPath": "./icons/files/image.svg"
+    },
+    "lock": {
+      "iconPath": "./icons/files/lock.svg"
+    },
+    "git": {
+      "iconPath": "./icons/files/git.svg"
+    },
+    "env": {
+      "iconPath": "./icons/files/env.svg"
+    },
+    "license": {
+      "iconPath": "./icons/files/license.svg"
+    },
+    "report": {
+      "iconPath": "./icons/files/report.svg"
+    },
+    "binary": {
+      "iconPath": "./icons/files/binary.svg"
+    },
+    "archive": {
+      "iconPath": "./icons/files/archive.svg"
+    }
+  },
+  "file": "file",
+  "folder": "folder",
+  "folderExpanded": "folder-open",
+  "rootFolder": "folder",
+  "rootFolderExpanded": "folder-open",
+  "fileExtensions": {
+    "py": "python",
+    "pyi": "python",
+    "pyw": "python",
+    "js": "javascript",
+    "mjs": "javascript",
+    "cjs": "javascript",
+    "jsx": "javascript",
+    "ts": "typescript",
+    "tsx": "typescript",
+    "mts": "typescript",
+    "cts": "typescript",
+    "json": "json",
+    "jsonc": "json",
+    "json5": "json",
+    "md": "markdown",
+    "markdown": "markdown",
+    "mdx": "markdown",
+    "go": "go",
+    "rs": "rust",
+    "java": "java",
+    "jar": "java",
+    "class": "java",
+    "c": "c",
+    "h": "c",
+    "cc": "cpp",
+    "cpp": "cpp",
+    "cxx": "cpp",
+    "hpp": "cpp",
+    "hh": "cpp",
+    "rb": "ruby",
+    "gemspec": "ruby",
+    "php": "php",
+    "swift": "swift",
+    "sh": "shell",
+    "bash": "shell",
+    "zsh": "shell",
+    "fish": "shell",
+    "yml": "yaml",
+    "yaml": "yaml",
+    "toml": "toml",
+    "ini": "toml",
+    "cfg": "toml",
+    "conf": "toml",
+    "properties": "toml",
+    "html": "html",
+    "htm": "html",
+    "xhtml": "html",
+    "css": "css",
+    "scss": "css",
+    "sass": "css",
+    "less": "css",
+    "xml": "xml",
+    "xsd": "xml",
+    "svg": "xml",
+    "plist": "xml",
+    "sql": "sql",
+    "dockerfile": "docker",
+    "mk": "make",
+    "txt": "text",
+    "log": "text",
+    "rst": "text",
+    "png": "image",
+    "jpg": "image",
+    "jpeg": "image",
+    "gif": "image",
+    "webp": "image",
+    "ico": "image",
+    "bmp": "image",
+    "avif": "image",
+    "lock": "lock",
+    "env": "env",
+    "codespy-report": "report",
+    "bin": "binary",
+    "exe": "binary",
+    "dll": "binary",
+    "so": "binary",
+    "dylib": "binary",
+    "o": "binary",
+    "a": "binary",
+    "wasm": "binary",
+    "elf": "binary",
+    "dex": "binary",
+    "apk": "binary",
+    "zip": "archive",
+    "tar": "archive",
+    "gz": "archive",
+    "tgz": "archive",
+    "7z": "archive",
+    "rar": "archive",
+    "bz2": "archive",
+    "xz": "archive"
+  },
+  "fileNames": {
+    "go.mod": "go",
+    "go.sum": "go",
+    "Cargo.toml": "rust",
+    "Cargo.lock": "rust",
+    "Gemfile": "ruby",
+    "Rakefile": "ruby",
+    "Dockerfile": "docker",
+    "docker-compose.yml": "docker",
+    "docker-compose.yaml": "docker",
+    ".dockerignore": "docker",
+    "Makefile": "make",
+    "makefile": "make",
+    "CMakeLists.txt": "make",
+    "package-lock.json": "lock",
+    "yarn.lock": "lock",
+    "uv.lock": "lock",
+    "poetry.lock": "lock",
+    "Pipfile.lock": "lock",
+    ".gitignore": "git",
+    ".gitattributes": "git",
+    ".gitmodules": "git",
+    ".env": "env",
+    ".env.local": "env",
+    ".env.example": "env",
+    "LICENSE": "license",
+    "LICENSE.md": "license",
+    "LICENSE.txt": "license",
+    "NOTICE": "license"
+  },
+  "languageIds": {
+    "python": "python",
+    "javascript": "javascript",
+    "javascriptreact": "javascript",
+    "typescript": "typescript",
+    "typescriptreact": "typescript",
+    "json": "json",
+    "jsonc": "json",
+    "markdown": "markdown",
+    "go": "go",
+    "rust": "rust",
+    "java": "java",
+    "c": "c",
+    "cpp": "cpp",
+    "ruby": "ruby",
+    "php": "php",
+    "swift": "swift",
+    "shellscript": "shell",
+    "yaml": "yaml",
+    "toml": "toml",
+    "ini": "toml",
+    "properties": "toml",
+    "html": "html",
+    "css": "css",
+    "scss": "css",
+    "less": "css",
+    "xml": "xml",
+    "sql": "sql",
+    "dockerfile": "docker",
+    "makefile": "make",
+    "plaintext": "text"
+  }
+}

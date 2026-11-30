@@ -1,10 +1,17 @@
 import { ExtensionHostKind } from "@codingame/monaco-vscode-extensions-service-override";
 import { registerExtension } from "@codingame/monaco-vscode-api/extensions";
+import fileIconThemeUrl from "./theme/file-icon-theme.json?url";
 import darkTheme from "./theme/codespy-dark.json?url";
 import lightTheme from "./theme/codespy-light.json?url";
 import highContrastTheme from "./theme/codespy-hc.json?url";
 import iconTheme from "./theme/product-icon-theme.json?url";
 import iconFont from "./theme/codespy-icons.woff?url";
+
+const fileIconSvgs = import.meta.glob<string>("./theme/icons/files/*.svg", {
+  eager: true,
+  query: "?url",
+  import: "default",
+});
 
 /**
  * Registers `codespy.core`, the one built-in main-thread extension: the colour theme and the product icon
@@ -50,6 +57,13 @@ export function registerCore() {
             path: "./themes/codespy-hc.json",
           },
         ],
+        iconThemes: [
+          {
+            id: "codespy-files",
+            label: "CodeSPY Files",
+            path: "./file-icon-theme.json",
+          },
+        ],
         productIconThemes: [
           {
             id: "codespy-icons",
@@ -73,6 +87,15 @@ export function registerCore() {
     "/themes/codespy-hc.json",
     new URL(highContrastTheme, import.meta.url).toString(),
   );
+  extension.registerFileUrl(
+    "/file-icon-theme.json",
+    new URL(fileIconThemeUrl, import.meta.url).toString(),
+  );
+  for (const [path, url] of Object.entries(fileIconSvgs))
+    extension.registerFileUrl(
+      `/icons/files/${path.split("/").pop()}`,
+      new URL(url, import.meta.url).toString(),
+    );
   extension.registerFileUrl(
     "/icons/product-icon-theme.json",
     new URL(iconTheme, import.meta.url).toString(),

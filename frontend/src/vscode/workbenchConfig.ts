@@ -8,6 +8,7 @@ export const configurationDefaults: Record<string, unknown> = {
   "telemetry.telemetryLevel": "off",
   "workbench.colorTheme": "CodeSPY Dark",
   "workbench.productIconTheme": "codespy-icons",
+  "workbench.iconTheme": "codespy-files",
   "update.mode": "none",
   "extensions.autoCheckUpdates": false,
   "files.hotExit": "off",
