@@ -12,6 +12,7 @@ import { sessionFromLocation } from "../providers/sessionLocation";
 import type { AgentCommands } from "../../features/agent/commands";
 import { foldEvents } from "../../features/agent/state/reduceAgentEvent";
 import "../../styles/tokens.css";
+import "../theme/bridge.css";
 
 import recording from "../../features/agent/fixtures/happy-path.json";
 import type { AgentEvent } from "../../features/agent/protocol";

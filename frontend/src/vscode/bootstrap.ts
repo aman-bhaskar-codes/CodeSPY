@@ -12,6 +12,7 @@ import { initUserKeybindings } from "@codingame/monaco-vscode-keybindings-servic
 import { createIndexedDBProviders } from "@codingame/monaco-vscode-files-service-override";
 import * as vscode from "vscode";
 import "./views/agentView";
+import "./views/sessionsView";
 import "./editors/reportEditor";
 import { registerCore } from "./extension";
 import { workbenchOptions } from "./workbenchConfig";

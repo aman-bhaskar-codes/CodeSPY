@@ -70,6 +70,8 @@ export interface SessionSummary {
   title: string;
   updated_at: string;
   cost_micros_settled: number;
+  repository_id?: string;
+  snapshot_id?: string;
 }
 
 /** The person's sessions, newest first; optionally only those on one repository. */

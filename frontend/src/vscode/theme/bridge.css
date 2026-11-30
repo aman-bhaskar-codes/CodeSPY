@@ -1,0 +1,30 @@
+/*
+ * Inside the workbench the React surfaces (agent panel, review dialog, reports) follow the active colour theme: each
+ * `--cs-*` token is read from the matching `--vscode-*` theme variable, with the old value as the fallback. Loaded only by the
+ * workbench entry, after `tokens.css`; the classic shell never loads it. Spacing, type and radius stay CodeSPY's.
+ */
+:root,
+.monaco-workbench {
+  --cs-canvas: var(--vscode-editor-background, #1e1e1e);
+  --cs-panel: var(--vscode-sideBar-background, #252526);
+  --cs-raised: var(--vscode-editorWidget-background, #2d2d30);
+  --cs-border: var(--vscode-panel-border, #3c3c3c);
+  --cs-control-border: var(--vscode-input-border, var(--vscode-contrastBorder, #808080));
+  --cs-text: var(--vscode-foreground, #cccccc);
+  --cs-muted: var(--vscode-descriptionForeground, #a0a0a0);
+  --cs-action: var(--vscode-button-background, #4aa0ff);
+  --cs-action-hover: var(--vscode-button-hoverBackground, #8ac6ff);
+  --cs-action-ink: var(--vscode-button-foreground, #1e1e1e);
+  --cs-action-soft-border: var(--vscode-input-border, #808080);
+  --cs-success: var(--vscode-testing-iconPassed, #89d185);
+  --cs-warning: var(--vscode-editorWarning-foreground, #cca700);
+  --cs-danger: var(--vscode-errorForeground, #f48771);
+  --cs-info-bg: var(--vscode-inputValidation-infoBackground, #04395e);
+  --cs-success-bg: var(--vscode-diffEditor-insertedTextBackground, #1e3a1e);
+  --cs-warning-bg: var(--vscode-inputValidation-warningBackground, #3a3000);
+  --cs-danger-bg: var(--vscode-inputValidation-errorBackground, #4b1f1a);
+  --cs-focus: var(--vscode-focusBorder, #007fd4);
+  --cs-scrollbar: var(--vscode-scrollbarSlider-background, #8a8a8a);
+  --cs-font: var(--vscode-font-family, "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif);
+  --cs-mono: var(--vscode-editor-font-family, "IBM Plex Mono", ui-monospace, monospace);
+}
