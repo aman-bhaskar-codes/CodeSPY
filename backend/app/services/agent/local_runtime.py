@@ -41,7 +41,7 @@ from app.services.agent.commands import AgentCommands
 from app.services.agent.control import SessionControl, SessionRow
 from app.services.agent.event_log import AgentEventLog, EventCipher
 from app.services.agent.journal import AgentJournal, JournalCipher
-from app.services.agent.limits import LimitService
+from app.services.agent.limits import AgentLimits, Bucket, LimitService
 from app.services.agent.policy import PolicyV1
 from app.services.agent.runner import AgentDeps, SessionRunner
 from app.services.agent.tools.runners import REPORT_MARKER
@@ -371,7 +371,13 @@ def build_local_agent(
         policy=policy or PolicyV1(),
         kill=kill,
         audit=audit,
-        limits=LimitService(factory, usage=UsageRecorder()),
+        limits=LimitService(
+            factory,
+            # The local demo is for one person trying things (and for the connected browser specs, which open a
+            # session each), so the hourly allowances are generous. The production defaults are unchanged.
+            limits=AgentLimits(session=Bucket(1000, 1.0), terminal=Bucket(1000, 1.0)),
+            usage=UsageRecorder(),
+        ),
     )
     runner = SessionRunner(deps)
     scheduler = LocalScheduler(runner)
