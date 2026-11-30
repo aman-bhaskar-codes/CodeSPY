@@ -49,6 +49,7 @@ async function start(container: HTMLElement, options: { chat?: boolean }) {
   await createIndexedDBProviders(); // where user settings and keybindings live (VSC-2 moves them server-side)
   // A session named in the address opens the real workspace and snapshot; otherwise the fixture (tests, spikes).
   const named = sessionFromLocation(window.location.search);
+  let afterInitialize: () => Promise<void> = async () => {};
   let workspaceUri: vscode.Uri = vscode.Uri.from({
     scheme: WORKSPACE_SCHEME,
     path: WORKSPACE_FILE,
@@ -61,11 +62,13 @@ async function start(container: HTMLElement, options: { chat?: boolean }) {
     const repositoryName =
       repositories.items.find((r) => r.id === named.repositoryId)
         ?.display_name ?? "Repository";
-    workspaceUri = (await registerSessionFileSystems({
+    const registered = await registerSessionFileSystems({
       ...named,
       repositoryName,
       csrf: () => session.csrf_token,
-    })) as unknown as vscode.Uri;
+    });
+    workspaceUri = registered.workspaceUri as unknown as vscode.Uri;
+    afterInitialize = registered.afterInitialize;
   } else {
     await registerFixtureFileSystems();
   }
@@ -118,6 +121,7 @@ async function start(container: HTMLElement, options: { chat?: boolean }) {
     { userHome: vscode.Uri.file("/") },
   );
 
+  await afterInitialize();
   chat?.registerAgentParticipant();
   const core = registerCore();
   await core.getApi();

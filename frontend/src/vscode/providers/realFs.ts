@@ -46,8 +46,14 @@ function snapshotApi(s: RealSession): SnapshotApi {
   };
 }
 
-/** Registers the snapshot (read-only) and the session workspace (editable) file systems; returns the workspace file. */
-export async function registerSessionFileSystems(s: RealSession): Promise<URI> {
+/**
+ * Registers the snapshot (read-only) and the session workspace (editable) file systems and returns the workspace file
+ * with a step to run after the workbench has initialised: asking for a service earlier would start the services
+ * before their overrides are installed.
+ */
+export async function registerSessionFileSystems(
+  s: RealSession,
+): Promise<{ workspaceUri: URI; afterInitialize: () => Promise<void> }> {
   registerCustomProvider(
     SNAPSHOT_SCHEME,
     new SnapshotFileSystemProvider(snapshotApi(s), Date.now()),
@@ -74,6 +80,10 @@ export async function registerSessionFileSystems(s: RealSession): Promise<URI> {
     { create: true, overwrite: true, unlock: false, atomic: false },
   );
   registerCustomProvider(CONFIG_SCHEME, config);
-  await registerLabelFormatters(SNAPSHOT_SCHEME, WORKSPACE_SCHEME, s);
-  return URI.from({ scheme: CONFIG_SCHEME, path: WORKSPACE_FILE });
+  return {
+    workspaceUri: URI.from({ scheme: CONFIG_SCHEME, path: WORKSPACE_FILE }),
+    afterInitialize: async () => {
+      await registerLabelFormatters(SNAPSHOT_SCHEME, WORKSPACE_SCHEME, s);
+    },
+  };
 }

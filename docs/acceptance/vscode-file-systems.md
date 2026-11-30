@@ -1,7 +1,7 @@
 # VSC-2: file systems for the VS Code shell
 
-Status: **partial**. The backend routes and the frontend providers are built and tested separately; the providers have not been exercised
-inside the running workbench against a real backend.
+Status: **mostly verified**. Backend routes and frontend providers are tested separately, and the workbench was driven by hand against a live local
+API (2026-11-30, see "Run in the workbench"). Not covered: the read-only snapshot with real content, native upload/download, drag and drop, Save As, and an e2e spec.
 
 ## Backend (`/api/v1/agent-sessions/{id}/fs/*`)
 `stat`, `dir` (1,000 entries per page, cursor by name), `file` (GET bytes with `ETag`, PUT bytes with optional `If-Match`), `mkdir`, `delete`,
@@ -42,9 +42,22 @@ Tests: `fs.test.ts` (21, vitest): HTTP shapes, error mapping table, listing and 
 revision events to added/updated/deleted, the snapshot's read-only wording, sorted listing and omitted files, and the address parsing.
 The existing 368 frontend tests, typecheck, lint and the workbench production build pass.
 
+## Run in the workbench (2026-11-30)
+`scripts/agent_local.py` (local API, demo repository) with the workbench dev server (`npx vite --config vite.config.vscode.ts --port 5173`; it now proxies `/api`),
+opened with `?session=&repo=&snapshot=`. Driven in the browser pane:
+- The Explorer shows the session's real files; **a real bug was found and fixed**: asking for the label service before the workbench initialised
+  broke start-up (a blank page), so label formatters now register after `initialize`.
+- Open, edit and save a file (autosave is on, as in VS Code for the Web); the server holds the edit. New File, Rename (context menu) and Delete
+  (with VS Code's confirmation) each reached the server as one user revision.
+- Another writer changed the open file: the next save showed VS Code's own "content of the file is newer" with **Compare** and **Overwrite**, the other
+  writer's content was not overwritten, and **Overwrite** then saved.
+- A file created by another writer appeared in the Explorer within seconds without a refresh (the revision watcher).
+- The demo snapshot has an empty inventory, so the read-only snapshot folder shows nothing; its read-only wording and source-view reads are covered only
+  by the unit tests.
+- Console 404s on the workspace root are VS Code probing for files such as `.vscode/settings.json`; they are expected.
+
 ## Not done
-- No browser check of the providers against a running backend; `vscode/explorer-files.spec.ts` was not written. Open for Editing, undo, native Upload and
-  Download, drag and drop and Save As are untested with these providers.
+- `vscode/explorer-files.spec.ts` was not written. Open for Editing, native Upload and Download, drag and drop and Save As were not driven.
 - The CSRF token is read once when the workbench starts; a rotation mid-session would fail writes until reload.
 - The watcher opens its own event stream; VSC-7 should share the agent's connection.
 - Binary files and files over 8 MiB are not handled beyond refusing them; text files over 1 MiB were readable before by the older route and are now

@@ -70,6 +70,13 @@ export default defineConfig({
       "marked",
     ],
   },
-  server: { host: "127.0.0.1", port: 5200, strictPort: true },
+  server: {
+    host: "127.0.0.1",
+    port: 5200,
+    strictPort: true,
+    // Against a local API (scripts/agent_local.py, which allows the origin http://127.0.0.1:5173: start this server
+    // with --port 5173). The tests use the fixture and never call it.
+    proxy: { "/api": { target: "http://127.0.0.1:8000", ws: true } },
+  },
   preview: { host: "127.0.0.1", port: 5201, strictPort: true },
 });
