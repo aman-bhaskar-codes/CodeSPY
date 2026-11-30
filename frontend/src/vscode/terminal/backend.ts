@@ -5,6 +5,7 @@ import {
 } from "@codingame/monaco-vscode-terminal-service-override";
 import * as vscode from "vscode";
 import { sessionFromLocation } from "../providers/sessionLocation";
+import { debounce, signalKeys } from "./signals";
 import {
   connectTerminal,
   type TerminalConnection,
@@ -60,11 +61,18 @@ export class CodeSpyTerminalBackend extends SimpleTerminalBackend {
       override input(keys: string): void {
         connection?.send(keys);
       }
+      private readonly sendResize = debounce(
+        (cols: number, rows: number) => connection?.resize(cols, rows),
+        100,
+      );
       resize(cols: number, rows: number): void {
-        connection?.resize(cols, rows);
+        this.sendResize(cols, rows);
       }
       override clearBuffer(): void {}
-      override sendSignal(): void {}
+      override sendSignal(signal: string): void {
+        const keys = signalKeys(signal);
+        if (keys !== null) connection?.send(keys);
+      }
     }
     return new Process(1, 1, "/workspace", data.event);
   };

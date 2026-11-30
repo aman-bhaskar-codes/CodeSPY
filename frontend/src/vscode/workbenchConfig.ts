@@ -15,6 +15,8 @@ export const configurationDefaults: Record<string, unknown> = {
   "workbench.localHistory.enabled": false,
   "workbench.activity.showAccounts": false,
   "terminal.integrated.gpuAcceleration": "off",
+  "terminal.integrated.scrollback": 10000,
+  "terminal.integrated.defaultProfile.linux": "bash",
   "files.exclude": { "**/.codespy": true },
 };
 
