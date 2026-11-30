@@ -12,9 +12,22 @@ What works (verified):
 - The server's `product.json` commit is `c072cf64...` (VS Code 1.143.1); the workbench library is `c4453f8e...` (1.145.2).
   They differ, as ADR 0014 expected.
 
-Not done: connecting the workbench. That needs `@codingame/monaco-vscode-remote-agent-service-override` (an npm download not
-yet approved), and with these commits the server will most likely refuse the client. Opening a `vscode-remote://` folder, a
-terminal and `ls`, CSP additions and bundle-size change remain unknown.
+Workbench connection (verified in the browser, 2026-11-30): with `@codingame/monaco-vscode-remote-agent-service-override`
+40.1.1 added and a spike page (`frontend/spike-remote.html`, `src/vscode/spike/remote.ts`, not part of the product), the
+workbench connected to the server at `127.0.0.1:18000` with the connection token, opened `vscode-remote:///opt/reh` (the
+Explorer listed the server's files, the status bar showed the remote), and the Terminal panel ran a shell in the container:
+`ls /opt/reh && echo spike-ok` printed the listing and `spike-ok`.
+
+Caveats:
+- I set the client's `productConfiguration.commit` to the server's commit (`c072cf64...`) to make them agree. A run without
+  that override was not tried, so whether the server refuses a differing commit is unknown.
+- Even so, the client (1.145.2) and server (1.143.1) differ, and the console showed extension-host errors ("Unknown method
+  $initializeWorkspace on actor ExtHostPower", "Cannot read properties of undefined (reading 'sid')"). Folders and the
+  terminal worked; extensions on the remote host cannot be trusted until versions match. This supports ADR 0014: build the
+  server at the library's commit, or pin the library to 1.143.
+- The remote terminal comes from the server's pty host, with the library's terminal service and no custom backend.
+- CSP additions and the bundle-size change were not measured. Only the dev server was used; no gateway, so token and origin
+  checks of the future session gateway are untested.
 
 ## Inventory (code that creates or talks to sandbox containers)
 - `backend/app/adapters/sandbox/docker.py` (781 lines): `acquire`, `_exec` (per command), `open_terminal`, `checkpoint`/`restore`,
