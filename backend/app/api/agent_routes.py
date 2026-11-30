@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 from app.api.agent_admin_routes import register_agent_admin_routes
 from app.api.agent_fs_routes import register_fs_routes
+from app.api.preferences_routes import register_preferences_routes
 from app.api.terminal_route import register_terminal_route
 from app.api.usage_routes import register_usage_routes
 from app.contracts.agent_session import (
@@ -217,6 +218,9 @@ def register_agent_routes(
             )
         if principal is not None:
             register_usage_routes(app, factory=factory, principal=principal)
+            register_preferences_routes(
+                app, factory=factory, principal=principal, json_body=json_body
+            )
         register_terminal_route(
             app,
             TerminalService(commands),

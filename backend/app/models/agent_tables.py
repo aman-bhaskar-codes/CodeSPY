@@ -210,3 +210,15 @@ usage_events = sa.Table(
     pk("org_id", "id"),
     uq("uq_usage_event", "org_id", "source", "source_id", "meter"),
 )
+
+
+user_preferences = sa.Table(
+    "user_preferences",
+    md,
+    col("principal_id", "uuid"),
+    col("kind"),
+    col("content"),
+    col("revision", "int"),
+    col("updated_at", "time", default="clock_timestamp()"),
+    pk("principal_id", "kind"),
+)

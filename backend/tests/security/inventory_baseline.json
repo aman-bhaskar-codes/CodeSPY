@@ -399,6 +399,34 @@
       "method": "GET",
       "mutation": false,
       "mutation_guard": null,
+      "path": "/api/v1/me/keybindings"
+    },
+    {
+      "capability": "authenticated",
+      "method": "PUT",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/me/keybindings"
+    },
+    {
+      "capability": "authenticated",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/me/settings"
+    },
+    {
+      "capability": "authenticated",
+      "method": "PUT",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/me/settings"
+    },
+    {
+      "capability": "authenticated",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
       "path": "/api/v1/me/usage"
     },
     {
