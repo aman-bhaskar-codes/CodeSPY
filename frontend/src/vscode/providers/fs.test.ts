@@ -185,6 +185,12 @@ function memoryApi(
       store.set(path, new TextDecoder().decode(data));
       return { hash: hash(store.get(path)!), revision: 1 };
     },
+    async changes() {
+      return { changes: [], truncated: false };
+    },
+    async base() {
+      return { data: new Uint8Array(), hash: "" };
+    },
     async search() {
       return { matches: [], truncated: false };
     },

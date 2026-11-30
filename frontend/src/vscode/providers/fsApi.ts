@@ -44,7 +44,16 @@ export interface FsSearchMatch {
   text: string;
 }
 
+export interface FsChange {
+  path: string;
+  status: "A" | "M" | "D";
+}
+
 export interface FsApi {
+  changes(
+    signal?: AbortSignal,
+  ): Promise<{ changes: FsChange[]; truncated: boolean }>;
+  base(path: string): Promise<{ data: Uint8Array; hash: string }>;
   search(
     query: string,
     options: FsSearchOptions,
@@ -132,6 +141,20 @@ export function createFsApi(options: FsApiOptions): FsApi {
       return (await response.json()) as {
         matches: FsSearchMatch[];
         truncated: boolean;
+      };
+    },
+    async changes(signal) {
+      return (await (await call("changes", { signal })).json()) as {
+        changes: FsChange[];
+        truncated: boolean;
+      };
+    },
+    async base(path) {
+      const response = await call("base", { query: { path } });
+      const etag = response.headers.get("ETag") ?? "";
+      return {
+        data: new Uint8Array(await response.arrayBuffer()),
+        hash: etag.replace(/^W\//, "").replace(/"/g, ""),
       };
     },
     async files(signal) {

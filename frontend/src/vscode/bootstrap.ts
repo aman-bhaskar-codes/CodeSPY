@@ -23,7 +23,8 @@ import {
   WORKSPACE_FILE,
   WORKSPACE_SCHEME,
 } from "./providers/memoryFs";
-import { registerSessionFileSystems } from "./providers/realFs";
+import { BASE_SCHEME, registerSessionFileSystems } from "./providers/realFs";
+import { startSourceControl } from "./scm/sourceControl";
 import { sessionFromLocation } from "./providers/sessionLocation";
 import { api } from "../api/client";
 import { registerOpenFolderCommands } from "./open/commands";
@@ -57,6 +58,8 @@ async function start(container: HTMLElement, options: { chat?: boolean }) {
   // A session named in the address opens the real workspace and snapshot; otherwise the fixture (tests, spikes).
   const named = sessionFromLocation(window.location.search);
   let afterInitialize: () => Promise<void> = async () => {};
+  let sessionFs: Awaited<ReturnType<typeof registerSessionFileSystems>> | null =
+    null;
   let workspaceUri: vscode.Uri = vscode.Uri.from({
     scheme: WORKSPACE_SCHEME,
     path: WORKSPACE_FILE,
@@ -76,6 +79,7 @@ async function start(container: HTMLElement, options: { chat?: boolean }) {
     });
     workspaceUri = registered.workspaceUri as unknown as vscode.Uri;
     afterInitialize = registered.afterInitialize;
+    sessionFs = registered;
   } else {
     await registerFixtureFileSystems();
   }
@@ -144,6 +148,13 @@ async function start(container: HTMLElement, options: { chat?: boolean }) {
 
   await afterInitialize();
   if (named) startSessionConnector(named.sessionId);
+  if (sessionFs)
+    startSourceControl({
+      api: sessionFs.api,
+      workspaceScheme: WORKSPACE_SCHEME,
+      baseScheme: BASE_SCHEME,
+      subscribe: sessionFs.subscribe,
+    });
   await startPreferenceSync(preferences);
   chat?.registerAgentParticipant();
   const core = registerCore();
