@@ -12,6 +12,7 @@ delete followed by the move or write (a path may appear once per call). Sensitiv
 for ``read``.
 """
 
+import re
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -20,13 +21,19 @@ from sqlalchemy import func, select
 from app.contracts.agent_fs import (
     KEEP_FILE,
     MAX_FS_FILE_BYTES,
+    MAX_PATHS,
+    MAX_SEARCH_RESULTS,
     PAGE_ENTRIES,
+    SEARCH_LINE_CHARS,
     FsDirV1,
     FsEntryV1,
+    FsPathsV1,
     FsSavedV1,
+    FsSearchMatchV1,
+    FsSearchV1,
     FsStatV1,
 )
-from app.contracts.workspace import FileChangeV1
+from app.contracts.workspace import ExecRequestV1, FileChangeV1
 from app.db.transaction import transaction
 from app.domain.scope import TenantContext
 from app.models.workspace_tables import workspace_revisions
@@ -41,10 +48,13 @@ from app.ports.sandbox import (
     normalize_workspace_path,
 )
 from app.services.agent.files import FileError, FileSaveConflict, WorkspaceFiles
-from app.services.agent.tools.text import is_sensitive
+from app.services.agent.tools.text import glob_regex, is_sensitive
 from app.services.workspace.service import OpenWorkspace
 
 MAX_TREE_OPERATION_FILES = 2000
+SEARCH_SECONDS = 10
+MAX_PATTERN = 512
+MAX_GLOBS = 20
 EMPTY_HASH = content_hash(b"")
 
 
@@ -177,6 +187,13 @@ class WorkspaceFs:
         page = names[:PAGE_ENTRIES]
         more = len(names) > PAGE_ENTRIES
         return FsDirV1(entries=[children[n] for n in page], next_cursor=page[-1] if more else None)
+
+    async def paths(self, ctx: TenantContext, session_id: UUID) -> FsPathsV1:
+        _workspace, hashes = await self._tree(ctx, session_id)
+        every = [
+            p for p in sorted(hashes) if not _is_placeholder(p, hashes) and not is_sensitive(p)
+        ]
+        return FsPathsV1(paths=every[:MAX_PATHS], truncated=len(every) > MAX_PATHS)
 
     async def read(self, ctx: TenantContext, session_id: UUID, path: str) -> FsRead:
         value = _norm(path)
@@ -349,3 +366,87 @@ class WorkspaceFs:
         ]
         await self._clear(ctx, session_id, workspace, hashes, existing)
         return await self._apply(ctx, session_id, workspace, changes)
+
+
+def _glob_matchers(patterns: list[str]) -> list[re.Pattern[str]]:
+    """VS Code glob semantics, close enough: a pattern with no slash matches at any depth, and one naming a
+    folder (or ending in ``/**``) matches everything under it."""
+    out: list[re.Pattern[str]] = []
+    for raw in patterns[:MAX_GLOBS]:
+        pattern = raw.strip().removeprefix("./").rstrip("/")
+        if not pattern or len(pattern) > 256:
+            continue
+        variants = {pattern, pattern + "/**"}
+        if "/" not in pattern:
+            variants |= {"**/" + pattern, "**/" + pattern + "/**"}
+        out.extend(glob_regex(v) for v in variants)
+    return out
+
+
+class WorkspaceSearch:
+    """Text search in a session's workspace, run by ``grep`` inside the sandbox (the agent's own grep, with a timeout)."""
+
+    def __init__(self, files: WorkspaceFiles) -> None:
+        self.files = files
+
+    async def search(
+        self,
+        ctx: TenantContext,
+        session_id: UUID,
+        pattern: str,
+        *,
+        regex: bool,
+        case: bool,
+        word: bool,
+        include: list[str],
+        exclude: list[str],
+        limit: int,
+    ) -> FsSearchV1:
+        if not pattern or len(pattern) > MAX_PATTERN or "\x00" in pattern:
+            raise FileError(422, "invalid_pattern")
+        limit = max(1, min(limit, MAX_SEARCH_RESULTS))
+        workspace = await self.files._open(ctx, session_id)
+        argv = ["grep", "-rnIHZ", "--exclude-dir=.git", "-E" if regex else "-F"]
+        if not case:
+            argv.append("-i")
+        if word:
+            argv.append("-w")
+        argv += ["-e", pattern, "--", "."]
+        wanted, unwanted = _glob_matchers(include), _glob_matchers(exclude)
+        out: list[str] = []
+        err: list[str] = []
+        code: int | None = None
+        async for chunk in self.files.workspaces.sandbox.exec(
+            workspace.handle, ExecRequestV1(argv=tuple(argv), timeout_s=SEARCH_SECONDS)
+        ):
+            if chunk.kind == "stdout":
+                out.append(chunk.text)
+            elif chunk.kind == "stderr":
+                err.append(chunk.text)
+            else:
+                code = chunk.exit_code
+                if chunk.timed_out:
+                    raise FileError(504, "search_timed_out")
+        if code not in (0, 1) and not out:
+            raise FileError(422, "invalid_pattern")
+        matches: list[FsSearchMatchV1] = []
+        truncated = False
+        for line in "".join(out).split("\n"):
+            path, sep, rest = line.partition("\x00")
+            digits, colon, text = rest.partition(":")
+            if not sep or not colon or not digits.isdigit():
+                continue
+            path = path.removeprefix("./")
+            if (
+                is_sensitive(path)
+                or (wanted and not any(m.match(path) for m in wanted))
+                or any(m.match(path) for m in unwanted)
+            ):
+                continue
+            if len(matches) >= limit:
+                truncated = True
+                break
+            matches.append(
+                FsSearchMatchV1(path=path, line=int(digits), text=text[:SEARCH_LINE_CHARS])
+            )
+        return FsSearchV1(matches=matches, truncated=truncated)

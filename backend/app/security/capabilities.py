@@ -109,6 +109,8 @@ ROUTE_CAPABILITIES: Mapping[tuple[str, str], Capability | Access] = {
     ("PUT", "/api/v1/agent-sessions/{session_id}/files"): Capability.AGENT_EDIT_FILES,
     ("GET", "/api/v1/agent-sessions/{session_id}/fs/stat"): Capability.REPO_READ,
     ("GET", "/api/v1/agent-sessions/{session_id}/fs/dir"): Capability.REPO_READ,
+    ("GET", "/api/v1/agent-sessions/{session_id}/fs/search"): Capability.REPO_READ,
+    ("GET", "/api/v1/agent-sessions/{session_id}/fs/files"): Capability.REPO_READ,
     ("GET", "/api/v1/agent-sessions/{session_id}/fs/file"): Capability.REPO_READ,
     ("PUT", "/api/v1/agent-sessions/{session_id}/fs/file"): Capability.AGENT_EDIT_FILES,
     ("POST", "/api/v1/agent-sessions/{session_id}/fs/mkdir"): Capability.AGENT_EDIT_FILES,

@@ -67,3 +67,30 @@ class FsMoveV1(Contract):
     overwrite: bool = False
 
     model_config = Contract.model_config | {"populate_by_name": True}
+
+
+MAX_SEARCH_RESULTS = 2000
+SEARCH_LINE_CHARS = 400
+
+
+class FsSearchMatchV1(Contract):
+    path: FsPath
+    line: int = Field(ge=1)
+    text: str = Field(max_length=SEARCH_LINE_CHARS)
+
+
+class FsSearchV1(Contract):
+    """Lines that match, in file order. The client finds the match ranges inside each line."""
+
+    matches: list[FsSearchMatchV1] = Field(max_length=MAX_SEARCH_RESULTS)
+    truncated: bool = False
+
+
+MAX_PATHS = 20000
+
+
+class FsPathsV1(Contract):
+    """Every file path in the workspace (placeholders and credential files left out), for Quick Open."""
+
+    paths: list[FsPath] = Field(max_length=MAX_PATHS)
+    truncated: bool = False

@@ -7,7 +7,7 @@ A write replayed with the same content is a no-op (``apply`` is idempotent), so 
 """
 
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID, uuid4
 
 from app.contracts.agent_fs import (
@@ -20,8 +20,8 @@ from app.contracts.agent_fs import (
 from app.domain.scope import TenantContext
 from app.models.agent_tables import agent_sessions
 from app.services.agent.files import FileError, FileSaveConflict
-from app.services.agent.fs import WorkspaceFs
-from fastapi import FastAPI, Request
+from app.services.agent.fs import WorkspaceFs, WorkspaceSearch
+from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse, Response
 
 BASE = "/api/v1/agent-sessions/{session_id}/fs"
@@ -84,6 +84,42 @@ def register_fs_routes(
     ) -> Any:
         ctx = await resource_context(request, agent_sessions, session_id)
         result = await run(fs.listdir(ctx, session_id, path, cursor))
+        return result if isinstance(result, JSONResponse) else result.model_dump(mode="json")
+
+    @app.get(BASE + "/files")
+    async def fs_paths(request: Request, session_id: UUID) -> Any:
+        ctx = await resource_context(request, agent_sessions, session_id)
+        result = await run(fs.paths(ctx, session_id))
+        return result if isinstance(result, JSONResponse) else result.model_dump(mode="json")
+
+    search = WorkspaceSearch(fs.files)
+
+    @app.get(BASE + "/search")
+    async def fs_search(
+        request: Request,
+        session_id: UUID,
+        q: str,
+        regex: bool = False,
+        case: bool = False,
+        word: bool = False,
+        include: Annotated[list[str] | None, Query(max_length=20)] = None,
+        exclude: Annotated[list[str] | None, Query(max_length=20)] = None,
+        limit: int = 500,
+    ) -> Any:
+        ctx = await resource_context(request, agent_sessions, session_id)
+        result = await run(
+            search.search(
+                ctx,
+                session_id,
+                q,
+                regex=regex,
+                case=case,
+                word=word,
+                include=include or [],
+                exclude=exclude or [],
+                limit=limit,
+            )
+        )
         return result if isinstance(result, JSONResponse) else result.model_dump(mode="json")
 
     @app.get(BASE + "/file")

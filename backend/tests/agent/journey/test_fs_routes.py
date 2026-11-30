@@ -308,3 +308,98 @@ async def test_writes_need_the_csrf_token_and_other_users_see_nothing(env, facto
                 await other.post(f"{env.base}/{op}", json=body, headers=headers)
             ).status_code == 404, op
     assert (await env.get("file", path="README.md")).content == FILES["README.md"]
+
+
+async def test_search_runs_grep_in_the_sandbox_filters_and_truncates(env):
+    from app.adapters.sandbox.fake import ScriptedExec
+
+    out = "".join(
+        f"./{p}\x00{n}:{t}\n"
+        for p, n, t in [
+            ("src/app.py", 2, "    return 1"),
+            ("tests/test_app.py", 2, "    assert main() == 2"),
+            (".env", 1, "SECRET=return"),
+            ("src/app.py", 9, "x" * 600),
+            ("docs/readme.md", 3, "return later"),
+        ]
+    )
+    env.world.sandbox.script(("grep",), ScriptedExec(stdout=out))
+    base = {"q": "return"}
+
+    everything = (await env.get("search", **base)).json()
+    assert [(m["path"], m["line"]) for m in everything["matches"]] == [
+        ("src/app.py", 2),
+        ("tests/test_app.py", 2),
+        ("src/app.py", 9),
+        ("docs/readme.md", 3),
+    ]  # the credential file is never listed
+    assert len(everything["matches"][2]["text"]) == 400 and everything["truncated"] is False
+
+    only_py = await env.client.get(
+        f"{env.base}/search", params=[("q", "return"), ("include", "*.py")]
+    )
+    assert {m["path"] for m in only_py.json()["matches"]} == {"src/app.py", "tests/test_app.py"}
+    not_tests = await env.client.get(
+        f"{env.base}/search", params=[("q", "return"), ("exclude", "tests"), ("exclude", "*.md")]
+    )
+    assert {m["path"] for m in not_tests.json()["matches"]} == {"src/app.py"}
+    capped = (await env.get("search", q="return", limit="2")).json()
+    assert len(capped["matches"]) == 2 and capped["truncated"] is True
+
+    sent = env.world.sandbox.exec_calls[-1].argv
+    assert (
+        sent[:4] == ("grep", "-rnIHZ", "--exclude-dir=.git", "-F")
+        and "-i" in sent
+        and "-w" not in sent
+    )
+    await env.get("search", q="a.b", regex="true", case="true", word="true")
+    sent = env.world.sandbox.exec_calls[-1].argv
+    assert "-E" in sent and "-i" not in sent and "-w" in sent and sent[-3:] == ("a.b", "--", ".")
+
+
+async def test_search_refuses_bad_patterns_times_out_and_is_scoped(env, factory):
+    from app.adapters.sandbox.fake import ScriptedExec
+
+    assert (await env.get("search", q="")).status_code == 422
+    assert (await env.get("search", q="x" * 513)).status_code == 422
+    env.world.sandbox.script(
+        ("grep",), ScriptedExec(stderr="grep: Unmatched ( or \\(\n", exit_code=2)
+    )
+    bad = await env.get("search", q="(", regex="true")
+    assert bad.status_code == 422 and bad.json()["code"] == "invalid_pattern"
+    env.world.sandbox.script(("grep",), ScriptedExec(exit_code=1))
+    assert (await env.get("search", q="nothing")).json() == {"matches": [], "truncated": False}
+    env.world.sandbox.script(("grep",), ScriptedExec(delay_s=60.0))
+    assert (await env.get("search", q="slow")).status_code == 504
+
+    outsider = uuid4()
+    await env.world.sql(
+        "INSERT INTO principals (id, subject_key, display_name) VALUES (:p, :s, 'x')",
+        p=outsider,
+        s=f"outsider-{outsider}",
+    )
+    await env.world.sql(
+        "INSERT INTO memberships (org_id, principal_id, role) VALUES (:o, :p, 'admin')",
+        o=env.world.ctx.org_id,
+        p=outsider,
+    )
+    issued = await SessionService(factory).issue(outsider)
+    async with httpx.AsyncClient(
+        transport=env.client._transport,
+        base_url="http://testserver",
+        cookies={"codespy_dev": issued.token},
+    ) as other:
+        assert (await other.get(f"{env.base}/search", params={"q": "return"})).status_code == 404
+
+
+async def test_paths_lists_every_file_without_placeholders_or_credentials(env):
+    assert (await env.post("mkdir", {"path": "empty/dir"})).status_code == 200
+    ws = await env.workspace()
+    await env.world.sandbox.write_files(
+        ws.handle, (FileChangeV1(op="write", path=".env", content=b"SECRET=1\n"),)
+    )
+    listed = (await env.get("files")).json()
+    assert listed == {
+        "paths": ["README.md", "pyproject.toml", "src/app.py", "tests/test_app.py"],
+        "truncated": False,
+    }
