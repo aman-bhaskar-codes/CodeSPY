@@ -24,6 +24,7 @@ import {
   WORKSPACE_SCHEME,
 } from "./providers/memoryFs";
 import { BASE_SCHEME, registerSessionFileSystems } from "./providers/realFs";
+import { startAgentDiagnostics } from "./diagnostics/agentDiagnostics";
 import { startSourceControl } from "./scm/sourceControl";
 import { sessionFromLocation } from "./providers/sessionLocation";
 import { api } from "../api/client";
@@ -147,7 +148,10 @@ async function start(container: HTMLElement, options: { chat?: boolean }) {
   );
 
   await afterInitialize();
-  if (named) startSessionConnector(named.sessionId);
+  if (named) {
+    startSessionConnector(named.sessionId);
+    startAgentDiagnostics(named.sessionId, WORKSPACE_SCHEME);
+  }
   if (sessionFs)
     startSourceControl({
       api: sessionFs.api,
