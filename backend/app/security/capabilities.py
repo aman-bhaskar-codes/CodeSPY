@@ -126,6 +126,7 @@ ROUTE_CAPABILITIES: Mapping[tuple[str, str], Capability | Access] = {
     ("GET", "/api/v1/agent-sessions/{session_id}/state"): Capability.REPO_READ,
     ("GET", "/api/v1/agent-sessions/{session_id}/stream"): Capability.REPO_READ,
     ("WS", "/api/v1/agent-sessions/{session_id}/terminal"): Capability.AGENT_TERMINAL,
+    ("GET", "/api/v1/agent-sessions/{session_id}/remote-status"): Capability.AGENT_TERMINAL,
     (
         "GET",
         "/api/v1/agent-sessions/{session_id}/remote/{version}/{path:path}",

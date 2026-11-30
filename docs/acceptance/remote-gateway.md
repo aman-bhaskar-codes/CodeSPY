@@ -65,3 +65,13 @@ started: a Linux server must be built in a Linux container (the native modules m
   latest requests) showed no request containing the real token; a full capture test is still not written.
 - Still not run against a real login, a real session or the dev container (the browser test used the standalone gateway and a
   server started by hand), and the product bootstrap does not yet choose the remote workspace.
+
+## Update: status route and the remote-mode building blocks (2026-12-01)
+- New `GET /api/v1/agent-sessions/{id}/remote-status` answers `{"state": "ready" | "unavailable"}` (never says why; asking may
+  start the server), declared `agent_terminal` in the capability matrix, baseline updated; matrix and write-capability tests pass at the current schema.
+- `frontend/src/vscode/remote/remoteMode.ts`: `fetchRemoteState` (30 s timeout counts as unavailable) and `remoteOptions`
+  (authority label, placeholder token, the gateway socket factory); 7 frontend unit tests.
+- **Not done:** the product bootstrap does not use them yet. Choosing the remote workspace needs: the remote-agent service in the
+  service set, a workspace file with the remote `/workspace` folder plus the read-only snapshot folder, the library's terminal
+  service without our custom backend in that mode, and the "Dev environment: starting / unavailable" status-bar item. That needs a real
+  session with a Docker sandbox behind the API for an end-to-end check (the local demo uses a fake sandbox).

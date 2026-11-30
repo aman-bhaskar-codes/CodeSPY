@@ -338,6 +338,13 @@
       "method": "GET",
       "mutation": false,
       "mutation_guard": null,
+      "path": "/api/v1/agent-sessions/{session_id}/remote-status"
+    },
+    {
+      "capability": "agent_terminal",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
       "path": "/api/v1/agent-sessions/{session_id}/remote/{version}/{path:path}"
     },
     {

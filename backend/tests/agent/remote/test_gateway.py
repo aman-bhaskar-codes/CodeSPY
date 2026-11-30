@@ -1,5 +1,5 @@
 """The session gateway against a real upstream server (HTTP and WebSocket), no database."""
-# ruff: noqa: SIM117
+# ruff: noqa: SIM117, E501
 
 import socket
 import tempfile
@@ -315,3 +315,16 @@ def test_the_framed_auth_message_the_workbench_sends_is_rewritten_with_a_correct
         seen = ws.receive_text()
     # the upstream test server echoes the frame as text; it decodes (latin-1 safe) to the rewritten bytes
     assert TOKEN in seen and "placeholder" not in seen
+
+
+def test_the_status_says_whether_a_dev_environment_is_ready_without_revealing_why(upstream_port):
+    app, targets, _ = _gateway(upstream_port)
+    client = TestClient(app)
+    url = f"/api/v1/agent-sessions/{uuid4()}/remote-status"
+    assert client.get(url).json() == {"state": "ready"}
+    targets.up = False
+    assert client.get(url).json() == {"state": "unavailable"}
+    anon, _, _ = _gateway(upstream_port, signed_in=False)
+    assert TestClient(anon).get(url).json() == {"state": "unavailable"}
+    viewer, _, _ = _gateway(upstream_port, role=OrgRole.VIEWER)
+    assert TestClient(viewer).get(url).json() == {"state": "unavailable"}

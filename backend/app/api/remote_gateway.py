@@ -196,6 +196,14 @@ def register_remote_gateway(
             background=BackgroundTask(close),
         )
 
+    @app.get("/api/v1/agent-sessions/{session_id}/remote-status")
+    async def remote_status(request: Request, session_id: UUID) -> JSONResponse:
+        """Whether a dev environment (the server) is ready for this session; asking may start it."""
+        found = await authorize(request, session_id, write=False)
+        if isinstance(found, JSONResponse):
+            return JSONResponse({"state": "unavailable"})
+        return JSONResponse({"state": "ready"})
+
     @app.get(base)
     async def remote_get(request: Request, session_id: UUID, version: str, path: str) -> Response:
         return await forward(request, session_id, version, path, write=False)
