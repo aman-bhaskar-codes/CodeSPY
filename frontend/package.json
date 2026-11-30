@@ -22,7 +22,8 @@
     "codegen:api": "openapi-ts -i ../backend/openapi.json -o src/api/generated -c @hey-api/client-fetch",
     "codegen:agent": "node scripts/generate-agent-types.mjs",
     "build:themes": "node scripts/build-themes.ts",
-    "build:icons:files": "node scripts/build-file-icons.ts"
+    "build:icons:files": "node scripts/build-file-icons.ts",
+    "test:vscode:storage": "node tests/vscode/storage-session.mjs"
   },
   "dependencies": {
     "@codingame/monaco-vscode-accessibility-service-override": "40.1.1",
