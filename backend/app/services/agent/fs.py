@@ -25,6 +25,8 @@ from app.contracts.agent_fs import (
     MAX_SEARCH_RESULTS,
     PAGE_ENTRIES,
     SEARCH_LINE_CHARS,
+    FsChangesV1,
+    FsChangeV1,
     FsDirV1,
     FsEntryV1,
     FsPathsV1,
@@ -194,6 +196,42 @@ class WorkspaceFs:
             p for p in sorted(hashes) if not _is_placeholder(p, hashes) and not is_sensitive(p)
         ]
         return FsPathsV1(paths=every[:MAX_PATHS], truncated=len(every) > MAX_PATHS)
+
+    async def _base(self, ctx: TenantContext, session_id: UUID):  # type: ignore[no-untyped-def]
+        row = await self.files.commands._own(ctx, session_id)
+        factory = self.files.commands.runner.d.base_files
+        base = await factory(row) if factory else None
+        if base is None:
+            raise FileError(404, "no_base_snapshot")
+        return base
+
+    async def changes(self, ctx: TenantContext, session_id: UUID) -> FsChangesV1:
+        """What the session has added, modified or deleted against the snapshot it started from."""
+        base = await self._base(ctx, session_id)
+        _workspace, now = await self._tree(ctx, session_id)
+        before = await base.hashes()
+        found: list[FsChangeV1] = []
+        for p in sorted(set(now) | set(before)):
+            if is_sensitive(p) or _is_placeholder(p, now):
+                continue
+            if p not in before:
+                found.append(FsChangeV1(path=p, status="A"))
+            elif p not in now:
+                found.append(FsChangeV1(path=p, status="D"))
+            elif now[p] != before[p]:
+                found.append(FsChangeV1(path=p, status="M"))
+        return FsChangesV1(changes=found[:MAX_PATHS], truncated=len(found) > MAX_PATHS)
+
+    async def base(self, ctx: TenantContext, session_id: UUID, path: str) -> FsRead:
+        """A file as it was in the snapshot the session started from (for the diff's left side)."""
+        value = _norm(path)
+        base = await self._base(ctx, session_id)
+        data = await base.read(value)
+        if data is None:
+            raise FileError(404, "file_not_found")
+        if len(data) > MAX_FS_FILE_BYTES:
+            raise FileError(413, "file_too_large")
+        return FsRead(data, content_hash(data))
 
     async def read(self, ctx: TenantContext, session_id: UUID, path: str) -> FsRead:
         value = _norm(path)

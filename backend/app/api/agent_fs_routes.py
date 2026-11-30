@@ -92,6 +92,29 @@ def register_fs_routes(
         result = await run(fs.paths(ctx, session_id))
         return result if isinstance(result, JSONResponse) else result.model_dump(mode="json")
 
+    @app.get(BASE + "/changes")
+    async def fs_changes(request: Request, session_id: UUID) -> Any:
+        ctx = await resource_context(request, agent_sessions, session_id)
+        result = await run(fs.changes(ctx, session_id))
+        return result if isinstance(result, JSONResponse) else result.model_dump(mode="json")
+
+    @app.get(BASE + "/base")
+    async def fs_base(request: Request, session_id: UUID, path: str) -> Any:
+        ctx = await resource_context(request, agent_sessions, session_id)
+        result = await run(fs.base(ctx, session_id, path))
+        if isinstance(result, JSONResponse):
+            return result
+        return Response(
+            content=result.data,
+            media_type="application/octet-stream",
+            headers={
+                "ETag": f'"{result.hash}"',
+                "Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff",
+                "Content-Disposition": "attachment",
+            },
+        )
+
     search = WorkspaceSearch(fs.files)
 
     @app.get(BASE + "/search")

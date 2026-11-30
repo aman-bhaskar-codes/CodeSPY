@@ -34,11 +34,11 @@ from app.ports.agent_model import (
     TextDelta,
     ToolCallRequested,
 )
-from app.ports.sandbox import SnapshotFilesPort
+from app.ports.sandbox import SnapshotFilesPort, content_hash
 from app.services.agent.approvals import ApprovalService
 from app.services.agent.audit import AuditLog, KillSwitch
 from app.services.agent.commands import AgentCommands
-from app.services.agent.control import SessionControl
+from app.services.agent.control import SessionControl, SessionRow
 from app.services.agent.event_log import AgentEventLog, EventCipher
 from app.services.agent.journal import AgentJournal, JournalCipher
 from app.services.agent.limits import LimitService
@@ -297,6 +297,25 @@ class LocalScheduler:
         await asyncio.gather(*self._tasks, return_exceptions=True)
 
 
+class _SnapshotBase:
+    """The base files of a session over the demo's snapshot port: what the workspace started from."""
+
+    def __init__(self, snapshots: SnapshotFilesPort, ref: SnapshotRefV1) -> None:
+        self._snapshots, self._ref = snapshots, ref
+        self._files: dict[str, bytes] | None = None
+
+    async def _load(self) -> dict[str, bytes]:
+        if self._files is None:
+            self._files = {p: d async for p, d in self._snapshots.files(self._ref)}
+        return self._files
+
+    async def hashes(self) -> Mapping[str, str]:
+        return {p: content_hash(d) for p, d in (await self._load()).items()}
+
+    async def read(self, path: str) -> bytes | None:
+        return (await self._load()).get(path)
+
+
 @dataclass
 class LocalAgent:
     commands: AgentCommands
@@ -331,6 +350,14 @@ def build_local_agent(
     kill = KillSwitch(factory)
     approvals = ApprovalService(factory, log, audit)
     workspaces = WorkspaceService(factory, sandbox, image="local-demo", log=log)
+    source = snapshots or DemoSnapshots()
+
+    async def base_files(row: SessionRow) -> _SnapshotBase:
+        ref = SnapshotRefV1(
+            org_id=row.org_id, repository_id=row.repository_id, snapshot_id=row.snapshot_id
+        )
+        return _SnapshotBase(source, ref)
+
     deps = AgentDeps(
         factory,
         log,
@@ -340,6 +367,7 @@ def build_local_agent(
         model or DemoAgentModel(),
         sandbox,
         workspaces,
+        base_files=base_files,
         policy=policy or PolicyV1(),
         kill=kill,
         audit=audit,

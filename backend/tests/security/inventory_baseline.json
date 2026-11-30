@@ -213,6 +213,20 @@
       "path": "/api/v1/agent-sessions/{session_id}/files"
     },
     {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/agent-sessions/{session_id}/fs/base"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/agent-sessions/{session_id}/fs/changes"
+    },
+    {
       "capability": "agent_edit_files",
       "method": "POST",
       "mutation": true,

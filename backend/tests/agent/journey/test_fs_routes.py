@@ -403,3 +403,53 @@ async def test_paths_lists_every_file_without_placeholders_or_credentials(env):
         "paths": ["README.md", "pyproject.toml", "src/app.py", "tests/test_app.py"],
         "truncated": False,
     }
+
+
+class FakeBase:
+    """The snapshot the session started from: the demo files as the workspace first held them."""
+
+    async def hashes(self):
+        return {p: sha(d) for p, d in FILES.items()}
+
+    async def read(self, path):
+        return FILES.get(path)
+
+
+async def test_changes_and_base_files_against_the_starting_snapshot(env):
+    assert (await env.get("changes")).status_code == 404  # no base snapshot configured
+    deps = env.world.commands.runner.d
+
+    async def base_files(_row):
+        return FakeBase()
+
+    deps.base_files = base_files
+    assert (await env.get("changes")).json() == {"changes": [], "truncated": False}
+    assert (
+        await env.put("src/app.py", b"changed\n", headers={"If-Match": f'"{APP_HASH}"'})
+    ).status_code == 200
+    assert (await env.put("docs/new.md", b"new\n", create="true")).status_code == 200
+    assert (await env.post("delete", {"path": "README.md", "recursive": False})).status_code == 200
+    assert (
+        await env.post("mkdir", {"path": "empty"})
+    ).status_code == 200  # a placeholder is not a change
+    ws = await env.workspace()
+    await env.world.sandbox.write_files(
+        ws.handle, (FileChangeV1(op="write", path=".env", content=b"S=1\n"),)
+    )
+    got = (await env.get("changes")).json()
+    assert got == {
+        "changes": [
+            {"path": "README.md", "status": "D"},
+            {"path": "docs/new.md", "status": "A"},
+            {"path": "src/app.py", "status": "M"},
+        ],
+        "truncated": False,
+    }
+    original = await env.get("base", path="src/app.py")
+    assert original.status_code == 200 and original.content == FILES["src/app.py"]
+    assert original.headers["etag"] == f'"{APP_HASH}"'
+    assert (await env.get("base", path="docs/new.md")).status_code == 404  # it did not exist then
+    assert (await env.get("base", path="README.md")).content == FILES[
+        "README.md"
+    ]  # deleted since, still readable
+    assert (await env.get("base", path="../x")).status_code == 422

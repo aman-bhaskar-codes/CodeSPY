@@ -94,3 +94,14 @@ class FsPathsV1(Contract):
 
     paths: list[FsPath] = Field(max_length=MAX_PATHS)
     truncated: bool = False
+
+
+class FsChangeV1(Contract):
+    path: FsPath
+    #: ``A`` added, ``M`` modified, ``D`` deleted, against the snapshot the session started from.
+    status: Literal["A", "M", "D"]
+
+
+class FsChangesV1(Contract):
+    changes: list[FsChangeV1] = Field(max_length=MAX_PATHS)
+    truncated: bool = False
