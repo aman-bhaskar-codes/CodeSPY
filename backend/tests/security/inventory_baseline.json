@@ -28,6 +28,7 @@
     "app/services/agent/commands.py": 1,
     "app/services/agent/files.py": 2,
     "app/services/agent/fs.py": 1,
+    "app/services/agent/processes.py": 1,
     "app/services/agent/runner.py": 2,
     "app/services/agent/terminal.py": 1,
     "app/services/agent/tools/edit_tools.py": 6,
@@ -332,6 +333,20 @@
       "mutation": true,
       "mutation_guard": "session+origin+csrf",
       "path": "/api/v1/agent-sessions/{session_id}/patches/{patch_id}"
+    },
+    {
+      "capability": "agent_terminal",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/agent-sessions/{session_id}/processes"
+    },
+    {
+      "capability": "agent_terminal",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/agent-sessions/{session_id}/processes/{pid}/kill"
     },
     {
       "capability": "agent_terminal",

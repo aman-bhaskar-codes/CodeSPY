@@ -30,3 +30,11 @@ Files, revisions, checkpoints, disk quota stay on the host workspace as before.
   20 GiB), the persistent home and the `processes` API routes for the Ports view are not built.
 - The interactive terminal path (`open_terminal`) inherits the exec form but has no dev-container test of its own.
 - A command's leftover processes now outlive it by design (the port's old "do not outlive it" rule is not asserted for this adapter).
+
+## Update: process routes (2026-12-01)
+`GET /api/v1/agent-sessions/{id}/processes` lists what runs in the session's dev container (pid, parent, name, command cut to 200
+characters) and `POST .../processes/{pid}/kill` ends one (never pid 1 or below; audit entry `process.killed`). Both need the
+terminal capability, the session's owner and a live session; another sandbox kind or an ended session answers 409.
+Tested with a fake service (access rules, shapes, pid guard, conflicts: 3 tests) and, from the earlier slice, the real container
+methods. Not tested end to end through the API against a real container; the audit entry is not tested against the table.
+Still not built from the plan's DE-1: the `sbxd` daemon, lifecycle states, the kill switch within 5 seconds, larger resource defaults.

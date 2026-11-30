@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 from app.api.agent_admin_routes import register_agent_admin_routes
 from app.api.agent_fs_routes import register_fs_routes
 from app.api.preferences_routes import register_preferences_routes
+from app.api.process_routes import register_process_routes
 from app.api.remote_gateway import register_remote_gateway
 from app.api.terminal_route import register_terminal_route
 from app.api.usage_routes import register_usage_routes
@@ -30,6 +31,7 @@ from app.services.agent.commands import AgentCommands
 from app.services.agent.event_log import AgentEventLog, Waiter, tail
 from app.services.agent.files import FileError, FileSaveConflict, WorkspaceFiles
 from app.services.agent.fs import WorkspaceFs
+from app.services.agent.processes import ProcessService
 from app.services.agent.sessions import AgentSessionService
 from app.services.agent.terminal import TerminalService
 from fastapi import FastAPI, HTTPException, Request
@@ -231,6 +233,7 @@ def register_agent_routes(
             resource_context=resource_context,
             origin=origin,
         )
+        register_process_routes(app, ProcessService(commands), resource_context=resource_context)
         gateway_audit = deps.audit
 
         async def audit_remote(
