@@ -1,6 +1,8 @@
 import { ExtensionHostKind } from "@codingame/monaco-vscode-extensions-service-override";
 import { registerExtension } from "@codingame/monaco-vscode-api/extensions";
 import darkTheme from "./theme/codespy-dark.json?url";
+import lightTheme from "./theme/codespy-light.json?url";
+import highContrastTheme from "./theme/codespy-hc.json?url";
 import iconTheme from "./theme/product-icon-theme.json?url";
 import iconFont from "./theme/codespy-icons.woff?url";
 
@@ -35,6 +37,18 @@ export function registerCore() {
             uiTheme: "vs-dark",
             path: "./themes/codespy-dark.json",
           },
+          {
+            id: "CodeSPY Light",
+            label: "CodeSPY Light",
+            uiTheme: "vs",
+            path: "./themes/codespy-light.json",
+          },
+          {
+            id: "CodeSPY High Contrast",
+            label: "CodeSPY High Contrast",
+            uiTheme: "hc-black",
+            path: "./themes/codespy-hc.json",
+          },
         ],
         productIconThemes: [
           {
@@ -50,6 +64,14 @@ export function registerCore() {
   extension.registerFileUrl(
     "/themes/codespy-dark.json",
     new URL(darkTheme, import.meta.url).toString(),
+  );
+  extension.registerFileUrl(
+    "/themes/codespy-light.json",
+    new URL(lightTheme, import.meta.url).toString(),
+  );
+  extension.registerFileUrl(
+    "/themes/codespy-hc.json",
+    new URL(highContrastTheme, import.meta.url).toString(),
   );
   extension.registerFileUrl(
     "/icons/product-icon-theme.json",
