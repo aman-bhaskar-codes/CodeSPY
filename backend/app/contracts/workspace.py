@@ -31,6 +31,8 @@ class SandboxSpecV1(Contract):
     org_id: UUID
     session_id: UUID
     image: Annotated[str, Field(min_length=1, max_length=200, pattern=r"^[A-Za-z0-9._:/@-]+$")]
+    #: The session's owner; a dev container may keep their home between sessions.
+    principal_id: UUID | None = None
     cpu: int = Field(default=2, ge=1, le=16)
     memory_mib: int = Field(default=4096, ge=512, le=32768)
     disk_mib: int = Field(default=10240, ge=1024, le=32768)

@@ -2,6 +2,7 @@
   "file_access_modules": {
     "app/adapters/sandbox/docker.py": 5,
     "app/adapters/sandbox/exec_bridge.py": 1,
+    "app/adapters/sandbox/homes.py": 3,
     "app/adapters/sandbox/hosttree.py": 18,
     "app/adapters/storage/local.py": 7,
     "app/adapters/storage/s3.py": 1,
@@ -522,6 +523,27 @@
       "mutation": true,
       "mutation_guard": "session+origin+csrf",
       "path": "/api/v1/orgs/{org_id}/agent-kill-switch"
+    },
+    {
+      "capability": "agent_terminal",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/orgs/{org_id}/me/home"
+    },
+    {
+      "capability": "agent_terminal",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/orgs/{org_id}/me/home/download"
+    },
+    {
+      "capability": "agent_terminal",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/orgs/{org_id}/me/home/reset"
     },
     {
       "capability": "org_usage_read",

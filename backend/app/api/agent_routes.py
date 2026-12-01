@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 from app.api.agent_admin_routes import register_agent_admin_routes
 from app.api.agent_fs_routes import register_fs_routes
+from app.api.home_routes import register_home_routes
 from app.api.preferences_routes import register_preferences_routes
 from app.api.process_routes import register_process_routes
 from app.api.remote_gateway import register_remote_gateway
@@ -241,6 +242,15 @@ def register_agent_routes(
             origin=origin,
         )
         register_process_routes(app, ProcessService(commands), resource_context=resource_context)
+        if principal is not None:
+            sandbox = deps.workspaces.sandbox
+            register_home_routes(
+                app,
+                factory=factory,
+                principal=principal,
+                homes=getattr(sandbox, "homes", None),
+                in_use=getattr(sandbox, "home_in_use", lambda org, who: False),
+            )
         gateway_audit = deps.audit
 
         async def audit_remote(

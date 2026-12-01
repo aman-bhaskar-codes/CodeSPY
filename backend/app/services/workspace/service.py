@@ -103,7 +103,12 @@ class WorkspaceService:
                     )
                 )
         handle = await self.sandbox.acquire(
-            SandboxSpecV1(org_id=ctx.org_id, session_id=session_id, image=self.image)
+            SandboxSpecV1(
+                org_id=ctx.org_id,
+                session_id=session_id,
+                image=self.image,
+                principal_id=ctx.principal_id,
+            )
         )
         await self.sandbox.materialize(
             handle,

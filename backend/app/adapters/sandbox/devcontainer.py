@@ -14,21 +14,25 @@ Ports view later.
 """
 
 import asyncio
+import contextlib
 import json
 import secrets
+from collections.abc import AsyncIterator
 from pathlib import Path
 from uuid import UUID
 
 from app.adapters.sandbox.docker import LABEL, DockerSandbox, _Sandbox
 from app.adapters.sandbox.exec_bridge import ExecBridge
-from app.contracts.workspace import ExecRequestV1, SandboxHandleV1, SandboxSpecV1
+from app.adapters.sandbox.homes import HomeStore
+from app.contracts.workspace import ExecChunkV1, ExecRequestV1, SandboxHandleV1, SandboxSpecV1
 from app.domain.scope import TenantContext
 from app.ports.remote import RemoteTarget
-from app.ports.sandbox import SandboxUnavailable
+from app.ports.sandbox import SandboxLimit, SandboxUnavailable
 
 SERVER_SOCKET = "/tmp/.cs-server.sock"  # noqa: S108
 SERVER_TOKEN_FILE = "/tmp/.cs-server-token"  # noqa: S108, S105
 HOME_DIR = "/home/sandbox"
+HOME_CHECK_SECONDS = 30.0
 PIDS_DIR = "/tmp/.cs"  # noqa: S108 - the container's own tmpfs
 
 # Runs inside the container as the command's launcher: record the pid, then become the command.
@@ -97,6 +101,7 @@ class DevContainerSandbox(DockerSandbox):
         *args: object,
         server_dir: Path | None = None,
         server_command: tuple[str, ...] = ("/opt/vscode-server/bin/codium-server",),
+        homes: HomeStore | None = None,
         **kwargs: object,
     ) -> None:
         super().__init__(*args, **kwargs)  # type: ignore[arg-type]
@@ -104,6 +109,10 @@ class DevContainerSandbox(DockerSandbox):
         #: The VS Code server's files (mounted read-only at /opt/vscode-server) and the command that starts it.
         self._server_dir = server_dir
         self._server_command = server_command
+        #: A person's home kept between sessions (DE-6); without it the home is a bounded tmpfs that goes with the container.
+        self._homes = homes
+        self._home_checked: dict[UUID, float] = {}
+        self._home_over: set[UUID] = set()
         self._tokens: dict[UUID, str] = {}
         self._bridges: dict[UUID, ExecBridge] = {}
 
@@ -111,7 +120,21 @@ class DevContainerSandbox(DockerSandbox):
         handle = await super().acquire(spec)
         sbx = self._resolve(handle)
         await self._ensure_container(sbx)
+        # A home that is over its quota does not stop the session from opening (the person must be able to fix it);
+        # it stops commands, which then say why.
+        with contextlib.suppress(SandboxLimit):
+            await self._check_home(sbx, force=True)
         return handle
+
+    def exec(self, handle: SandboxHandleV1, request: ExecRequestV1) -> AsyncIterator[ExecChunkV1]:
+        return self._exec_in_home(handle, request)
+
+    async def _exec_in_home(
+        self, handle: SandboxHandleV1, request: ExecRequestV1
+    ) -> AsyncIterator[ExecChunkV1]:
+        await self._check_home(self._resolve(handle))
+        async for chunk in super()._exec(handle, request):
+            yield chunk
 
     async def processes(self, handle: SandboxHandleV1) -> list[dict[str, object]]:
         """What runs in the session's container (pid, parent, name, argv)."""
@@ -171,6 +194,17 @@ class DevContainerSandbox(DockerSandbox):
                 self._bridges[sbx.handle_id] = bridge
             return RemoteTarget(token=token, uds=bridge.path)
 
+    @property
+    def homes(self) -> HomeStore | None:
+        return self._homes
+
+    def home_in_use(self, org_id: UUID, principal_id: UUID) -> bool:
+        """Whether a live dev container of this person in this organisation has their home mounted."""
+        return any(
+            sbx.spec.org_id == org_id and sbx.spec.principal_id == principal_id and not sbx.released
+            for sbx in self._live.values()
+        )
+
     async def stop_org(self, org_id: UUID) -> int:
         """The kill switch: stop every running dev container of an organisation at once; returns how many.
 
@@ -222,6 +256,25 @@ class DevContainerSandbox(DockerSandbox):
         await self._kill(sbx, name)
 
     # --- internals -----------------------------------------------------------------------------
+
+    def _persistent_home(self, sbx: _Sandbox) -> bool:
+        return self._homes is not None and sbx.spec.principal_id is not None
+
+    async def _check_home(self, sbx: _Sandbox, *, force: bool = False) -> None:
+        """Keep the home under its quota (evict old cache files); refuse commands while it is still over."""
+        if not self._persistent_home(sbx):
+            return
+        assert self._homes is not None and sbx.spec.principal_id is not None
+        now = asyncio.get_running_loop().time()
+        recently = now - self._home_checked.get(sbx.handle_id, -1e9) < HOME_CHECK_SECONDS
+        if not force and recently and sbx.handle_id not in self._home_over:
+            return
+        usage = await asyncio.to_thread(self._homes.enforce, sbx.spec.org_id, sbx.spec.principal_id)
+        self._home_checked[sbx.handle_id] = now
+        if usage.over_quota:
+            self._home_over.add(sbx.handle_id)
+            raise SandboxLimit("home_over_quota")
+        self._home_over.discard(sbx.handle_id)
 
     async def _server_ready(self, name: str) -> bool:
         code, _, _ = await self._run_docker(
@@ -287,6 +340,14 @@ class DevContainerSandbox(DockerSandbox):
                 if a != "--rm"
             ]
             args.insert(1, "-d")
+            if self._persistent_home(sbx):
+                assert self._homes is not None and sbx.spec.principal_id is not None
+                home = await asyncio.to_thread(
+                    self._homes.ensure, sbx.spec.org_id, sbx.spec.principal_id
+                )
+                at = next(i for i, a in enumerate(args) if a.startswith(f"{HOME_DIR}:"))
+                # the bounded tmpfs home is replaced by the person's own folder
+                args[at - 1 : at + 1] = ["--mount", f"type=bind,src={home},dst={HOME_DIR}"]
             if self._server_dir is not None:
                 args[2:2] = [
                     "--mount",
