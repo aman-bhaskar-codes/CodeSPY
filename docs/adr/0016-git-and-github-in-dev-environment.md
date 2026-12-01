@@ -42,3 +42,10 @@ Before implementing `GH-1`–`GH-6` against live GitHub repositories, the owner 
 - [ ] **Metadata:** Read (required)
 - [ ] **Checks / Commit statuses:** Read (display CI status in PRs)
 - [ ] **Workflows:** Read & write *(optional, only if pushing `.github/workflows/` changes)*
+
+## Findings after GH-0 (2026-12-01)
+
+1. The server's built-in Git extension is active in the remote extension host and drives the dev image's real `git` (a `Git: Initialize Repository` run created `.git` in the container; see `docs/acceptance/gh-0-inventory.md`).
+2. Decision 3 (short-lived tokens from the API) **depends on code that does not exist**: no App private key setting, JWT signing or installation-token minting, and no stored refresh token. GH-2 must build the minting path first; the App
+   private key is an owner-managed secret and the broker must never log or return it.
+3. Webhooks today cover installation and user-revocation events only. Re-analysis after a push (GH-6) needs the `push` event added.
