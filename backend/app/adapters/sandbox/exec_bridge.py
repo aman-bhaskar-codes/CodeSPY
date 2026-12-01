@@ -16,8 +16,13 @@ from pathlib import Path
 # Runs inside the container: connect to the socket and copy stdin to it and it to stdout.
 RELAY = r"""
 import os, socket, sys, threading
-s = socket.socket(socket.AF_UNIX)
-s.connect(sys.argv[1])
+target = sys.argv[1]
+if target.startswith("tcp:"):  # tcp:<port> on the container's own loopback
+    s = socket.create_connection(("127.0.0.1", int(target[4:])), timeout=5)
+    s.settimeout(None)
+else:
+    s = socket.socket(socket.AF_UNIX)
+    s.connect(target)
 def up():
     try:
         while True:

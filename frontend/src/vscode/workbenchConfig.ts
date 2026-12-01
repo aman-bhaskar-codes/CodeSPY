@@ -27,7 +27,11 @@ export function workbenchOptions(
   logLevel: number,
   remote: Pick<
     IWorkbenchConstructionOptions,
-    "remoteAuthority" | "connectionToken" | "webSocketFactory"
+    | "remoteAuthority"
+    | "connectionToken"
+    | "webSocketFactory"
+    | "resolveExternalUri"
+    | "tunnelProvider"
   > = {},
 ): IWorkbenchConstructionOptions {
   return {

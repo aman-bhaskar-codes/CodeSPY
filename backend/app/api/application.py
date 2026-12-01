@@ -258,6 +258,7 @@ from app.services.model_router import ModelRouter
 from app.services.model_runtime import ConfiguredModelRuntime
 from app.services.output_validator import OutputValidationError
 from app.services.persistence import PersistenceService
+from app.services.preview import PreviewLinks
 from app.services.provider_budget import DisclosureDeniedError
 from app.services.retries import RetryService
 from app.services.scan_jobs import ScanJobService
@@ -353,6 +354,7 @@ class ApplicationPorts:
     agent_poll_seconds: float = 2.0
     agent_commands: AgentCommands | None = None
     agent_remote_targets: RemoteTargets | None = None
+    agent_preview_links: PreviewLinks | None = None
     #: Gets an entry for each sensitive action (``audit_routes.py``); none means none are written.
     audit: AuditLog | None = None
 
@@ -3254,5 +3256,6 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
             principal=principal,
             origin=settings.origin,
             remote_targets=ports.agent_remote_targets,
+            preview_links=ports.agent_preview_links,
         )
     return app
