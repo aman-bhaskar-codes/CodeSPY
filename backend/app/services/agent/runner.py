@@ -12,6 +12,7 @@ again when they answer. It stops after the current step when interrupted, for go
 and when a budget runs out.
 """
 
+import contextlib
 import dataclasses
 import json
 import logging
@@ -42,7 +43,7 @@ from app.ports.agent_model import (
     TextDelta,
     ToolCallRequested,
 )
-from app.ports.sandbox import SandboxPort
+from app.ports.sandbox import SandboxError, SandboxPort
 from app.services.agent.approvals import ApprovalService
 from app.services.agent.audit import AuditLog, KillSwitch
 from app.services.agent.checkpoints import CheckpointService, hidden
@@ -342,6 +343,16 @@ class SessionRunner:
     async def _finish(self, run: _Run) -> None:
         await self.d.control.set_status(run.ctx.org_id, run.row.id, "idle", turn=run.turn)
 
+    async def _reconcile_user_edits(self, run: _Run) -> None:
+        """Record what the person changed since the last revision (editor, terminal, extensions) before the
+        agent reasons on the workspace, so those changes are theirs and not attributed to the agent's next
+        command (DE-9). A sandbox that cannot be read leaves the step to run on what it knows."""
+        workspace = run.tool_ctx.workspace
+        if workspace is None:
+            return
+        with contextlib.suppress(SandboxError):
+            await workspace.sync(author="user")
+
     # --- model step ------------------------------------------------------------------------------
 
     async def _model_step(self, run: _Run, step: int) -> dict[str, Any] | RunOutcome:
@@ -356,6 +367,7 @@ class SessionRunner:
                 org, sid, eid, int(record["usage"]["cost_micros"]), meter=self._meter(run, record)
             )
         if record is None:
+            await self._reconcile_user_edits(run)
             request = await self._request(run)
             if limits is not None:
                 estimate = limits.estimate_micros(
