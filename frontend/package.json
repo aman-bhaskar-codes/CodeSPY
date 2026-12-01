@@ -148,7 +148,7 @@
     "json-schema-to-typescript": "15.0.4",
     "msw": "3.0.3",
     "prettier": "3.9.10",
-    "svg2ttf": "6.0.3",
+    "svg2ttf": "6.1.0",
     "svgicons2svgfont": "15.0.1",
     "tailwindcss": "4.3.3",
     "ttf2woff": "3.0.0",
