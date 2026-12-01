@@ -15,6 +15,7 @@
 - [ADR 0011: Adopt VS Code workbench](adr/0011-adopt-vscode-workbench.md)
 - [ADR 0013: Repository knowledge graph](adr/0013-repository-knowledge-graph.md)
 - [ADR 0014: Dev environment and VS Code server](adr/0014-dev-environment-vscode-server.md)
+- [ADR 0016: Git and GitHub in the dev environment](adr/0016-git-and-github-in-dev-environment.md)
 
 ## Acceptance Records
 
@@ -37,6 +38,7 @@
 ### Dev Environment & Remote Gateway
 - [Dev container](acceptance/dev-container.md)
 - [Remote gateway](acceptance/remote-gateway.md)
+- [Git and GitHub inventory (GH-0)](acceptance/gh-0-inventory.md)
 - [Terminal fallback](acceptance/terminal-fallback.md)
 - [Docker sandbox](acceptance/docker-sandbox.md)
 - [Sandbox port](acceptance/sandbox-port.md)
