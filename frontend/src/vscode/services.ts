@@ -20,6 +20,7 @@ import getOutputServiceOverride from "@codingame/monaco-vscode-output-service-ov
 import getPreferencesServiceOverride from "@codingame/monaco-vscode-preferences-service-override";
 import getQuickAccessServiceOverride from "@codingame/monaco-vscode-quickaccess-service-override";
 import getRemoteAgentServiceOverride from "@codingame/monaco-vscode-remote-agent-service-override";
+import getTaskServiceOverride from "@codingame/monaco-vscode-task-service-override";
 import getScmServiceOverride from "@codingame/monaco-vscode-scm-service-override";
 import getSearchServiceOverride from "@codingame/monaco-vscode-search-service-override";
 import getSnippetsServiceOverride from "@codingame/monaco-vscode-snippets-service-override";
@@ -90,7 +91,14 @@ export function buildServices(
     ...getWalkThroughServiceOverride(),
     ...getWelcomeServiceOverride(),
     ...getWorkbenchServiceOverride(),
-    ...(options.remote ? getRemoteAgentServiceOverride() : {}),
+    // Tasks run in the remote server's terminal (the server registers every task type as supported), so only with a dev environment.
+    ...(options.remote
+      ? {
+          // The server's built-in extensions (npm and tsc task providers, problem matchers, Git) are what makes tasks useful.
+          ...getRemoteAgentServiceOverride({ scanRemoteExtensions: true }),
+          ...getTaskServiceOverride(),
+        }
+      : {}),
     ...getQuickAccessServiceOverride({
       isKeybindingConfigurationVisible: () => true,
       shouldUseGlobalPicker: () => true,

@@ -142,3 +142,23 @@ test("the browser never sees the server's connection token", async ({
     ),
   ).toBe(false);
 });
+
+test("with the server's extensions loaded, the page still makes no request to another site", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const outside: string[] = [];
+  const origin = new URL(baseURL!).origin;
+  page.on("request", (r) => {
+    const url = r.url();
+    if (!url.startsWith(origin) && !/^(data|blob|about):/.test(url))
+      outside.push(url);
+  });
+  await openWorkbench(page, context, baseURL!);
+  await expect(
+    rows(page).filter({ hasText: "README.txt" }).first(),
+  ).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(5000);
+  expect(outside).toEqual([]);
+});
