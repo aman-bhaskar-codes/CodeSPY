@@ -21,13 +21,14 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from uuid import UUID
 
+from app.adapters.sandbox import egress_proxy
 from app.adapters.sandbox.docker import LABEL, DockerSandbox, _Sandbox
 from app.adapters.sandbox.exec_bridge import ExecBridge
 from app.adapters.sandbox.homes import HomeStore
 from app.contracts.workspace import ExecChunkV1, ExecRequestV1, SandboxHandleV1, SandboxSpecV1
 from app.domain.scope import TenantContext
 from app.ports.remote import RemoteTarget
-from app.ports.sandbox import SandboxLimit, SandboxUnavailable
+from app.ports.sandbox import SandboxLimit, SandboxStateError, SandboxUnavailable
 
 SERVER_SOCKET = "/tmp/.cs-server.sock"  # noqa: S108
 SERVER_TOKEN_FILE = "/tmp/.cs-server-token"  # noqa: S108, S105
@@ -103,6 +104,7 @@ class DevContainerSandbox(DockerSandbox):
         server_dir: Path | None = None,
         server_command: tuple[str, ...] = ("/opt/vscode-server/bin/codium-server",),
         homes: HomeStore | None = None,
+        egress: bool = False,
         **kwargs: object,
     ) -> None:
         super().__init__(*args, **kwargs)  # type: ignore[arg-type]
@@ -112,6 +114,10 @@ class DevContainerSandbox(DockerSandbox):
         self._server_command = server_command
         #: A person's home kept between sessions (DE-6); without it the home is a bounded tmpfs that goes with the container.
         self._homes = homes
+        #: Network modes (DE-5): with it each session's container sits on a private network of its own (no route out) and an
+        #: egress proxy container is attached for the modes that allow registries. Without it the container has no network at all.
+        self._egress = egress
+        self._net_mode: dict[UUID, str] = {}
         self._home_checked: dict[UUID, float] = {}
         self._home_over: set[UUID] = set()
         self._tokens: dict[UUID, str] = {}
@@ -215,6 +221,69 @@ class DevContainerSandbox(DockerSandbox):
                 self._bridges[sbx.handle_id] = bridge
             return RemoteTarget(token=token, uds=bridge.path)
 
+    @staticmethod
+    def _network_name(session_id: UUID) -> str:
+        return f"codespy-net-{session_id}"
+
+    @staticmethod
+    def _proxy_name(session_id: UUID) -> str:
+        return f"codespy-egress-{session_id}"
+
+    def network_mode(self, handle: SandboxHandleV1) -> str:
+        sbx = self._resolve(handle)
+        return self._net_mode.get(sbx.handle_id, "off")
+
+    async def set_network(
+        self, handle: SandboxHandleV1, mode: str, extra_hosts: tuple[str, ...] = ()
+    ) -> str:
+        """Switch a session's network mode: ``off`` (nothing reachable), ``registries`` (the package registries and Git hosts
+        through the egress proxy) or ``org`` (those plus the organisation's own hosts). Returns the mode now in force."""
+        if mode not in ("off", "registries", "org"):
+            raise SandboxStateError("unknown network mode")
+        if not self._egress:
+            raise SandboxStateError("network modes are not enabled")
+        sbx = self._resolve(handle)
+        proxy = self._proxy_name(sbx.spec.session_id)
+        async with sbx.lock:
+            await self._run_docker("rm", "-f", proxy, check=False)  # any mode starts from no proxy
+            if mode == "off":
+                self._net_mode[sbx.handle_id] = "off"
+                return "off"
+            hosts = list(egress_proxy.REGISTRIES) + (list(extra_hosts) if mode == "org" else [])
+            for host in hosts:
+                if not egress_proxy.host_allowed(host, [host]):
+                    raise SandboxStateError("an allowlist entry must be a host name")
+            uid, _, gid = self._user.partition(":")
+            await self._run_docker(
+                "run", "-d", "--name", proxy,
+                "--label", f"{LABEL}=1", "--label", f"{LABEL}.marker={self._marker}",
+                "--label", f"{LABEL}.org={sbx.spec.org_id}", "--label", f"{LABEL}.session={sbx.spec.session_id}",
+                "--network", self._network_name(sbx.spec.session_id), "--network-alias", "egress",
+                "--read-only", "--user", f"{uid}:{gid or uid}", "--cap-drop", "ALL",
+                "--security-opt", "no-new-privileges", "--memory", "128m", "--pids-limit", "128",
+                "--log-driver", "json-file", "--log-opt", "max-size=1m",
+                "--mount", f"type=bind,src={egress_proxy.__file__},dst=/egress/egress_proxy.py,readonly",
+                "--env", f"EGRESS_ALLOW={','.join(hosts)}", "--env", f"EGRESS_SESSION={sbx.spec.session_id}",
+                sbx.spec.image, "python3", "/egress/egress_proxy.py",
+            )  # fmt: skip
+            await self._run_docker(
+                "network", "connect", "bridge", proxy
+            )  # the proxy alone has a way out
+            for _ in range(40):
+                code, _, _ = await self._run_docker(
+                    "exec", proxy, "python3", "-c",
+                    "import socket; socket.create_connection(('127.0.0.1', 3128), 1)",
+                    check=False,
+                )  # fmt: skip
+                if code == 0:
+                    break
+                await asyncio.sleep(0.25)
+            else:
+                await self._run_docker("rm", "-f", proxy, check=False)
+                raise SandboxUnavailable("the egress proxy did not start")
+            self._net_mode[sbx.handle_id] = mode
+            return mode
+
     @property
     def homes(self) -> HomeStore | None:
         return self._homes
@@ -254,9 +323,19 @@ class DevContainerSandbox(DockerSandbox):
         for key in [k for k in self._port_bridges if k[0] == handle.id]:
             await self._port_bridges.pop(key).stop()
         self._tokens.pop(handle.id, None)
+        self._net_mode.pop(handle.id, None)
         name = self._containers.pop(handle.id, None)
         if name is not None:
             await self._run_docker("rm", "-f", name, check=False)
+        if self._egress:
+            sbx = self._by_handle.get(handle.id)
+            if sbx is not None:
+                await self._run_docker(
+                    "rm", "-f", self._proxy_name(sbx.spec.session_id), check=False
+                )
+                await self._run_docker(
+                    "network", "rm", self._network_name(sbx.spec.session_id), check=False
+                )
         await super().release(handle)
 
     # --- hooks ---------------------------------------------------------------------------------
@@ -365,6 +444,24 @@ class DevContainerSandbox(DockerSandbox):
                 if a != "--rm"
             ]
             args.insert(1, "-d")
+            if self._egress:
+                net = self._network_name(sbx.spec.session_id)
+                await self._run_docker("network", "rm", net, check=False)
+                await self._run_docker(
+                    "network", "create", "--internal", "--label", f"{LABEL}=1",
+                    "--label", f"{LABEL}.marker={self._marker}", net,
+                )  # fmt: skip
+                at = args.index("--network")
+                proxy_url = "http://egress:3128"
+                args[at : at + 2] = ["--network", net]
+                for key in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
+                    args[at:at] = ["--env", f"{key}={proxy_url}"]
+                args[at:at] = [
+                    "--env",
+                    "NO_PROXY=localhost,127.0.0.1,::1",
+                    "--env",
+                    "no_proxy=localhost,127.0.0.1,::1",
+                ]
             if self._persistent_home(sbx):
                 assert self._homes is not None and sbx.spec.principal_id is not None
                 home = await asyncio.to_thread(

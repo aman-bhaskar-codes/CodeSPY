@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 from app.api.agent_admin_routes import register_agent_admin_routes
 from app.api.agent_fs_routes import register_fs_routes
 from app.api.home_routes import register_home_routes
+from app.api.network_routes import register_network_routes
 from app.api.preferences_routes import register_preferences_routes
 from app.api.preview_link_route import register_preview_link_route
 from app.api.process_routes import register_process_routes
@@ -33,6 +34,7 @@ from app.services.agent.commands import AgentCommands
 from app.services.agent.event_log import AgentEventLog, Waiter, tail
 from app.services.agent.files import FileError, FileSaveConflict, WorkspaceFiles
 from app.services.agent.fs import WorkspaceFs
+from app.services.agent.network import NetworkService
 from app.services.agent.processes import ProcessService
 from app.services.agent.sessions import AgentSessionService
 from app.services.agent.terminal import TerminalService
@@ -246,6 +248,7 @@ def register_agent_routes(
         )
         register_process_routes(app, ProcessService(commands), resource_context=resource_context)
         register_preview_link_route(app, preview_links, resource_context=resource_context)
+        register_network_routes(app, NetworkService(commands), resource_context=resource_context)
         if principal is not None:
             sandbox = deps.workspaces.sandbox
             register_home_routes(

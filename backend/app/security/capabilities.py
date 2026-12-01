@@ -134,6 +134,8 @@ ROUTE_CAPABILITIES: Mapping[tuple[str, str], Capability | Access] = {
         "POST",
         "/api/v1/agent-sessions/{session_id}/ports/{port}/preview-link",
     ): Capability.AGENT_TERMINAL,
+    ("GET", "/api/v1/agent-sessions/{session_id}/network"): Capability.AGENT_TERMINAL,
+    ("PUT", "/api/v1/agent-sessions/{session_id}/network"): Capability.AGENT_TERMINAL,
     ("GET", "/api/v1/agent-sessions/{session_id}/ports/{port}/open"): Capability.AGENT_TERMINAL,
     (
         "GET",
