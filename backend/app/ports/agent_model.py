@@ -18,6 +18,9 @@ class ModelToolCall:
     id: str
     name: str
     arguments_json: str
+    #: Opaque data the provider needs back with this call on the next request (Gemini 3's
+    #: thought signature). The loop journals it and returns it unchanged; it never reads it.
+    provider_state: str | None = None
 
 
 @dataclass(frozen=True)

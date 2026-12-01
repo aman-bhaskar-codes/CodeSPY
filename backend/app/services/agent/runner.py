@@ -494,7 +494,9 @@ class SessionRunner:
             "model_id": model_id,
             "text": "".join(text),
             "tool_calls": [
-                {"id": c.id, "name": c.name, "arguments_json": c.arguments_json} for c in calls
+                {"id": c.id, "name": c.name, "arguments_json": c.arguments_json}
+                | ({"provider_state": c.provider_state} if c.provider_state else {})
+                for c in calls
             ],
             "stop_reason": stop,
             "usage": dataclasses.asdict(usage),
@@ -523,7 +525,7 @@ class SessionRunner:
             elif event.type == "message.completed" and event.payload["message_id"] in models:
                 record = models[event.payload["message_id"]]
                 calls = tuple(
-                    ModelToolCall(c["id"], c["name"], c["arguments_json"])
+                    ModelToolCall(c["id"], c["name"], c["arguments_json"], c.get("provider_state"))
                     for c in record["tool_calls"]
                     if c["id"] not in unseen
                 )

@@ -47,8 +47,8 @@ def ask(**kw) -> ModelRequest:
     return ModelRequest(**{**base, **kw})
 
 
-def test_the_body_carries_system_tools_and_no_thinking():
-    body = build_body(ask(max_tokens=500))
+def test_the_body_carries_system_tools_and_no_thinking_for_a_2_5_model():
+    body = build_body(ask(max_tokens=500), "gemini-2.5-flash-lite")
     assert body["systemInstruction"] == {"parts": [{"text": "be brief"}]}
     assert body["generationConfig"] == {
         "maxOutputTokens": 500,
@@ -134,7 +134,7 @@ async def test_text_calls_usage_and_cost_come_out_in_order():
     call = events[2].call
     assert call.name == "read_file" and json.loads(call.arguments_json) == {"path": "a.py"}
     done = events[3]
-    assert done.stop_reason == "tool_use" and done.model_id == "gemini-2.5-flash-lite"
+    assert done.stop_reason == "tool_use" and done.model_id == "gemini-3.5-flash-lite"
     assert (done.usage.input_tokens, done.usage.output_tokens, done.usage.cache_read_tokens) == (
         1000,
         200,
@@ -144,7 +144,7 @@ async def test_text_calls_usage_and_cost_come_out_in_order():
     # The key travels in a header, never in the address or the body.
     assert seen["headers"]["x-goog-api-key"] == KEY
     assert KEY not in seen["url"] and KEY.encode() not in seen["body"]
-    assert seen["url"].endswith("gemini-2.5-flash-lite:streamGenerateContent?alt=sse")
+    assert seen["url"].endswith("gemini-3.5-flash-lite:streamGenerateContent?alt=sse")
 
 
 async def test_events_split_across_network_chunks_are_reassembled():
@@ -244,3 +244,76 @@ async def test_a_request_that_cannot_be_built_is_not_sent():
 def test_an_empty_key_is_refused():
     with pytest.raises(ValueError):
         GeminiAgentModel(SecretStr(""))
+
+
+def test_thinking_follows_the_model_family_and_the_profile():
+    low = build_body(ask(profile="agent"), "gemini-3.6-flash")["generationConfig"]
+    assert low["thinkingConfig"] == {"thinkingLevel": "low"}
+    deep = build_body(ask(profile="deep"), "gemini-3.6-flash")["generationConfig"]
+    assert deep["thinkingConfig"] == {"thinkingLevel": "high"}
+    # 2.5 Flash can have thinking switched off; 2.5 Pro cannot, so it is left alone
+    assert build_body(ask(), "gemini-2.5-flash")["generationConfig"]["thinkingConfig"] == {
+        "thinkingBudget": 0
+    }
+    assert "thinkingConfig" not in build_body(ask(), "gemini-2.5-pro")["generationConfig"]
+    assert (
+        "thinkingConfig" not in build_body(ask())["generationConfig"]
+    )  # no model named: nothing assumed
+
+
+def test_a_thought_signature_goes_back_with_its_call_exactly_as_it_came_and_only_there():
+    call = ModelToolCall("g1", "read_file", '{"path": "a.py"}', provider_state="SIG-opaque==")
+    plain = ModelToolCall("g2", "read_file", '{"path": "b.py"}')
+    messages = (
+        ModelMessage("user", "hi"),
+        ModelMessage("assistant", "Looking.", tool_calls=(call, plain)),
+        ModelMessage("tool", "A", tool_call_id="g1"),
+        ModelMessage("tool", "B", tool_call_id="g2"),
+    )
+    parts = build_body(ask(messages=messages), "gemini-3.6-flash")["contents"][1]["parts"]
+    assert parts[0] == {"text": "Looking."}
+    assert parts[1] == {
+        "functionCall": {"name": "read_file", "args": {"path": "a.py"}},
+        "thoughtSignature": "SIG-opaque==",
+    }
+    assert "thoughtSignature" not in parts[2]  # a call that had none gets none invented
+
+
+async def test_the_signature_of_a_call_is_kept_as_its_provider_state():
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            content=sse(
+                {
+                    "candidates": [
+                        {
+                            "content": {
+                                "parts": [
+                                    {
+                                        "functionCall": {
+                                            "name": "read_file",
+                                            "args": {"path": "a.py"},
+                                        },
+                                        "thoughtSignature": "SIG-1",
+                                    }
+                                ]
+                            },
+                            "finishReason": "STOP",
+                        }
+                    ]
+                },
+                {
+                    "candidates": [
+                        {
+                            "content": {
+                                "parts": [{"functionCall": {"name": "read_file", "args": {}}}]
+                            }
+                        }
+                    ]
+                },
+            ),
+        )
+
+    events = await collect(model(handler), ask())
+    calls = [e.call for e in events if isinstance(e, ToolCallRequested)]
+    assert [c.provider_state for c in calls] == ["SIG-1", None]
