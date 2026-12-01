@@ -37,5 +37,8 @@ export default tseslint.config(
         TextDecoder: "readonly",
       },
     },
+    rules: {
+      "no-redeclare": "off",
+    },
   },
 );
