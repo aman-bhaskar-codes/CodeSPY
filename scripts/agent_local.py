@@ -76,6 +76,38 @@ def remote_targets(args: argparse.Namespace):  # type: ignore[no-untyped-def]
     return Fixed()
 
 
+def preview_parts(args: argparse.Namespace):  # type: ignore[no-untyped-def]
+    """(links for the API, the preview ASGI app) for ports of one running container, or (None, None)."""
+    if not args.preview_container:
+        return None, None
+    import secrets
+    from uuid import UUID
+
+    from app.adapters.sandbox.exec_bridge import ExecBridge
+    from app.api.preview_app import create_preview_app
+    from app.ports.remote import RemoteTarget
+    from app.services.preview import PreviewLinks, PreviewSigner, short_id
+
+    signer = PreviewSigner(secrets.token_bytes(32))
+    bridges: dict[int, ExecBridge] = {}
+
+    class Container:
+        async def port_target(self, org: UUID, session: UUID, port: int):  # type: ignore[no-untyped-def]
+            bridge = bridges.get(port)
+            if bridge is None or not bridge.started:
+                bridge = ExecBridge("docker", args.preview_container, f"tcp:{port}")
+                await bridge.start()
+                bridges[port] = bridge
+            return RemoteTarget(uds=bridge.path)
+
+    def base(session: UUID, port: int) -> str:
+        return f"http://{short_id(session)}-{port}.localhost:{args.preview_port}"
+
+    return PreviewLinks(signer, base), create_preview_app(
+        signer, Container(), domain="localhost"
+    )
+
+
 async def run(args: argparse.Namespace) -> None:
     values = harness.read_env(args.env_file)
     harness.verify_marker(values, values["CODESPY_TEST_DATABASE"])
@@ -144,6 +176,7 @@ async def run(args: argparse.Namespace) -> None:
                 await session.execute(text("SELECT 1"))
             return True
 
+        preview_links, preview_app = preview_parts(args)
         app = create_app(
             ApiSettings(origin="http://127.0.0.1:5173", auth_mode="local_fixture"),
             ApplicationPorts(
@@ -154,6 +187,7 @@ async def run(args: argparse.Namespace) -> None:
                 agent_event_cipher=local_agent.cipher,
                 agent_commands=local_agent.commands,
                 agent_remote_targets=remote_targets(args),
+                agent_preview_links=preview_links,
             ),
         )
         if args.check:
@@ -165,8 +199,8 @@ async def run(args: argparse.Namespace) -> None:
             flush=True,
         )
         retention = asyncio.create_task(RetentionService(broker).run_forever())
-        try:
-            await uvicorn.Server(
+        servers = [
+            uvicorn.Server(
                 uvicorn.Config(
                     app,
                     host="127.0.0.1",
@@ -174,7 +208,24 @@ async def run(args: argparse.Namespace) -> None:
                     access_log=False,
                     proxy_headers=False,
                 )
-            ).serve()
+            )
+        ]
+        if (
+            preview_app is not None
+        ):  # the preview origin: another port, and *.localhost host names
+            servers.append(
+                uvicorn.Server(
+                    uvicorn.Config(
+                        preview_app,
+                        host="127.0.0.1",
+                        port=args.preview_port,
+                        access_log=False,
+                        proxy_headers=False,
+                    )
+                )
+            )
+        try:
+            await asyncio.gather(*(server.serve() for server in servers))
         finally:
             retention.cancel()
             await local_agent.scheduler.aclose()
@@ -195,6 +246,11 @@ def main() -> None:
         help="host:port of a VS Code server for every session (local try-out of the dev environment)",
     )
     parser.add_argument("--remote-token-file", type=Path)
+    parser.add_argument(
+        "--preview-container",
+        help="a running container whose loopback ports the preview server may reach (local try-out of port previews)",
+    )
+    parser.add_argument("--preview-port", type=int, default=8010)
     parser.add_argument("--model", choices=("scripted", "gemini"), default="scripted")
     asyncio.run(run(parser.parse_args()))
 

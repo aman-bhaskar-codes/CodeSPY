@@ -23,9 +23,8 @@ from app.ports.agent_model import (
 @dataclass
 class ScriptedTurn:
     text: str = ""
-    tool_calls: list[tuple[str, str, str]] = field(
-        default_factory=list
-    )  # (id, name, arguments_json)
+    #: (id, name, arguments_json) or (id, name, arguments_json, provider_state)
+    tool_calls: list[tuple[str, ...]] = field(default_factory=list)
     usage: ModelUsage = field(default_factory=lambda: ModelUsage(100, 20, 0, 0, 1000))
     fail: ModelUnavailable | None = None
     #: Called with the request before the turn is produced (to assert on what the model was shown).
@@ -58,6 +57,6 @@ class ScriptedAgentModel:
             raise turn.fail
         for start in range(0, len(turn.text), 40):
             yield TextDelta(turn.text[start : start + 40])
-        for call_id, name, arguments in turn.tool_calls:
-            yield ToolCallRequested(ModelToolCall(call_id, name, arguments))
+        for call_id, name, arguments, *state in turn.tool_calls:
+            yield ToolCallRequested(ModelToolCall(call_id, name, arguments, *state))
         yield Finished("tool_use" if turn.tool_calls else "end_turn", turn.usage)

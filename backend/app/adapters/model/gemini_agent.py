@@ -1,11 +1,14 @@
+# ruff: noqa: E501
 """The agent's model over Google's Gemini API (``streamGenerateContent``, server-sent events).
 
 This is for local testing with the owner's own key. It implements ``AgentModelPort`` directly: the
 conversation goes out as Gemini ``contents``, tools as function declarations, and the answer comes
 back as text deltas and whole tool calls. The key is sent only in the ``x-goog-api-key`` header and
 is never put in a URL, a log, an error or an event. Nothing here retries: a failed call is reported
-and the loop decides. Thinking is switched off (a budget of 0) for 2.5-class models, because the
-loop's journal does not carry the signatures that thinking-mode tool calls need.
+and the loop decides. Gemini 3-class models require the ``thoughtSignature`` of a function call to
+come back with it on the next request (a missing one is a 400: checked live); the adapter keeps it as
+the call's opaque ``provider_state``, which the loop journals and returns unchanged. Thinking is set
+per profile (``thinkingLevel`` for 3.x and later, a budget of 0 for 2.5-class models that allow it).
 """
 
 import json
@@ -31,11 +34,17 @@ from app.ports.agent_model import (
 from pydantic import SecretStr
 
 GEMINI_HOST = "https://generativelanguage.googleapis.com"
+#: Checked live on 2026-12-01 with a free-tier key: gemini-2.5-flash answers 404 "no longer available to new users", the Pro
+#: models answer 429 (no quota on that tier) and several flash models answer 503 under demand; these two answered a tool
+#: call in about two seconds. "deep" therefore uses the same model as "agent", with more thinking. Run scripts/gemini_models.py
+#: and the eval before trusting any default; override with GEMINI_MODEL_AGENT, GEMINI_MODEL_FAST, GEMINI_MODEL_DEEP.
 DEFAULT_MODELS: Mapping[str, str] = {
-    "agent": "gemini-2.5-flash",
-    "fast": "gemini-2.5-flash-lite",
-    "deep": "gemini-2.5-pro",
+    "agent": "gemini-3.6-flash",
+    "fast": "gemini-3.5-flash-lite",
+    "deep": "gemini-3.6-flash",
 }
+#: How much a profile thinks before it acts. Levels are the API's own words; not every model offers every level.
+DEFAULT_THINKING: Mapping[str, str] = {"agent": "low", "fast": "low", "deep": "high"}
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 MAX_EVENT_BYTES = 1024 * 1024
 
@@ -51,6 +60,13 @@ class GeminiPrices:
 
     def micros(self, input_tokens: int, output_tokens: int) -> int:
         return round(input_tokens * self.input_per_mtok + output_tokens * self.output_per_mtok)
+
+
+def _thinking(model: str, level: str) -> dict[str, Any]:
+    """The ``thinkingConfig`` for a model: a level for 3.x and later, no thinking (budget 0) for 2.5-class models."""
+    if model.startswith("gemini-2.5"):
+        return {} if "pro" in model else {"thinkingBudget": 0}  # 2.5 Pro cannot switch thinking off
+    return {"thinkingLevel": level}
 
 
 def _contents(messages: tuple[ModelMessage, ...]) -> list[dict[str, Any]]:
@@ -81,23 +97,26 @@ def _contents(messages: tuple[ModelMessage, ...]) -> list[dict[str, Any]]:
                 parts.append({"text": message.text})
             for call in message.tool_calls:
                 names[call.id] = call.name
-                parts.append(
-                    {"functionCall": {"name": call.name, "args": json.loads(call.arguments_json)}}
-                )
+                part: dict[str, Any] = {
+                    "functionCall": {"name": call.name, "args": json.loads(call.arguments_json)}
+                }
+                if call.provider_state:
+                    part["thoughtSignature"] = call.provider_state  # returned exactly as it came
+                parts.append(part)
             add("model", parts)
         else:
             add("user", [{"text": message.text}] if message.text else [])
     return contents
 
 
-def build_body(request: ModelRequest) -> dict[str, Any]:
-    body: dict[str, Any] = {
-        "contents": _contents(request.messages),
-        "generationConfig": {
-            "maxOutputTokens": request.max_tokens,
-            "thinkingConfig": {"thinkingBudget": 0},
-        },
-    }
+def build_body(
+    request: ModelRequest, model: str = "", thinking: Mapping[str, str] = DEFAULT_THINKING
+) -> dict[str, Any]:
+    config: dict[str, Any] = {"maxOutputTokens": request.max_tokens}
+    thinking_config = _thinking(model, thinking.get(request.profile, "low")) if model else {}
+    if thinking_config:
+        config["thinkingConfig"] = thinking_config
+    body: dict[str, Any] = {"contents": _contents(request.messages), "generationConfig": config}
     if request.system:
         body["systemInstruction"] = {"parts": [{"text": request.system}]}
     if request.tools:
@@ -122,6 +141,7 @@ class GeminiAgentModel:
         api_key: SecretStr,
         *,
         models: Mapping[str, str] | None = None,
+        thinking: Mapping[str, str] | None = None,
         prices: GeminiPrices | None = None,
         client: httpx.AsyncClient | None = None,
         base_url: str = GEMINI_HOST,
@@ -131,6 +151,7 @@ class GeminiAgentModel:
             raise ValueError("a Gemini API key is required")
         self._key = api_key
         self._models = {**DEFAULT_MODELS, **(models or {})}
+        self._thinking = {**DEFAULT_THINKING, **(thinking or {})}
         self._prices = prices or GeminiPrices()
         self._base = base_url.rstrip("/")
         self._client = client
@@ -156,7 +177,7 @@ class GeminiAgentModel:
     async def _stream(self, request: ModelRequest) -> AsyncIterator[ModelEvent]:
         model = self._models.get(request.profile, self._models["agent"])
         try:
-            body = build_body(request)
+            body = build_body(request, model, self._thinking)
         except (ValueError, TypeError):
             raise ModelUnavailable("model_request_invalid", retryable=False) from None
         url = f"{self._base}/v1beta/models/{quote(model, safe='')}:streamGenerateContent?alt=sse"
@@ -212,6 +233,7 @@ class GeminiAgentModel:
                                             id="g" + uuid4().hex[:16],
                                             name=str(call.get("name", "")),
                                             arguments_json=json.dumps(call.get("args") or {}),
+                                            provider_state=part.get("thoughtSignature") or None,
                                         )
                                     )
                             finish = candidate.get("finishReason") or finish

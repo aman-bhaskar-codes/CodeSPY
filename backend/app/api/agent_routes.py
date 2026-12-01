@@ -8,6 +8,7 @@ from app.api.agent_admin_routes import register_agent_admin_routes
 from app.api.agent_fs_routes import register_fs_routes
 from app.api.home_routes import register_home_routes
 from app.api.preferences_routes import register_preferences_routes
+from app.api.preview_link_route import register_preview_link_route
 from app.api.process_routes import register_process_routes
 from app.api.remote_gateway import register_remote_gateway
 from app.api.terminal_route import register_terminal_route
@@ -35,6 +36,7 @@ from app.services.agent.fs import WorkspaceFs
 from app.services.agent.processes import ProcessService
 from app.services.agent.sessions import AgentSessionService
 from app.services.agent.terminal import TerminalService
+from app.services.preview import PreviewLinks
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -72,6 +74,7 @@ def register_agent_routes(
     principal: Callable[[Request], Awaitable[UUID]] | None = None,
     origin: str | None = None,
     remote_targets: RemoteTargets | None = None,
+    preview_links: PreviewLinks | None = None,
 ) -> AgentSessionService:
     service = AgentSessionService(
         factory,
@@ -242,6 +245,7 @@ def register_agent_routes(
             origin=origin,
         )
         register_process_routes(app, ProcessService(commands), resource_context=resource_context)
+        register_preview_link_route(app, preview_links, resource_context=resource_context)
         if principal is not None:
             sandbox = deps.workspaces.sandbox
             register_home_routes(

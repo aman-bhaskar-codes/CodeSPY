@@ -31,6 +31,7 @@ from app.ports.sandbox import SandboxLimit, SandboxUnavailable
 
 SERVER_SOCKET = "/tmp/.cs-server.sock"  # noqa: S108
 SERVER_TOKEN_FILE = "/tmp/.cs-server-token"  # noqa: S108, S105
+MIN_PREVIEW_PORT = 1024  # below it are system services, not a person's dev server
 HOME_DIR = "/home/sandbox"
 HOME_CHECK_SECONDS = 30.0
 PIDS_DIR = "/tmp/.cs"  # noqa: S108 - the container's own tmpfs
@@ -115,6 +116,7 @@ class DevContainerSandbox(DockerSandbox):
         self._home_over: set[UUID] = set()
         self._tokens: dict[UUID, str] = {}
         self._bridges: dict[UUID, ExecBridge] = {}
+        self._port_bridges: dict[tuple[UUID, int], ExecBridge] = {}
 
     async def acquire(self, spec: SandboxSpecV1) -> SandboxHandleV1:
         handle = await super().acquire(spec)
@@ -164,6 +166,25 @@ class DevContainerSandbox(DockerSandbox):
             check=False,
         )
         return code == 0
+
+    async def port_target(self, org_id: UUID, session_id: UUID, port: int) -> RemoteTarget | None:
+        """A host socket that leads to ``port`` on the session container's loopback (a person's dev server), for the
+        preview. None when the session has no live container. Nothing listens on the host's network."""
+        if not MIN_PREVIEW_PORT <= port <= 65535:
+            return None
+        sbx = self._live.get((org_id, session_id))
+        if sbx is None or sbx.released:
+            return None
+        name = self._containers.get(sbx.handle_id)
+        if name is None:
+            return None
+        async with sbx.lock:
+            bridge = self._port_bridges.get((sbx.handle_id, port))
+            if bridge is None or not bridge.started:
+                bridge = ExecBridge(self._docker, name, f"tcp:{port}")
+                await bridge.start()
+                self._port_bridges[(sbx.handle_id, port)] = bridge
+            return RemoteTarget(uds=bridge.path)
 
     async def remote_target(self, org_id: UUID, session_id: UUID) -> RemoteTarget | None:
         """Start the VS Code server in the session's container (once) and say how to reach it.
@@ -216,6 +237,8 @@ class DevContainerSandbox(DockerSandbox):
                 if bridge is not None:
                     await bridge.stop()
                 self._tokens.pop(sbx.handle_id, None)
+                for key in [k for k in self._port_bridges if k[0] == sbx.handle_id]:
+                    await self._port_bridges.pop(key).stop()
         _, out, _ = await self._run_docker(
             "ps", "-q", "--filter", f"label={LABEL}.org={org_id}", check=False
         )
@@ -228,6 +251,8 @@ class DevContainerSandbox(DockerSandbox):
         bridge = self._bridges.pop(handle.id, None)
         if bridge is not None:
             await bridge.stop()
+        for key in [k for k in self._port_bridges if k[0] == handle.id]:
+            await self._port_bridges.pop(key).stop()
         self._tokens.pop(handle.id, None)
         name = self._containers.pop(handle.id, None)
         if name is not None:

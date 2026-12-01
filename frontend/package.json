@@ -78,6 +78,7 @@
     "@codingame/monaco-vscode-sql-default-extension": "40.1.1",
     "@codingame/monaco-vscode-storage-service-override": "40.1.1",
     "@codingame/monaco-vscode-swift-default-extension": "40.1.1",
+    "@codingame/monaco-vscode-task-service-override": "40.1.1",
     "@codingame/monaco-vscode-terminal-service-override": "40.1.1",
     "@codingame/monaco-vscode-textmate-service-override": "40.1.1",
     "@codingame/monaco-vscode-theme-defaults-default-extension": "40.1.1",

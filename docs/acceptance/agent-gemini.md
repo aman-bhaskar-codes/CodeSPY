@@ -17,7 +17,7 @@ CODESPY_LIVE_GEMINI=1 GEMINI_API_KEY=<your key> uv run --project backend python 
 CODESPY_LIVE_GEMINI=1 GEMINI_API_KEY=<your key> python scripts/agent_local.py --env-file <env> --model gemini
 ```
 
-Models default to `gemini-2.5-flash` (agent), `gemini-2.5-flash-lite` (fast) and `gemini-2.5-pro` (deep); override with `GEMINI_MODEL_AGENT`, `GEMINI_MODEL_FAST`, `GEMINI_MODEL_DEEP`.
+Models default to `gemini-3.6-flash` (agent), `gemini-3.5-flash-lite` (fast) and `gemini-3.6-flash` with more thinking (deep); override with `GEMINI_MODEL_AGENT`, `GEMINI_MODEL_FAST`, `GEMINI_MODEL_DEEP`.
 The key is read only from the environment. Without `CODESPY_LIVE_GEMINI=1` nothing is sent. With it, the conversation and the demo repository's files go to Google.
 
 ## Checks (all offline, against a stand-in server)
@@ -36,3 +36,13 @@ The key is read only from the environment. Without `CODESPY_LIVE_GEMINI=1` nothi
 - Cost is an estimate from per-million-token prices (adjustable); the bill is Google's.
 - The loop's journal and verifier are unchanged: whatever the model claims is checked the same way as the scripted one.
 - Only the local runtime uses this; production wiring and the hosted tier are not part of it.
+
+## Update: first live run (2026-12-01, owner's free-tier key)
+- **Defaults were dead:** `gemini-2.5-flash` answers 404 ("no longer available to new users"), so the old defaults failed with `model_request_rejected`. The Pro models answer 429 (no quota on that tier) and several
+  flash models (`gemini-3.7-flash`, `gemini-3.8-flash`, `gemini-flash-latest`) answered 503 under demand or timed out. `gemini-3.6-flash` and `gemini-3.5-flash-lite` answered a tool call in 0.7 to 1.5 s. New defaults: agent
+  `gemini-3.6-flash`, fast `gemini-3.5-flash-lite`, deep `gemini-3.6-flash` (no Pro on this key) with thinking level `high`; agent and fast use `low`. Live smoke: all three profiles return a tool call.
+- **Thought signatures (the cause of the planned build item):** Gemini 3 returns `thoughtSignature` on the function-call part, and a second request that sends the call back **without** it is a 400 ("Function call is missing a
+  thought_signature"); with it, 200. The adapter now keeps it as the call's opaque `provider_state`, the loop journals it and returns it unchanged. Checked live in a two-step call; offline tests cover capture, replay, absence
+  and the journal round trip.
+- **Thinking:** `thinkingLevel` for 3.x and later; budget 0 only for 2.5-class models that allow it (2.5 Pro is left alone).
+- Not done: the 11-task evaluation on these models (cost and a cap to be agreed), prompt tuning, a full agent session over Gemini, and the 503-under-demand behaviour (the loop reports the failure; no automatic fallback to another model).
