@@ -21,6 +21,7 @@ from app.models.budget_tables import (
     embedding_reservations,
     price_schedules,
 )
+from app.services.usage import UsageRecorder, UsageWho
 
 
 class ProviderBudgetError(Exception):
@@ -313,6 +314,24 @@ class ProviderBudgetService:
         )
 
     async def settle(
+        self,
+        org_id: UUID,
+        outcome: SettlementOutcomeV1,
+        at: datetime | None = None,
+    ) -> ReservationRecordV1:
+        record = await self._settle(org_id, outcome, at)
+        if outcome.status == "success":
+            # The usage row joins this transaction; a replay writes nothing.
+            await UsageRecorder().record_embedding(
+                self.s,
+                UsageWho(org_id, record.principal_id, record.repository_id),
+                source_id=str(outcome.reservation_id),
+                tokens=outcome.actual_tokens,
+                cost_micros=outcome.actual_charge_micros,
+            )
+        return record
+
+    async def _settle(
         self,
         org_id: UUID,
         outcome: SettlementOutcomeV1,

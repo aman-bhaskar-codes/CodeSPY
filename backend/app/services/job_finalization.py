@@ -34,6 +34,7 @@ from app.security.authorization import lock_scope
 from app.services.finalization_budget import FinalizationBudget, rollback_or_invalidate
 from app.services.jobs import JobService
 from app.services.publication import PublicationExecutor
+from app.services.usage import UsageRecorder, UsageWho
 
 objects = PHASE2_TABLES["object_records"]
 submissions = PHASE2_TABLES["source_submissions"]
@@ -290,6 +291,15 @@ class JobFinalizer:
             raise StaleAttempt("insufficient lease or deadline for finalization")
         await worker_context(s, lease)
         return attempt
+
+    async def _meter(self, s: AsyncSession, job: dict[str, Any], kind: str) -> None:
+        """One usage row for a finished job, in the finalizing transaction (replay: nothing)."""
+        await UsageRecorder().record_job(
+            s,
+            UsageWho(job["org_id"], job["principal_id"], job["repository_id"]),
+            job_id=str(job["id"]),
+            kind=kind,
+        )
 
     async def _commit(self, session: AsyncSession) -> None:
         await session.commit()
@@ -592,6 +602,7 @@ class JobFinalizer:
                 .values(state="succeeded", finished_at=func.clock_timestamp())
             )
             await append_event(s, job, "admitted", {"file_count": len(files)})
+            await self._meter(s, job, "admit_source")
             return job_record(job)
 
         if before_lock is not None:
@@ -734,6 +745,7 @@ class JobFinalizer:
                 job,
                 "inventory_completed" if result.status == "completed" else "inventory_partial",
             )
+            await self._meter(s, job, "inventory_snapshot")
             return job_record(job)
 
         return await self._execute(work, lambda: self._durable(lease, expected, inventory=True))

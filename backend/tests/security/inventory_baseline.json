@@ -1,0 +1,1036 @@
+{
+  "file_access_modules": {
+    "app/adapters/sandbox/docker.py": 5,
+    "app/adapters/sandbox/hosttree.py": 18,
+    "app/adapters/storage/local.py": 7,
+    "app/adapters/storage/s3.py": 1,
+    "app/admission/entrypoint.py": 6,
+    "app/admission/process.py": 8,
+    "app/admission/zip_inventory.py": 1,
+    "app/agents/prompts/__init__.py": 1,
+    "app/analyzers/entrypoint.py": 5,
+    "app/analyzers/runner.py": 8,
+    "app/analyzers/source.py": 2,
+    "app/api/terminal_route.py": 1,
+    "app/indexing/adapter.py": 6,
+    "app/indexing/staging.py": 1,
+    "app/mcp/source_runtime.py": 1,
+    "app/mcp/transport.py": 1,
+    "app/scanners/adapter.py": 2,
+    "app/scanners/dependency_adapter.py": 1,
+    "app/scanners/dependency_worker.py": 1,
+    "app/scanners/entrypoint.py": 2,
+    "app/scanners/ownership.py": 5,
+    "app/scanners/runtime.py": 2,
+    "app/scanners/source.py": 1,
+    "app/services/agent/commands.py": 1,
+    "app/services/agent/files.py": 2,
+    "app/services/agent/runner.py": 2,
+    "app/services/agent/terminal.py": 1,
+    "app/services/agent/tools/edit_tools.py": 6,
+    "app/services/agent/tools/exec_tools.py": 1,
+    "app/services/agent/tools/git_tools.py": 1,
+    "app/services/analysis_sources.py": 2,
+    "app/services/structural_results.py": 1,
+    "app/source_read/adapter.py": 3,
+    "app/source_read/entrypoint.py": 1,
+    "app/source_read/extract.py": 1,
+    "app/workers/operations/index_snapshot.py": 2
+  },
+  "model_call_sites": [
+    {
+      "call": "_client.converse",
+      "file": "app/adapters/model/bedrock.py",
+      "redaction_in_module": false
+    },
+    {
+      "call": "client.converse",
+      "file": "app/adapters/model/bedrock.py",
+      "redaction_in_module": false
+    },
+    {
+      "call": "_model.stream",
+      "file": "app/services/agent/explorer.py",
+      "redaction_in_module": false
+    },
+    {
+      "call": "model.stream",
+      "file": "app/services/agent/runner.py",
+      "redaction_in_module": true
+    },
+    {
+      "call": "embedder.embed",
+      "file": "app/services/embed_job.py",
+      "redaction_in_module": false
+    },
+    {
+      "call": "gateway.execute_call",
+      "file": "app/services/investigation_executor.py",
+      "redaction_in_module": false
+    },
+    {
+      "call": "gateway.execute_call",
+      "file": "app/services/short_path_investigator.py",
+      "redaction_in_module": false
+    },
+    {
+      "call": "gateway.execute_call",
+      "file": "app/services/two_specialist_investigator.py",
+      "redaction_in_module": false
+    }
+  ],
+  "process_sites": [
+    {
+      "file": "app/adapters/sandbox/docker.py",
+      "what": "calls asyncio.create_subprocess_exec"
+    },
+    {
+      "file": "app/adapters/sandbox/docker_terminal.py",
+      "what": "calls pty.openpty"
+    },
+    {
+      "file": "app/adapters/sandbox/docker_terminal.py",
+      "what": "imports pty"
+    },
+    {
+      "file": "app/adapters/typescript.py",
+      "what": "calls subprocess.run"
+    },
+    {
+      "file": "app/adapters/typescript.py",
+      "what": "imports subprocess"
+    },
+    {
+      "file": "app/admission/process.py",
+      "what": "calls asyncio.create_subprocess_exec"
+    },
+    {
+      "file": "app/analyzers/facts/__init__.py",
+      "what": "imports a module by a computed name"
+    },
+    {
+      "file": "app/analyzers/facts_process.py",
+      "what": "calls subprocess.run"
+    },
+    {
+      "file": "app/analyzers/facts_process.py",
+      "what": "imports subprocess"
+    },
+    {
+      "file": "app/analyzers/registry.py",
+      "what": "imports a module by a computed name"
+    },
+    {
+      "file": "app/analyzers/runner.py",
+      "what": "calls asyncio.create_subprocess_exec"
+    },
+    {
+      "file": "app/analyzers/syntax_process.py",
+      "what": "calls subprocess.run"
+    },
+    {
+      "file": "app/analyzers/syntax_process.py",
+      "what": "imports subprocess"
+    },
+    {
+      "file": "app/scanners/process.py",
+      "what": "calls asyncio.create_subprocess_exec"
+    }
+  ],
+  "routes": [
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/agent-sessions"
+    },
+    {
+      "capability": "agent_start",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/agent-sessions"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/agent-sessions/{session_id}"
+    },
+    {
+      "capability": "agent_approve",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/agent-sessions/{session_id}/approvals/{approval_id}"
+    },
+    {
+      "capability": "agent_command",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/agent-sessions/{session_id}/cancel"
+    },
+    {
+      "capability": "agent_command",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/agent-sessions/{session_id}/checkpoints/{checkpoint_id}/restore"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/agent-sessions/{session_id}/events"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/agent-sessions/{session_id}/files"
+    },
+    {
+      "capability": "agent_edit_files",
+      "method": "PUT",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/agent-sessions/{session_id}/files"
+    },
+    {
+      "capability": "agent_command",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/agent-sessions/{session_id}/interrupt"
+    },
+    {
+      "capability": "agent_command",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/agent-sessions/{session_id}/messages"
+    },
+    {
+      "capability": "agent_command",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/agent-sessions/{session_id}/mode"
+    },
+    {
+      "capability": "agent_approve",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/agent-sessions/{session_id}/patches/{patch_id}"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/agent-sessions/{session_id}/state"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/agent-sessions/{session_id}/stream"
+    },
+    {
+      "capability": "agent_terminal",
+      "method": "WS",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/agent-sessions/{session_id}/terminal"
+    },
+    {
+      "capability": "authenticated",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/architecture-report-templates"
+    },
+    {
+      "capability": "public",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/auth/github/callback"
+    },
+    {
+      "capability": "public",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/auth/github/start"
+    },
+    {
+      "capability": "authenticated",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/github-imports"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/jobs/{job_id}"
+    },
+    {
+      "capability": "analysis_run",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/jobs/{job_id}/cancel"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/jobs/{job_id}/events"
+    },
+    {
+      "capability": "analysis_run",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/jobs/{job_id}/retry"
+    },
+    {
+      "capability": "authenticated",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/logout"
+    },
+    {
+      "capability": "authenticated",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/me/usage"
+    },
+    {
+      "capability": "org_audit_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/orgs/{org_id}/agent-audit"
+    },
+    {
+      "capability": "org_audit_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/orgs/{org_id}/agent-audit/verify"
+    },
+    {
+      "capability": "org_kill_switch",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/orgs/{org_id}/agent-kill-switch"
+    },
+    {
+      "capability": "org_kill_switch",
+      "method": "PUT",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/orgs/{org_id}/agent-kill-switch"
+    },
+    {
+      "capability": "org_usage_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/orgs/{org_id}/usage"
+    },
+    {
+      "capability": "authenticated",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories"
+    },
+    {
+      "capability": "authenticated",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories"
+    },
+    {
+      "capability": "analysis_run",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/analyses"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/analyses/{run_id}/evidence/{evidence_id}"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/analyses/{run_id}/export"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/analyses/{run_id}/graph"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/analyses/{run_id}/report"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/analyses/{run_id}/report/{section}"
+    },
+    {
+      "capability": "repo_read",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/analyses/{run_id}/traversal"
+    },
+    {
+      "capability": "analysis_run",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/ast-facts"
+    },
+    {
+      "capability": "repo_write",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/github-acquisitions"
+    },
+    {
+      "capability": "repo_write",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/github-binding"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/investigations"
+    },
+    {
+      "capability": "investigation_run",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/investigations"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/investigations/{investigation_id}"
+    },
+    {
+      "capability": "investigation_run",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/investigations/{investigation_id}/cancel"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/investigations/{investigation_id}/events"
+    },
+    {
+      "capability": "investigation_run",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/investigations/{investigation_id}/execute"
+    },
+    {
+      "capability": "investigation_run",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/investigations/{investigation_id}/feedback"
+    },
+    {
+      "capability": "investigation_run",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/investigations/{investigation_id}/resume"
+    },
+    {
+      "capability": "investigation_run",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/investigations/{investigation_id}/retry"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/investigations/{investigation_id}/stream"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/memories/{memory_id}/history"
+    },
+    {
+      "capability": "memory_review",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/memories/{memory_id}/reviews"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/memory-review"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/metadata"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/models"
+    },
+    {
+      "capability": "analysis_run",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/scans"
+    },
+    {
+      "capability": "analysis_run",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/architecture-reports"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/architecture-reports/latest"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/architecture-reports/prepare"
+    },
+    {
+      "capability": "analysis_run",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/architecture-reports/prepare"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/architecture-reports/{report_id}"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/architecture-reports/{report_id}/graph"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/architecture-reports/{report_id}/markdown"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/architecture-reports/{report_id}/narrative"
+    },
+    {
+      "capability": "repo_read",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/architecture-reports/{report_id}/rule-check"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/architecture-reports/{report_id}/sections/{name}"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/ast-facts"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/ast-facts/config"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/ast-facts/files"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/ast-facts/files/{file_id}"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/ast-facts/models"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/ast-facts/routes"
+    },
+    {
+      "capability": "repo_read",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/context/assemble"
+    },
+    {
+      "capability": "repo_read",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/context/preview"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/embed-jobs/{job_id}"
+    },
+    {
+      "capability": "analysis_run",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/embed-jobs/{job_id}/cancel"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/files/{file_id}/source-view"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/findings/{finding_id}"
+    },
+    {
+      "capability": "repo_read",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/findings/{finding_id}/trace"
+    },
+    {
+      "capability": "repo_write",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/findings/{finding_id}/triage"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/findings/{finding_id}/triage/history"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/index-jobs/{job_id}"
+    },
+    {
+      "capability": "analysis_run",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/index-jobs/{job_id}/cancel"
+    },
+    {
+      "capability": "analysis_run",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/index-jobs/{job_id}/retry"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/indexes"
+    },
+    {
+      "capability": "analysis_run",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/indexes"
+    },
+    {
+      "capability": "analysis_run",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/indexes/{chunk_set_id}/dense"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/memories"
+    },
+    {
+      "capability": "memory_review",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/memories"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/scan-configuration"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/scan-jobs/{job_id}"
+    },
+    {
+      "capability": "analysis_run",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/scan-jobs/{job_id}/cancel"
+    },
+    {
+      "capability": "analysis_run",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/scan-jobs/{job_id}/retry"
+    },
+    {
+      "capability": "analysis_run",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/scans"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/scans/{run_id}/findings"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/scans/{run_id}/summary"
+    },
+    {
+      "capability": "repo_read",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/search/dense"
+    },
+    {
+      "capability": "repo_read",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/search/exact"
+    },
+    {
+      "capability": "repo_read",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/search/hybrid"
+    },
+    {
+      "capability": "repo_read",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/search/lexical"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/structural-report"
+    },
+    {
+      "capability": "repo_write",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/uploads"
+    },
+    {
+      "capability": "public",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/session"
+    },
+    {
+      "capability": "authenticated",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/session/logout"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/snapshots/{snapshot_id}/inventory"
+    },
+    {
+      "capability": "repo_write",
+      "method": "DELETE",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/submissions/{submission_id}"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/submissions/{submission_id}"
+    },
+    {
+      "capability": "repo_write",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/submissions/{submission_id}/cancel"
+    },
+    {
+      "capability": "repo_write",
+      "method": "PUT",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/submissions/{submission_id}/content"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/uploads/{submission_id}"
+    },
+    {
+      "capability": "repo_write",
+      "method": "PUT",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/uploads/{submission_id}/content"
+    },
+    {
+      "capability": "public",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "signature",
+      "path": "/api/v1/webhooks/github"
+    },
+    {
+      "capability": "public",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/docs"
+    },
+    {
+      "capability": "public",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/docs/oauth2-redirect"
+    },
+    {
+      "capability": "public",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/health/live"
+    },
+    {
+      "capability": "public",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/health/ready"
+    },
+    {
+      "capability": "public",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/openapi.json"
+    },
+    {
+      "capability": "public",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/redoc"
+    }
+  ],
+  "sql": {
+    "constant_sites": 78,
+    "non_constant_sites": [
+      {
+        "file": "app/repositories/accounting_repository.py",
+        "id": "79725c46f275",
+        "kind": "expression",
+        "snippet": "statements[name]",
+        "verdict": "a dictionary of four fixed statements, looked up by a name the code chooses"
+      },
+      {
+        "file": "app/services/agent/control.py",
+        "id": "51a856a360b4",
+        "kind": "fstring",
+        "snippet": "f\"interval '{int(self.lease_seconds)} seconds'\"",
+        "verdict": "the only value is an integer made by int() from a constructor argument"
+      },
+      {
+        "file": "app/services/agent/control.py",
+        "id": "51a856a360b4",
+        "kind": "fstring",
+        "snippet": "f\"interval '{int(self.lease_seconds)} seconds'\"",
+        "verdict": "the only value is an integer made by int() from a constructor argument"
+      },
+      {
+        "file": "app/services/embed_job.py",
+        "id": "eb4482e9b49d",
+        "kind": "expression",
+        "snippet": "statement",
+        "verdict": "the loop variable runs over a tuple of fixed statements"
+      },
+      {
+        "file": "app/services/publication.py",
+        "id": "738e2e09d69f",
+        "kind": "fstring",
+        "snippet": "f\"SET LOCAL statement_timeout='{self.statement_seconds}s'\"",
+        "verdict": "an integer from settings, checked to be 1 to 20 in the constructor and converted with int()"
+      },
+      {
+        "file": "app/services/publication.py",
+        "id": "7d89ad1bc88b",
+        "kind": "fstring",
+        "snippet": "f\"SET LOCAL idle_in_transaction_session_timeout='{self.idle_seconds}s'\"",
+        "verdict": "an integer from settings, checked to be 1 to 90 in the constructor and converted with int()"
+      }
+    ]
+  }
+}

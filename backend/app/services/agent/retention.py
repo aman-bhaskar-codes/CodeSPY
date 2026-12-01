@@ -16,7 +16,9 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.transaction import transaction
-from app.models.agent_tables import agent_sessions
+from app.models.agent_tables import agent_sessions, agent_spend_reservations
+from app.services.agent.journal import AgentJournal
+from app.services.agent.limits import LimitService, ModelMeter
 
 logger = logging.getLogger(__name__)
 
@@ -42,9 +44,13 @@ class RetentionService:
         self,
         factory: async_sessionmaker[AsyncSession],
         retention: AgentRetention | None = None,
+        limits: LimitService | None = None,
+        journal: AgentJournal | None = None,
     ) -> None:
         self.factory = factory
         self.retention = retention or AgentRetention()
+        self.limits = limits
+        self.journal = journal
 
     def cutoff(self, now: datetime | None = None) -> datetime:
         return (now or datetime.now(UTC)) - timedelta(days=self.retention.session_days)
@@ -69,8 +75,47 @@ class RetentionService:
             if n < BATCH:
                 return removed
 
+    async def sweep_reservations(
+        self, now: datetime | None = None, older_than_hours: int = 1
+    ) -> int:
+        """Close spend reservations left open over an hour: settle those with a receipt,
+        release the rest (the call never finished). Returns how many were closed."""
+        if self.limits is None or self.journal is None:
+            return 0
+        cutoff = (now or datetime.now(UTC)) - timedelta(hours=older_than_hours)
+        table = agent_spend_reservations
+        async with transaction(self.factory) as s:
+            rows = (
+                await s.execute(
+                    select(table.c.org_id, table.c.session_id, table.c.effect_id)
+                    .where(table.c.state == "reserved", table.c.created_at < cutoff)
+                    .limit(BATCH)
+                )
+            ).all()
+        for org, session, effect in rows:
+            receipt = await self.journal.get(org, session, effect, "receipt")
+            if receipt is not None:
+                usage = receipt["usage"]
+                await self.limits.settle(
+                    org,
+                    session,
+                    effect,
+                    int(usage["cost_micros"]),
+                    meter=ModelMeter(
+                        input_tokens=int(usage["input_tokens"]),
+                        output_tokens=int(usage["output_tokens"]),
+                        cache_read_tokens=int(usage["cache_read_tokens"]),
+                        cache_write_tokens=int(usage["cache_write_tokens"]),
+                        model_id=receipt.get("model_id"),
+                    ),
+                )
+            else:
+                await self.limits.release(org, session, effect)
+        return len(rows)
+
     async def run_once(self, now: datetime | None = None) -> int:
         """Purge what is due in every organisation; returns how many sessions were removed."""
+        await self.sweep_reservations(now)
         cutoff = self.cutoff(now)
         total = 0
         for org in await self.organisations_due(cutoff):

@@ -25,6 +25,7 @@ from sqlalchemy import select, update
 from app.agents.prompts import load_prompt
 from app.contracts.agent_events import AgentEventV1
 from app.contracts.agent_tools import AgentToolResultV1
+from app.contracts.workspace import SandboxSpecV1
 from app.db.transaction import transaction
 from app.domain.errors import RateLimited
 from app.domain.scope import TenantContext
@@ -46,11 +47,12 @@ from app.services.agent.approvals import ApprovalService
 from app.services.agent.audit import AuditLog, KillSwitch
 from app.services.agent.checkpoints import CheckpointService, hidden
 from app.services.agent.context import budget_for, compact
+from app.services.agent.context import estimate as estimate_tokens
 from app.services.agent.control import FINISHED, SessionControl, SessionRow
 from app.services.agent.event_log import AgentEventLog
 from app.services.agent.explorer import Explorer
 from app.services.agent.journal import AgentJournal
-from app.services.agent.limits import LimitService
+from app.services.agent.limits import LimitService, ModelMeter
 from app.services.agent.policy import PolicyV1
 from app.services.agent.tools import read_tools, tools_for_mode
 from app.services.agent.tools.base import Tool, ToolContext, fail, succeed
@@ -74,6 +76,7 @@ from app.services.agent.tools.ports import BaseFilesPort
 from app.services.agent.tools.registry import ToolRegistry, guarded
 from app.services.agent.tools.runners import event_payload
 from app.services.agent.tools.text import redact
+from app.services.usage import UsageWho
 from app.services.workspace.service import OpenWorkspace, WorkspaceService
 
 logger = logging.getLogger(__name__)
@@ -334,8 +337,37 @@ class SessionRunner:
         org, sid = run.ctx.org_id, run.row.id
         eid = f"model:{run.turn}:{step}"
         message_id = f"m{run.turn}.{step}"
+        limits = self.d.limits
         record = await self.d.journal.get(org, sid, eid, "receipt")
+        if record is not None and limits is not None:
+            # A replay: close the window between the receipt and its settlement (a no-op when it was settled).
+            await limits.settle(
+                org, sid, eid, int(record["usage"]["cost_micros"]), meter=self._meter(run, record)
+            )
         if record is None:
+            request = await self._request(run)
+            if limits is not None:
+                estimate = limits.estimate_micros(
+                    estimate_tokens(request.messages) + len(request.system) // 4, request.max_tokens
+                )
+                if not await limits.reserve(
+                    org, sid, eid, estimate, run.row.limits["cost_micros_limit"]
+                ):
+                    await self._emit(
+                        run,
+                        "error",
+                        {
+                            "code": "cost_limit",
+                            "message": "The spending limit leaves no room for another model call.",
+                            "retryable": False,
+                            "scope": "turn",
+                        },
+                        key=f"error.cost_limit.{eid}",
+                    )
+                    await self.d.control.set_status(
+                        org, sid, "idle", turn=run.turn, reason="spending_budget_exhausted"
+                    )
+                    return RunOutcome("limit", "spending_budget_exhausted")
             await self._emit(
                 run,
                 "message.started",
@@ -343,10 +375,11 @@ class SessionRunner:
                 key=f"message.started.{message_id}",
                 parent=f"message:{message_id}",
             )
-            request = await self._request(run)
             try:
                 record = await self._call_model(run, request, message_id)
             except ModelUnavailable as unavailable:
+                if limits is not None:
+                    await limits.release(org, sid, eid)
                 await self._emit(
                     run,
                     "error",
@@ -363,8 +396,14 @@ class SessionRunner:
                 )
                 return RunOutcome("failed", unavailable.code)
             await self.d.journal.put(org, sid, eid, "receipt", "model", record)
-            if self.d.limits is not None:
-                await self.d.limits.add_spend(org, int(record["usage"]["cost_micros"]))
+            if limits is not None:
+                await limits.settle(
+                    org,
+                    sid,
+                    eid,
+                    int(record["usage"]["cost_micros"]),
+                    meter=self._meter(run, record),
+                )
         usage = record["usage"]
         await self._emit(
             run,
@@ -385,6 +424,20 @@ class SessionRunner:
         )
         await self._limits(run, step, eid)
         return record
+
+    @staticmethod
+    def _meter(run: "_Run", record: dict[str, Any]) -> ModelMeter:
+        usage = record["usage"]
+        return ModelMeter(
+            input_tokens=int(usage["input_tokens"]),
+            output_tokens=int(usage["output_tokens"]),
+            cache_read_tokens=int(usage["cache_read_tokens"]),
+            cache_write_tokens=int(usage["cache_write_tokens"]),
+            model_id=record.get("model_id"),
+            profile=run.row.model_profile,
+            principal_id=run.ctx.principal_id,
+            repository_id=run.row.repository_id,
+        )
 
     async def _call_model(
         self, run: _Run, request: ModelRequest, message_id: str
@@ -1023,7 +1076,28 @@ class SessionRunner:
             {"result": result.model_dump(mode="json")},
         )
         await self._completed(run, call, result)
+        await self._meter_sandbox(run, call, result)
         await self._limits(run, 0, f"tool:{call.id}")
+
+    async def _meter_sandbox(
+        self, run: _Run, call: ModelToolCall, result: AgentToolResultV1
+    ) -> None:
+        """Record the sandbox time a command used (one usage row per meter, once per tool call)."""
+        limits = self.d.limits
+        duration = result.data.get("duration_ms") if result.data else None
+        if limits is None or limits.usage is None or not isinstance(duration, int) or duration < 0:
+            return
+        spec = SandboxSpecV1.model_fields
+        seconds = max(1, round(duration / 1000))
+        who = UsageWho(run.ctx.org_id, run.ctx.principal_id, run.row.repository_id, run.row.id)
+        async with transaction(self.d.factory) as s:
+            await limits.usage.record_sandbox(
+                s,
+                who,
+                source_id=f"{run.row.id}:{call.id}",
+                vcpu_seconds=seconds * int(spec["cpu"].default),
+                gb_seconds=seconds * int(spec["memory_mib"].default) // 1024,
+            )
 
     async def _completed(self, run: _Run, call: ModelToolCall, result: AgentToolResultV1) -> None:
         await self._emit(

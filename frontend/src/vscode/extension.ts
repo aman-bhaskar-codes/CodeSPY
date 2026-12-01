@@ -1,0 +1,33 @@
+import { ExtensionHostKind } from "@codingame/monaco-vscode-extensions-service-override";
+import { registerExtension } from "@codingame/monaco-vscode-api/extensions";
+import darkTheme from "./theme/codespy-dark.json?url";
+import iconTheme from "./theme/product-icon-theme.json?url";
+import iconFont from "./theme/codespy-icons.woff?url";
+
+/**
+ * Registers `codespy.core`, the one built-in main-thread extension: the colour theme and the product icon
+ * theme here; providers, views and commands move in during the later phases.
+ */
+export function registerCore() {
+  const extension = registerExtension(
+    {
+      name: "core",
+      publisher: "codespy",
+      version: "0.0.1",
+      engines: { vscode: "*" },
+      contributes: {
+        themes: [
+          { id: "CodeSPY Dark", label: "CodeSPY Dark", uiTheme: "vs-dark", path: "./themes/codespy-dark.json" },
+        ],
+        productIconThemes: [
+          { id: "codespy-icons", label: "CodeSPY Icons", path: "./icons/product-icon-theme.json" },
+        ],
+      },
+    },
+    ExtensionHostKind.LocalProcess,
+  );
+  extension.registerFileUrl("/themes/codespy-dark.json", new URL(darkTheme, import.meta.url).toString());
+  extension.registerFileUrl("/icons/product-icon-theme.json", new URL(iconTheme, import.meta.url).toString());
+  extension.registerFileUrl("/icons/codespy-icons.woff", new URL(iconFont, import.meta.url).toString());
+  return extension;
+}

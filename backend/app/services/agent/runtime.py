@@ -40,6 +40,7 @@ from app.services.agent.retention import AgentRetention, RetentionService
 from app.services.agent.runner import AgentDeps, SessionRunner
 from app.services.agent.snapshot_files import AdmittedBaseFiles, AdmittedSnapshotFiles
 from app.services.agent.tools.ports import BaseFilesPort
+from app.services.usage import UsageRecorder
 from app.services.workspace.service import WorkspaceService
 
 
@@ -152,7 +153,7 @@ def build_agent_runtime(
     cipher = EventCipher(key)
     log = AgentEventLog(cipher)
     audit = AuditLog()
-    limits = LimitService(worker_factory, settings.limits)
+    limits = LimitService(worker_factory, settings.limits, UsageRecorder())
     if sandbox is None:
         settings.sandbox_root.mkdir(parents=True, exist_ok=True, mode=0o700)
         sandbox = DockerSandbox(
@@ -198,5 +199,11 @@ def build_agent_runtime(
         scheduler,
     )
     return AgentRuntime(
-        commands, cipher, scheduler, deps, RetentionService(worker_factory, settings.retention)
+        commands,
+        cipher,
+        scheduler,
+        deps,
+        RetentionService(
+            worker_factory, settings.retention, limits=deps.limits, journal=deps.journal
+        ),
     )

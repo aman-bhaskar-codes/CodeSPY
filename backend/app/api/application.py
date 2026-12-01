@@ -380,7 +380,16 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
         raise ValueError("hosted cookies require HTTPS")
     cookie = "__Host-codespy" if secure else "codespy_dev"
     csrf_cookie = "__Host-codespy-csrf" if secure else "codespy_dev_csrf"
-    app = FastAPI(title="CodeSPY inventory API", version="0.2.0", debug=False)
+    hosted = settings.environment == "hosted"
+    app = FastAPI(
+        title="CodeSPY inventory API",
+        version="0.2.0",
+        debug=False,
+        # The API description and its pages are for development; a hosted deployment serves none.
+        docs_url=None if hosted else "/docs",
+        redoc_url=None if hosted else "/redoc",
+        openapi_url=None if hosted else "/openapi.json",
+    )
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=[parsed.hostname])
     app.add_middleware(
         CORSMiddleware,

@@ -8,7 +8,8 @@ when it ends, so the agent and the editor see them as the person's changes.
 """
 
 import contextlib
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 from uuid import UUID, uuid4
 
 from app.contracts.workspace import TerminalSpecV1
@@ -18,6 +19,7 @@ from app.domain.scope import TenantContext
 from app.ports.sandbox import SandboxError, TerminalPort
 from app.services.agent.commands import AgentCommands
 from app.services.agent.control import FINISHED
+from app.services.usage import UsageWho
 from app.services.workspace.service import OpenWorkspace
 
 MAX_TERMINALS_PER_SESSION = 2
@@ -41,6 +43,7 @@ class OpenTerminal:
     _session_id: UUID
     _workspace: OpenWorkspace
     _done: bool = False
+    _started: float = field(default_factory=time.monotonic)
 
     async def finish(self) -> None:
         """End the shell if it still runs, record what it changed and say it closed. Safe twice."""
@@ -131,6 +134,19 @@ class TerminalService:
                         principal_id=ctx.principal_id,
                     )
 
+    async def _meter(self, opened: OpenTerminal) -> None:
+        """Record how long the terminal was open (metering never makes closing fail)."""
+        limits = self.commands.runner.d.limits
+        if limits is None or limits.usage is None:
+            return
+        who = UsageWho(opened._ctx.org_id, opened._ctx.principal_id, None, opened._session_id)
+        seconds = max(1, round(time.monotonic() - opened._started))
+        with contextlib.suppress(Exception):
+            async with transaction(self.commands.factory) as s:
+                await limits.usage.record_terminal(
+                    s, who, source_id=f"{opened._session_id}:{opened.id}", seconds=seconds
+                )
+
     async def _finish(self, opened: OpenTerminal) -> None:
         ctx, session_id = opened._ctx, opened._session_id
         try:
@@ -154,3 +170,4 @@ class TerminalService:
             )
         finally:
             self._release(ctx, session_id)
+            await self._meter(opened)

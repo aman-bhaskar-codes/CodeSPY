@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 from app.api.agent_admin_routes import register_agent_admin_routes
 from app.api.terminal_route import register_terminal_route
+from app.api.usage_routes import register_usage_routes
 from app.contracts.agent_session import (
     AgentApprovalDecisionV1,
     AgentFilePutV1,
@@ -206,6 +207,8 @@ def register_agent_routes(
                 audit=deps.audit,
                 kill=deps.kill,
             )
+        if principal is not None:
+            register_usage_routes(app, factory=factory, principal=principal)
         register_terminal_route(
             app,
             TerminalService(commands),

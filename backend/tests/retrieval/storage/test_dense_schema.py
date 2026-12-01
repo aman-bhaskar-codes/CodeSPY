@@ -191,5 +191,8 @@ async def test_downgrade_is_refused_while_dense_history_exists_and_round_trips_w
             ),
         )
         await restore_row_guards(session)
+    from tests.usage_cleanup import clear_usage_ledger
+
+    await clear_usage_ledger(migration_factory)  # the ledger's own guard would refuse first
     with pytest.raises(Exception, match="dense index history exists"):
         harness.migrate(db_values, name, "0043_ast_file_facts", downgrade=True)

@@ -172,3 +172,41 @@ agent_daily_spend = sa.Table(
     col("cost_micros", "bigint", default="0"),
     pk("org_id", "day"),
 )
+
+agent_spend_reservations = sa.Table(
+    "agent_spend_reservations",
+    md,
+    orgid(),
+    col("session_id", "uuid"),
+    col("effect_id"),
+    col("reserved_micros", "bigint"),
+    col("settled_micros", "bigint", nullable=True),
+    col("state", default="'reserved'"),
+    col("estimated", "bool", default="false"),
+    created(),
+    col("settled_at", "time", nullable=True),
+    pk("org_id", "session_id", "effect_id"),
+    ck("ck_agent_reservation_state", "state IN ('reserved','settled','released')"),
+)
+
+usage_events = sa.Table(
+    "usage_events",
+    md,
+    orgid(),
+    col("id", "uuid"),
+    col("principal_id", "uuid", nullable=True),
+    col("repository_id", "uuid", nullable=True),
+    col("session_id", "uuid", nullable=True),
+    col("source"),
+    col("source_id"),
+    col("meter"),
+    col("quantity", "bigint"),
+    col("unit"),
+    col("unit_cost_micros", "bigint", nullable=True),
+    col("cost_micros", "bigint", default="0"),
+    col("model_id", nullable=True),
+    col("profile", nullable=True),
+    col("occurred_at", "time", default="clock_timestamp()"),
+    pk("org_id", "id"),
+    uq("uq_usage_event", "org_id", "source", "source_id", "meter"),
+)

@@ -12,6 +12,6 @@ export default defineConfig({
   preview: { host: "127.0.0.1", port: 4173 },
   test: {
     environment: "jsdom",
-    exclude: [...configDefaults.exclude, "tests/e2e/**", "tests/csp/**"],
+    exclude: [...configDefaults.exclude, "tests/e2e/**", "tests/csp/**", "tests/vscode/**"],
   },
 });
