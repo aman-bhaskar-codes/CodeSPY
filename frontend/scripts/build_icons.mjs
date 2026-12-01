@@ -2,7 +2,7 @@
 // Writes frontend/src/vscode/theme/codespy-icons.woff and product-icons.json (icon id -> character).
 // The build fails if an icon id the workbench needs has no SVG (the coverage list is checked in the
 // spike's tests against the running workbench's registry).
-import { createWriteStream, readdirSync, readFileSync, writeFileSync, createReadStream } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { Readable } from "node:stream";
 import { SVGIcons2SVGFontStream } from "svgicons2svgfont";

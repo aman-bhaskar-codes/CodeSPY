@@ -22,29 +22,28 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT))
 
-import uvicorn  # noqa: E402
-from app.adapters.storage.local import LocalObjectStore  # noqa: E402
-from app.api.application import ApiSettings, ApplicationPorts, create_app  # noqa: E402
-from app.contracts.persistence import RepositoryCreate  # noqa: E402
-from app.models.phase2_tables import PHASE2_TABLES  # noqa: E402
-from app.repositories.identity_repository import IdentityRepository  # noqa: E402
-from app.repositories.repository_repository import RepositoryRepository  # noqa: E402
-from app.services.agent.local_runtime import build_local_agent  # noqa: E402
-from app.services.agent.retention import RetentionService  # noqa: E402
-from sqlalchemy import insert, text  # noqa: E402
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine  # noqa: E402
+import uvicorn
+from app.adapters.storage.local import LocalObjectStore
+from app.api.application import ApiSettings, ApplicationPorts, create_app
+from app.contracts.persistence import RepositoryCreate
+from app.models.phase2_tables import PHASE2_TABLES
+from app.repositories.identity_repository import IdentityRepository
+from app.repositories.repository_repository import RepositoryRepository
+from app.services.agent.local_runtime import build_local_agent
+from app.services.agent.retention import RetentionService
+from sqlalchemy import insert, text
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from scripts import phase2_db as harness  # noqa: E402
-from scripts.phase2_local import seed_demo_snapshot  # noqa: E402
+from scripts import phase2_db as harness
+from scripts.phase2_local import seed_demo_snapshot
 
 
 def agent_model(kind: str):
     """The scripted demo model, or Gemini with the owner's own key (never read from any file here)."""
     if kind == "scripted":
         return None
-    from pydantic import SecretStr
-
     from app.adapters.model.gemini_agent import DEFAULT_MODELS, GeminiAgentModel
+    from pydantic import SecretStr
 
     if os.environ.get("CODESPY_LIVE_GEMINI") != "1":
         raise SystemExit(
