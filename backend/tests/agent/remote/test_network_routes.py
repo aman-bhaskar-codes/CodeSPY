@@ -1,4 +1,4 @@
-"""The network-mode routes with a fake service: access rules, validation and conflicts (no database)."""
+"""The network-mode routes, with a fake service: access, validation, conflicts (no database)."""
 
 from uuid import uuid4
 

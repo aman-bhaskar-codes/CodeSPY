@@ -2,6 +2,7 @@
   "file_access_modules": {
     "app/adapters/sandbox/docker.py": 5,
     "app/adapters/sandbox/exec_bridge.py": 1,
+    "app/adapters/sandbox/git_credential_helper.py": 1,
     "app/adapters/sandbox/homes.py": 3,
     "app/adapters/sandbox/hosttree.py": 18,
     "app/adapters/storage/local.py": 7,
@@ -105,6 +106,10 @@
     },
     {
       "file": "app/adapters/sandbox/exec_bridge.py",
+      "what": "calls asyncio.create_subprocess_exec"
+    },
+    {
+      "file": "app/adapters/sandbox/git_credentials.py",
       "what": "calls asyncio.create_subprocess_exec"
     },
     {

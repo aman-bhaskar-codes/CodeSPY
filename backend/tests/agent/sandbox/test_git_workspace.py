@@ -1,4 +1,4 @@
-# ruff: noqa: E501, S603, S607, ASYNC221, ASYNC240, RUF059
+# ruff: noqa: E501, S603, S607, RUF059
 """The session workspace as a real Git working tree (GH-1), on real containers, from a fixture repository made on this machine.
 Opt in with CODESPY_SANDBOX_IMAGE set to the universal dev image (the slim image has no git)."""
 

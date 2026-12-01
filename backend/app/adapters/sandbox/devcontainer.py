@@ -18,13 +18,14 @@ import contextlib
 import json
 import secrets
 import shutil
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from uuid import UUID
 
-from app.adapters.sandbox import egress_proxy
+from app.adapters.sandbox import egress_proxy, git_credential_helper
 from app.adapters.sandbox.docker import LABEL, DockerSandbox, _Sandbox
 from app.adapters.sandbox.exec_bridge import ExecBridge
+from app.adapters.sandbox.git_credentials import CredentialRelay, Handler
 from app.adapters.sandbox.homes import HomeStore
 from app.contracts.workspace import (
     ExecChunkV1,
@@ -116,6 +117,7 @@ class DevContainerSandbox(DockerSandbox):
         egress: bool = False,
         git: bool = False,
         git_sources: GitSources | None = None,
+        git_credentials: Callable[[SandboxSpecV1], Handler | None] | None = None,
         **kwargs: object,
     ) -> None:
         super().__init__(*args, **kwargs)  # type: ignore[arg-type]
@@ -132,6 +134,10 @@ class DevContainerSandbox(DockerSandbox):
         #: otherwise a new repository with one commit), on a branch of its own, with repository hooks off.
         self._git = git
         self._git_sources = git_sources
+        #: GH-2: for each session, the broker's answer function (or None). With it the container's git asks the host for a short-lived token
+        #: through a relay instead of holding any credential of its own.
+        self._git_credentials = git_credentials
+        self._relays: dict[UUID, CredentialRelay] = {}
         self._net_mode: dict[UUID, str] = {}
         self._home_checked: dict[UUID, float] = {}
         self._home_over: set[UUID] = set()
@@ -147,6 +153,7 @@ class DevContainerSandbox(DockerSandbox):
         # it stops commands, which then say why.
         with contextlib.suppress(SandboxLimit):
             await self._check_home(sbx, force=True)
+        await self._start_credentials(sbx)
         return handle
 
     def exec(self, handle: SandboxHandleV1, request: ExecRequestV1) -> AsyncIterator[ExecChunkV1]:
@@ -254,6 +261,30 @@ class DevContainerSandbox(DockerSandbox):
                     raise
                 return await self._view(sbx, ())
         return revision
+
+    async def _start_credentials(self, sbx: _Sandbox) -> None:
+        if self._git_credentials is None:
+            return
+        relay = self._relays.get(sbx.handle_id)
+        if relay is not None and relay.running:
+            return
+        handler = self._git_credentials(sbx.spec)
+        container = self._containers.get(sbx.handle_id)
+        if handler is None or container is None:
+            return
+        helper = f"/opt/codespy/{Path(git_credential_helper.__file__).name}"
+        relay = CredentialRelay(self._docker, container, handler, helper)
+        await relay.start()
+        for _ in range(40):  # the relay is ready when its socket exists
+            code, _, _ = await self._run_docker(
+                "exec", container, "test", "-S", "/tmp/.cs-cred.sock", check=False
+            )
+            if code == 0:
+                self._relays[sbx.handle_id] = relay
+                return
+            await asyncio.sleep(0.25)
+        await relay.stop()
+        raise SandboxUnavailable("the Git credential relay did not start")
 
     async def _git_run(
         self, container: str, *args: str, cwd: str = "/workspace"
@@ -416,6 +447,9 @@ class DevContainerSandbox(DockerSandbox):
                 if bridge is not None:
                     await bridge.stop()
                 self._tokens.pop(sbx.handle_id, None)
+                relay = self._relays.pop(sbx.handle_id, None)
+                if relay is not None:
+                    await relay.stop()
                 for key in [k for k in self._port_bridges if k[0] == sbx.handle_id]:
                     await self._port_bridges.pop(key).stop()
         _, out, _ = await self._run_docker(
@@ -444,6 +478,9 @@ class DevContainerSandbox(DockerSandbox):
         for key in [k for k in self._port_bridges if k[0] == handle.id]:
             await self._port_bridges.pop(key).stop()
         self._tokens.pop(handle.id, None)
+        relay = self._relays.pop(handle.id, None)
+        if relay is not None:
+            await relay.stop()
         self._net_mode.pop(handle.id, None)
         name = self._containers.pop(handle.id, None)
         if name is not None:
@@ -583,6 +620,38 @@ class DevContainerSandbox(DockerSandbox):
                     "--env",
                     "no_proxy=localhost,127.0.0.1,::1",
                 ]
+            if self._git_credentials is not None:
+                helper = f"/opt/codespy/{Path(git_credential_helper.__file__).name}"
+                config = [
+                    (
+                        "credential.helper",
+                        "",
+                    ),  # forget any helper the image names: this one is the only source of a password
+                    ("credential.helper", f"!python3 {helper}"),
+                    (
+                        "credential.useHttpPath",
+                        "true",
+                    ),  # the repository path reaches the helper, so the broker can check it
+                ]
+                at = args.index("--network") if "--network" in args else 2
+                extra = [
+                    "--mount",
+                    f"type=bind,src={git_credential_helper.__file__},dst={helper},readonly",
+                ]
+                extra += [
+                    "--env",
+                    "GIT_TERMINAL_PROMPT=0",
+                    "--env",
+                    f"GIT_CONFIG_COUNT={len(config)}",
+                ]
+                for number, (key, value) in enumerate(config):
+                    extra += [
+                        "--env",
+                        f"GIT_CONFIG_KEY_{number}={key}",
+                        "--env",
+                        f"GIT_CONFIG_VALUE_{number}={value}",
+                    ]
+                args[at:at] = extra
             if self._persistent_home(sbx):
                 assert self._homes is not None and sbx.spec.principal_id is not None
                 home = await asyncio.to_thread(

@@ -1,4 +1,4 @@
-# ruff: noqa: E501, S603, S607, ASYNC240, ASYNC221
+# ruff: noqa: E501, S603, S607, ASYNC221
 """Network modes of a dev container (DE-5) on real containers. Opt in with CODESPY_SANDBOX_IMAGE; the last test also needs the internet
 (set CODESPY_TEST_INTERNET=1): it installs a tiny package through the proxy."""
 
