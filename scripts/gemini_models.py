@@ -23,8 +23,8 @@ def fetch(key: str) -> list[dict]:
     models: list[dict] = []
     url = LIST_URL
     while url:
-        request = urllib.request.Request(url, headers={"x-goog-api-key": key})  # noqa: S310 - fixed https URL
-        with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310
+        request = urllib.request.Request(url, headers={"x-goog-api-key": key})
+        with urllib.request.urlopen(request, timeout=30) as response:
             body = json.load(response)
         models += body.get("models", [])
         token = body.get("nextPageToken")
