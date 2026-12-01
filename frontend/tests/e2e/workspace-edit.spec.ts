@@ -51,11 +51,12 @@ async function openEditor(page: Page) {
   return editing;
 }
 
-/** Replaces the editor's text: Monaco is a canvas of lines, so select everything and type. */
+/** Replaces the editor's text: Monaco is a canvas of lines, so select everything and insert atomically. */
 async function replaceText(page: Page, text: string) {
   await page.locator(".monaco-editor .view-line").first().click(); // focus a line, not the frame
   await page.keyboard.press("ControlOrMeta+A");
-  await page.keyboard.type(text);
+  await page.keyboard.press("Backspace");
+  await page.keyboard.insertText(text);
 }
 
 async function agentEdits(page: Page, content: string) {
