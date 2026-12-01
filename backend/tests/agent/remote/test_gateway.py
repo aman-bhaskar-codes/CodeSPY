@@ -19,6 +19,7 @@ from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 TOKEN = "t0ken-SECRET-value"  # noqa: S105
+STAND_IN = ("codespy-gateway-" * 2)[: len(TOKEN)]  # what the browser sees in the token's place
 ORIGIN = "http://app.test"
 V = "stable-0123abc"
 
@@ -47,6 +48,17 @@ def _upstream() -> FastAPI:
     @app.get("/" + V + "/redirect")
     async def redirect() -> RedirectResponse:
         return RedirectResponse(f"/{V}/next?tkn={TOKEN}&x=1")
+
+    @app.websocket("/" + V + "/leak")
+    async def leak(ws: WebSocket) -> None:
+        await ws.accept()
+        await ws.send_text('{"pid":10,"connectionToken":"' + TOKEN + '"}')
+        await ws.send_bytes(b"\x01\x02" + TOKEN.encode() + b"\x03")
+        echoed = await ws.receive()
+        await ws.send_text(
+            "server-saw-real" if TOKEN in (echoed.get("text") or "") else "server-saw-other"
+        )
+        await ws.close()
 
     @app.websocket("/" + V + "/auth")
     async def auth(ws: WebSocket) -> None:
@@ -290,7 +302,12 @@ def test_the_placeholder_token_in_the_first_frame_is_replaced_by_the_real_one(up
             frame = '{"type":"auth","auth":"placeholder","datetime":1}'
             getattr(ws, send)(frame if send == "send_text" else frame.encode())
             seen = ws.receive_text()
-        assert TOKEN in seen and "placeholder" not in seen and '"datetime":1' in seen
+        assert (
+            STAND_IN in seen
+            and TOKEN not in seen
+            and "placeholder" not in seen
+            and '"datetime":1' in seen
+        )
     # a first frame that is not an auth message passes through unchanged
     with client.websocket_connect(_url(uuid4(), "auth"), headers={"Origin": ORIGIN}) as ws:
         ws.send_text("hello")
@@ -314,7 +331,7 @@ def test_the_framed_auth_message_the_workbench_sends_is_rewritten_with_a_correct
         ws.send_bytes(framed)
         seen = ws.receive_text()
     # the upstream test server echoes the frame as text; it decodes (latin-1 safe) to the rewritten bytes
-    assert TOKEN in seen and "placeholder" not in seen
+    assert STAND_IN in seen and TOKEN not in seen and "placeholder" not in seen
 
 
 def test_the_status_says_whether_a_dev_environment_is_ready_without_revealing_why(upstream_port):
@@ -372,3 +389,25 @@ def test_a_connection_is_audited_when_it_opens_and_when_it_closes_and_a_failing_
     ) as ws:
         ws.send_text("y")
         assert ws.receive_text() == "echo:y"
+
+
+def test_the_servers_own_token_never_reaches_the_browser_and_a_stand_in_comes_back_as_the_real_one(
+    upstream_port,
+):
+    app, _, _ = _gateway(upstream_port)
+    client = TestClient(app)
+    with client.websocket_connect(_url(uuid4(), "leak"), headers={"Origin": ORIGIN}) as ws:
+        text = ws.receive_text()
+        binary = ws.receive_bytes()
+        assert TOKEN not in text and TOKEN.encode() not in binary
+        assert len(text) == len('{"pid":10,"connectionToken":""}') + len(
+            TOKEN
+        )  # same length, framing intact
+        assert (
+            binary.startswith(b"\x01\x02")
+            and binary.endswith(b"\x03")
+            and len(binary) == 2 + len(TOKEN) + 1
+        )
+        stand_in = text.split('"connectionToken":"')[1].rstrip('"}')
+        ws.send_text("hello " + stand_in)  # the browser echoes what it was given
+        assert ws.receive_text() == "server-saw-real"

@@ -96,3 +96,17 @@ connection (tested with a throwing callback). Not tested against the real audit 
   `/workspace`, not `DevContainerSandbox`); Source Control, Problems and Timeline in remote mode (they still use the built-in workspace
   provider; both reach the same host files in the real sandbox, but this was not exercised); the "still starting" item; an extension
   install or run on the remote host; bundle size (the remote-agent service is now always in the bundle); no Playwright spec for the remote path.
+
+## Update: remote specs, and the server's token leaked into terminal messages (2026-12-01)
+- New Playwright suite `frontend/tests/vscode/remote/remote.spec.ts`, run with `REMOTE=1 scripts/vscode_connected_tests.sh` (starts the
+  server build from `CODESPY_REH_DIR`, default `work/reh-built-dir`, in a container with a random token and a host folder at `/workspace`,
+  and gives every demo session that server): the container's workspace opens beside the snapshot with the remote shown in the status bar and
+  no extension-host errors; an edit made in the workbench is saved in the container's folder; a terminal starts a shell in `/workspace` and a
+  command it runs writes a file there; the browser's whole traffic (URLs, headers, gateway replies, every WebSocket frame, page and storage) never contains the token.
+  4 of 4 pass; the 15 non-remote specs still pass.
+- **Finding:** the token test failed at first. The server's remote terminal service sends `{"pid":..,"connectionToken":"<token>"}` to the
+  client, so the real token reached the browser. The gateway now replaces the token in every server-to-browser frame with a same-length
+  stand-in (so frame lengths stay correct) and turns the stand-in back into the real token in frames from the browser. Unit tests cover text and
+  binary frames, the length, and the round trip (19 gateway tests). The terminal still works after the change (spec 3).
+- Not covered: the token in HTTP response bodies of files the person wrote themselves, a server that sends the token in a form other than
+  the plain string (encoded, split across frames), the real `DevContainerSandbox` as the backing, Source Control and Timeline in remote mode.
