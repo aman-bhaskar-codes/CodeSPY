@@ -1,0 +1,7 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Synthetic test fixture token in agent evaluation tasks"
+paths = ['''^backend/evals/agent/tasks\.py$''']
+regexes = ['''sk-live-0123456789abcdef''']
