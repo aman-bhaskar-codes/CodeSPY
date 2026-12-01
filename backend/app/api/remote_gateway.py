@@ -64,6 +64,21 @@ def _query(raw: str, token: str) -> str:
     return urlencode([*kept, ("tkn", token)])
 
 
+def _stand_in(token: str) -> str:
+    """What the browser sees in place of the token: a fixed filler of the same length, so frame lengths stay right."""
+    return ("codespy-gateway-" * (len(token) // 16 + 1))[: len(token)]
+
+
+def _swap(frame: bytes | str, old: str, new: str) -> bytes | str:
+    """Replace ``old`` by ``new`` in a frame of either kind (same length, so framing is untouched)."""
+    if not old or old == new:
+        return frame
+    if isinstance(frame, str):
+        return frame.replace(old, new) if old in frame else frame
+    needle = old.encode()
+    return frame.replace(needle, new.encode()) if needle in frame else frame
+
+
 HEADER = (
     13  # the workbench's connection framing: type (1), id (4), ack (4), length (4), then the data
 )
@@ -303,11 +318,14 @@ async def _pump(
             if first:
                 first = False
                 payload = _with_server_token(payload, token)
-            await upstream.send(payload)
+            # a stand-in the browser was given comes back as the real token for the server
+            await upstream.send(_swap(payload, _stand_in(token), token))
 
     async def to_browser() -> None:
         async for frame in upstream:
             activity.set()
+            # the server's own messages may carry its token (its terminal service does): the browser never sees it
+            frame = _swap(frame, token, _stand_in(token))
             if isinstance(frame, bytes):
                 await ws.send_bytes(frame)
             else:

@@ -60,6 +60,22 @@ def agent_model(kind: str):
     return GeminiAgentModel(SecretStr(key), models=models)
 
 
+def remote_targets(args: argparse.Namespace):  # type: ignore[no-untyped-def]
+    """A fixed VS Code server for every session, for trying the dev environment without a Docker sandbox."""
+    if not args.remote_server:
+        return None
+    from app.ports.remote import RemoteTarget
+
+    host, _, port = args.remote_server.partition(":")
+    token = args.remote_token_file.read_text().strip() if args.remote_token_file else ""
+
+    class Fixed:
+        async def resolve(self, ctx, session_id):  # type: ignore[no-untyped-def]
+            return RemoteTarget(host, int(port), token)
+
+    return Fixed()
+
+
 async def run(args: argparse.Namespace) -> None:
     values = harness.read_env(args.env_file)
     harness.verify_marker(values, values["CODESPY_TEST_DATABASE"])
@@ -137,6 +153,7 @@ async def run(args: argparse.Namespace) -> None:
                 readiness=ready,
                 agent_event_cipher=local_agent.cipher,
                 agent_commands=local_agent.commands,
+                agent_remote_targets=remote_targets(args),
             ),
         )
         if args.check:
@@ -173,6 +190,11 @@ def main() -> None:
     parser.add_argument("--env-file", type=Path, required=True)
     parser.add_argument("--ids-out", type=Path)
     parser.add_argument("--check", action="store_true")
+    parser.add_argument(
+        "--remote-server",
+        help="host:port of a VS Code server for every session (local try-out of the dev environment)",
+    )
+    parser.add_argument("--remote-token-file", type=Path)
     parser.add_argument("--model", choices=("scripted", "gemini"), default="scripted")
     asyncio.run(run(parser.parse_args()))
 

@@ -1,7 +1,7 @@
 import type { IWorkbenchConstructionOptions } from "@codingame/monaco-vscode-api";
 import { gatewaySocketFactory, PLACEHOLDER_TOKEN } from "./gatewaySocket";
 
-export type RemoteState = "ready" | "unavailable";
+export type RemoteState = "ready" | "unavailable" | "starting";
 
 /** The workbench's folder in the session's dev container (the container mounts the workspace there). */
 export const REMOTE_FOLDER = "/workspace";
@@ -10,7 +10,8 @@ export const REMOTE_AUTHORITY = "codespy-dev";
 
 /**
  * Whether the session has a dev environment. Asking may start the server, so it can take a while: no answer in
- * `timeoutMs` counts as unavailable and the workbench keeps the built-in providers (plan DE-2 fallback).
+ * `timeoutMs` is "starting" (the workbench keeps the built-in providers and offers a retry); any error or an
+ * answer that is not "ready" is "unavailable" (plan DE-2 fallback).
  */
 export async function fetchRemoteState(
   sessionId: string,
@@ -18,7 +19,11 @@ export async function fetchRemoteState(
   timeoutMs = 30_000,
 ): Promise<RemoteState> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
   try {
     const response = await fetcher(
       `/api/v1/agent-sessions/${encodeURIComponent(sessionId)}/remote-status`,
@@ -28,11 +33,14 @@ export async function fetchRemoteState(
     const body = (await response.json()) as { state?: unknown };
     return body.state === "ready" ? "ready" : "unavailable";
   } catch {
-    return "unavailable";
+    return timedOut ? "starting" : "unavailable";
   } finally {
     clearTimeout(timer);
   }
 }
+
+/** The remote workspace folder as the workbench opens it. */
+export const REMOTE_FOLDER_URI = `vscode-remote://${REMOTE_AUTHORITY}${REMOTE_FOLDER}`;
 
 /** What the workbench is constructed with to use the session's dev container through the gateway. */
 export function remoteOptions(

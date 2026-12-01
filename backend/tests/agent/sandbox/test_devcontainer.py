@@ -203,3 +203,28 @@ async def test_the_kill_switch_stops_the_organisations_containers_within_five_se
     again = await sandbox.acquire(spec)
     out, _ = await _run(sandbox, again, "echo", "back")
     assert out.strip() == "back"
+
+
+async def test_the_universal_dev_image_toolchains_run_in_the_dev_container(dev):
+    """With CODESPY_SANDBOX_IMAGE=codespy-dev-universal:dev the toolchains run under the container's real flags (no network)."""
+    sandbox, handle, _ = dev
+    out, _ = await _run(
+        sandbox, handle, "sh", "-c", "command -v go node java cargo mise rg || true"
+    )
+    if "/go" not in out:
+        pytest.skip("this image is not the universal dev image")
+    for command, expected in (
+        ("node -e 'console.log(6*7)'", "42"),
+        ("go version", "go1.27"),
+        ("java -version 2>&1 | head -1", "openjdk"),
+        ("cargo --version", "cargo 1."),
+        ("python3 -c 'print(6*7)'", "42"),
+        # Go builds into /tmp and runs the result: this needs a scratch space that can execute files
+        (
+            'printf \'package main\\nimport "fmt"\\nfunc main(){fmt.Println("go-run-ok")}\\n\' > main.go'
+            " && printf 'module m\\n\\ngo 1.21\\n' > go.mod && go run .",
+            "go-run-ok",
+        ),
+    ):
+        text, exit_chunk = await _run(sandbox, handle, "sh", "-c", command)
+        assert exit_chunk.exit_code == 0 and expected in text, (command, text)

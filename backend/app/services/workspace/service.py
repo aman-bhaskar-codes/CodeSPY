@@ -67,6 +67,10 @@ class WorkspaceService:
         log: AgentEventLog | None = None,
     ) -> None:
         self.factory, self.sandbox, self.image, self.log = factory, sandbox, image, log
+        #: One open workspace per session in this process: the agent, a terminal and the reconciler
+        #: then share the file hashes of the last revision (a change between two of them is seen
+        #: and recorded once, as whoever made it), and one lock.
+        self._open: dict[tuple[UUID, UUID], OpenWorkspace] = {}
 
     async def open(
         self, ctx: TenantContext, session_id: UUID, repository_id: UUID, snapshot_id: UUID
@@ -99,7 +103,12 @@ class WorkspaceService:
                     )
                 )
         handle = await self.sandbox.acquire(
-            SandboxSpecV1(org_id=ctx.org_id, session_id=session_id, image=self.image)
+            SandboxSpecV1(
+                org_id=ctx.org_id,
+                session_id=session_id,
+                image=self.image,
+                principal_id=ctx.principal_id,
+            )
         )
         await self.sandbox.materialize(
             handle,
@@ -111,12 +120,17 @@ class WorkspaceService:
                 .where(workspaces.c.org_id == ctx.org_id, workspaces.c.id == workspace_id)
                 .values(sandbox_ref=str(handle.id))
             )
+        cached = self._open.get((ctx.org_id, session_id))
+        if cached is not None and cached.handle.id == handle.id and cached.id == workspace_id:
+            return cached
         opened = OpenWorkspace(ctx, workspace_id, session_id, handle)
         opened.known = dict(await self.sandbox.file_hashes(handle))
+        self._open[(ctx.org_id, session_id)] = opened
         return opened
 
     async def close(self, workspace: OpenWorkspace) -> None:
         """Mark the workspace closed for good; it takes no further revisions."""
+        self._open.pop((workspace.ctx.org_id, workspace.session_id), None)
         async with transaction(self.factory) as s:
             await s.execute(
                 update(workspaces)

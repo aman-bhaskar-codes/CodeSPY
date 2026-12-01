@@ -19,6 +19,7 @@ import getOutlineServiceOverride from "@codingame/monaco-vscode-outline-service-
 import getOutputServiceOverride from "@codingame/monaco-vscode-output-service-override";
 import getPreferencesServiceOverride from "@codingame/monaco-vscode-preferences-service-override";
 import getQuickAccessServiceOverride from "@codingame/monaco-vscode-quickaccess-service-override";
+import getRemoteAgentServiceOverride from "@codingame/monaco-vscode-remote-agent-service-override";
 import getScmServiceOverride from "@codingame/monaco-vscode-scm-service-override";
 import getSearchServiceOverride from "@codingame/monaco-vscode-search-service-override";
 import getSnippetsServiceOverride from "@codingame/monaco-vscode-snippets-service-override";
@@ -42,7 +43,10 @@ import { CodeSpyTerminalBackend } from "./terminal/backend";
  * The services the CodeSPY workbench loads (plan section 6). Debug, tasks, notebooks, remote agent,
  * authentication, testing and every AI service are deliberately not loaded.
  */
-export function buildServices(extra: IEditorOverrideServices = {}): IEditorOverrideServices {
+export function buildServices(
+  extra: IEditorOverrideServices = {},
+  options: { remote?: boolean } = {},
+): IEditorOverrideServices {
   return {
     ...extra,
     ...getLogServiceOverride(),
@@ -64,7 +68,10 @@ export function buildServices(extra: IEditorOverrideServices = {}): IEditorOverr
     ...getOutlineServiceOverride(),
     ...getTimelineServiceOverride(),
     ...getSnippetsServiceOverride(),
-    ...getTerminalServiceOverride(new CodeSpyTerminalBackend()),
+    // With a dev environment the terminal is VS Code's own, served by the remote server; without, ours over the WebSocket.
+    ...(options.remote
+      ? getTerminalServiceOverride()
+      : getTerminalServiceOverride(new CodeSpyTerminalBackend())),
     ...getAccessibilityServiceOverride(),
     ...getStorageServiceOverride({
       fallbackOverride: { "workbench.activity.showAccounts": false },
@@ -83,6 +90,7 @@ export function buildServices(extra: IEditorOverrideServices = {}): IEditorOverr
     ...getWalkThroughServiceOverride(),
     ...getWelcomeServiceOverride(),
     ...getWorkbenchServiceOverride(),
+    ...(options.remote ? getRemoteAgentServiceOverride() : {}),
     ...getQuickAccessServiceOverride({
       isKeybindingConfigurationVisible: () => true,
       shouldUseGlobalPicker: () => true,

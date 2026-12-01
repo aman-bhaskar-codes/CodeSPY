@@ -80,3 +80,33 @@ started: a Linux server must be built in a Linux container (the native modules m
 The gateway records `remote.connected` and `remote.disconnected` (subject: a connection id, detail: seconds open) through an injected
 callback; `agent_routes` writes them to the hash-chained audit log in their own transaction. A failing audit store never ends a
 connection (tested with a throwing callback). Not tested against the real audit table; the `stream` rate class is still not wired.
+
+## Update: the product bootstrap uses the dev environment (2026-12-01)
+- When a session is named, the workbench asks `remote-status` (30 s). `ready`: the workspace folder is `vscode-remote://codespy-dev/workspace`
+  (next to the read-only snapshot folder), the remote-agent service is loaded, the library's own terminal replaces ours, the connection goes
+  through the gateway with a placeholder token, and the editor's Restricted Mode is off (the container is the boundary). Anything else: the
+  built-in providers and terminal, exactly as before. If the server is still starting after 30 s, a status-bar item "Dev environment: still
+  starting" offers a retry (reload).
+- `scripts/agent_local.py --remote-server host:port --remote-token-file ...` gives every local-demo session a fixed server, for trying this
+  without a Docker sandbox.
+- **Verified in the browser** against the real local API with a source-built server in a container: the status answered `ready`, the Explorer
+  showed the container's `/workspace` (`README.txt`) next to the snapshot folder, the status bar showed the remote, and a bash shell in
+  `/workspace` ran a command (`echo remote-shell-ok` came back). **The fallback path** (no server): all 15 connected specs pass.
+- Not verified: the Docker dev container as the real backing (the test used a hand-started container with a host folder mounted at
+  `/workspace`, not `DevContainerSandbox`); Source Control, Problems and Timeline in remote mode (they still use the built-in workspace
+  provider; both reach the same host files in the real sandbox, but this was not exercised); the "still starting" item; an extension
+  install or run on the remote host; bundle size (the remote-agent service is now always in the bundle); no Playwright spec for the remote path.
+
+## Update: remote specs, and the server's token leaked into terminal messages (2026-12-01)
+- New Playwright suite `frontend/tests/vscode/remote/remote.spec.ts`, run with `REMOTE=1 scripts/vscode_connected_tests.sh` (starts the
+  server build from `CODESPY_REH_DIR`, default `work/reh-built-dir`, in a container with a random token and a host folder at `/workspace`,
+  and gives every demo session that server): the container's workspace opens beside the snapshot with the remote shown in the status bar and
+  no extension-host errors; an edit made in the workbench is saved in the container's folder; a terminal starts a shell in `/workspace` and a
+  command it runs writes a file there; the browser's whole traffic (URLs, headers, gateway replies, every WebSocket frame, page and storage) never contains the token.
+  4 of 4 pass; the 15 non-remote specs still pass.
+- **Finding:** the token test failed at first. The server's remote terminal service sends `{"pid":..,"connectionToken":"<token>"}` to the
+  client, so the real token reached the browser. The gateway now replaces the token in every server-to-browser frame with a same-length
+  stand-in (so frame lengths stay correct) and turns the stand-in back into the real token in frames from the browser. Unit tests cover text and
+  binary frames, the length, and the round trip (19 gateway tests). The terminal still works after the change (spec 3).
+- Not covered: the token in HTTP response bodies of files the person wrote themselves, a server that sends the token in a form other than
+  the plain string (encoded, split across frames), the real `DevContainerSandbox` as the backing, Source Control and Timeline in remote mode.
