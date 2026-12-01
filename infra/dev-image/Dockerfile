@@ -26,7 +26,7 @@ ARG NODE_SHA256
 RUN curl -fsSL "$NODE_URL" -o /tmp/node.tar.xz \
  && echo "$NODE_SHA256  /tmp/node.tar.xz" | sha256sum -c - \
  && mkdir -p /opt/node && tar -xJf /tmp/node.tar.xz -C /opt/node --strip-components=1 && rm /tmp/node.tar.xz \
- && /opt/node/bin/corepack enable
+ && PATH=/opt/node/bin:$PATH corepack enable
 
 ARG GO_URL
 ARG GO_SHA256
