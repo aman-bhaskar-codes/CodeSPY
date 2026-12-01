@@ -61,6 +61,22 @@ def agent_model(kind: str):
     return GeminiAgentModel(SecretStr(key), models=models)
 
 
+def remote_targets(args: argparse.Namespace):  # type: ignore[no-untyped-def]
+    """A fixed VS Code server for every session, for trying the dev environment without a Docker sandbox."""
+    if not args.remote_server:
+        return None
+    from app.ports.remote import RemoteTarget
+
+    host, _, port = args.remote_server.partition(":")
+    token = args.remote_token_file.read_text().strip() if args.remote_token_file else ""
+
+    class Fixed:
+        async def resolve(self, ctx, session_id):  # type: ignore[no-untyped-def]
+            return RemoteTarget(host, int(port), token)
+
+    return Fixed()
+
+
 async def run(args: argparse.Namespace) -> None:
     values = harness.read_env(args.env_file)
     harness.verify_marker(values, values["CODESPY_TEST_DATABASE"])
@@ -71,11 +87,16 @@ async def run(args: argparse.Namespace) -> None:
 
     def factory(role: str, field: str):
         engine = create_async_engine(
-            harness.url(values, database, role, values[field], driver="postgresql+asyncpg"),
+            harness.url(
+                values, database, role, values[field], driver="postgresql+asyncpg"
+            ),
             pool_size=5,
             max_overflow=0,
             hide_parameters=True,
-            connect_args={"command_timeout": 20, "server_settings": {"timezone": "UTC"}},
+            connect_args={
+                "command_timeout": 20,
+                "server_settings": {"timezone": "UTC"},
+            },
         )
         engines.append(engine)
         return async_sessionmaker(engine, expire_on_commit=False)
@@ -85,7 +106,9 @@ async def run(args: argparse.Namespace) -> None:
         harness.grant_app(values, database)
         bootstrap = factory("p2_migration", "CODESPY_TEST_MIGRATION_PASSWORD")
         async with bootstrap.begin() as session:
-            ctx = await IdentityRepository(session).create_fixture("agent-" + uuid4().hex[:12])
+            ctx = await IdentityRepository(session).create_fixture(
+                "agent-" + uuid4().hex[:12]
+            )
             repo = await RepositoryRepository(session).create(
                 ctx,
                 RepositoryCreate(
@@ -94,7 +117,9 @@ async def run(args: argparse.Namespace) -> None:
                     source_kind="archive",
                 ),
             )
-            await session.execute(insert(PHASE2_TABLES["org_work_limits"]).values(org_id=ctx.org_id))
+            await session.execute(
+                insert(PHASE2_TABLES["org_work_limits"]).values(org_id=ctx.org_id)
+            )
             await session.execute(
                 insert(PHASE2_TABLES["repository_grants"]).values(
                     org_id=ctx.org_id,
@@ -104,7 +129,9 @@ async def run(args: argparse.Namespace) -> None:
                 )
             )
         repository_id, snapshot_id = await seed_demo_snapshot(bootstrap, ctx, repo.id)
-        ids = f"CODESPY_E2E_REPOSITORY={repository_id} CODESPY_E2E_SNAPSHOT={snapshot_id}"
+        ids = (
+            f"CODESPY_E2E_REPOSITORY={repository_id} CODESPY_E2E_SNAPSHOT={snapshot_id}"
+        )
         print(ids, flush=True)
         if args.ids_out:
             args.ids_out.write_text(ids + "\n")
@@ -127,18 +154,26 @@ async def run(args: argparse.Namespace) -> None:
                 readiness=ready,
                 agent_event_cipher=local_agent.cipher,
                 agent_commands=local_agent.commands,
+                agent_remote_targets=remote_targets(args),
             ),
         )
         if args.check:
             await ready()
             print("The agent-only API is ready.")
             return
-        print("API: http://127.0.0.1:8000 · frontend: npm --prefix frontend run dev", flush=True)
+        print(
+            "API: http://127.0.0.1:8000 · frontend: npm --prefix frontend run dev",
+            flush=True,
+        )
         retention = asyncio.create_task(RetentionService(broker).run_forever())
         try:
             await uvicorn.Server(
                 uvicorn.Config(
-                    app, host="127.0.0.1", port=8000, access_log=False, proxy_headers=False
+                    app,
+                    host="127.0.0.1",
+                    port=8000,
+                    access_log=False,
+                    proxy_headers=False,
                 )
             ).serve()
         finally:
@@ -156,6 +191,11 @@ def main() -> None:
     parser.add_argument("--env-file", type=Path, required=True)
     parser.add_argument("--ids-out", type=Path)
     parser.add_argument("--check", action="store_true")
+    parser.add_argument(
+        "--remote-server",
+        help="host:port of a VS Code server for every session (local try-out of the dev environment)",
+    )
+    parser.add_argument("--remote-token-file", type=Path)
     parser.add_argument("--model", choices=("scripted", "gemini"), default="scripted")
     asyncio.run(run(parser.parse_args()))
 

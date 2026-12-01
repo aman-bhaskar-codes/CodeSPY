@@ -50,6 +50,12 @@ import { realPreferencesApi } from "./preferences/api";
 import { startPreferenceSync } from "./preferences/wire";
 import { initialContent, loadInitial } from "./preferences/sync";
 import { buildServices } from "./services";
+import {
+  fetchRemoteState,
+  REMOTE_FOLDER_URI,
+  remoteOptions,
+} from "./remote/remoteMode";
+import { showDevEnvironmentItem } from "./remote/statusItem";
 import { Worker } from "./fakeWorker";
 
 /** Starts the workbench once; later calls return the same container, so a remount only moves it. */
@@ -78,6 +84,7 @@ async function start(container: HTMLElement, options: { chat?: boolean }) {
   let afterInitialize: () => Promise<void> = async () => {};
   let sessionFs: Awaited<ReturnType<typeof registerSessionFileSystems>> | null =
     null;
+  let remoteState: Awaited<ReturnType<typeof fetchRemoteState>> | null = null;
   let workspaceUri: vscode.Uri = vscode.Uri.from({
     scheme: WORKSPACE_SCHEME,
     path: WORKSPACE_FILE,
@@ -90,11 +97,17 @@ async function start(container: HTMLElement, options: { chat?: boolean }) {
     const repositoryName =
       repositories.items.find((r) => r.id === named.repositoryId)
         ?.display_name ?? "Repository";
-    const registered = await registerSessionFileSystems({
-      ...named,
-      repositoryName,
-      csrf: () => session.csrf_token,
-    });
+    // A session with a dev environment opens its workspace in the container through the session gateway (DE-2);
+    // otherwise (or if it is not ready in time) the built-in file systems and terminal serve, as before.
+    remoteState = await fetchRemoteState(named.sessionId);
+    const registered = await registerSessionFileSystems(
+      {
+        ...named,
+        repositoryName,
+        csrf: () => session.csrf_token,
+      },
+      remoteState === "ready" ? { workspaceFolderUri: REMOTE_FOLDER_URI } : {},
+    );
     workspaceUri = registered.workspaceUri as unknown as vscode.Uri;
     afterInitialize = registered.afterInitialize;
     sessionFs = registered;
@@ -158,13 +171,20 @@ async function start(container: HTMLElement, options: { chat?: boolean }) {
   while (!container.isConnected)
     await new Promise((r) => requestAnimationFrame(r));
   await initialize(
-    buildServices(chat ? chat.chatServices() : {}),
+    buildServices(chat ? chat.chatServices() : {}, {
+      remote: remoteState === "ready",
+    }),
     container,
-    workbenchOptions({ workspaceUri }, LogLevel.Warning),
+    workbenchOptions(
+      { workspaceUri },
+      LogLevel.Warning,
+      remoteState === "ready" && named ? remoteOptions(named.sessionId) : {},
+    ),
     { userHome: vscode.Uri.file("/") },
   );
 
   await afterInitialize();
+  if (remoteState === "starting" && named) showDevEnvironmentItem();
   if (named) {
     startSessionConnector(named.sessionId);
     startAgentDiagnostics(named.sessionId, WORKSPACE_SCHEME);

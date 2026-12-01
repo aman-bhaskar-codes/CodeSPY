@@ -59,7 +59,10 @@ function snapshotApi(s: RealSession): SnapshotApi {
  * with a step to run after the workbench has initialised: asking for a service earlier would start the services
  * before their overrides are installed.
  */
-export async function registerSessionFileSystems(s: RealSession): Promise<{
+export async function registerSessionFileSystems(
+  s: RealSession,
+  options: { workspaceFolderUri?: string } = {},
+): Promise<{
   workspaceUri: URI;
   afterInitialize: () => Promise<void>;
   api: FsApi;
@@ -82,7 +85,10 @@ export async function registerSessionFileSystems(s: RealSession): Promise<{
     new TextEncoder().encode(
       JSON.stringify({
         folders: [
-          { name: "Workspace", uri: `${WORKSPACE_SCHEME}:/` },
+          {
+            name: "Workspace",
+            uri: options.workspaceFolderUri ?? `${WORKSPACE_SCHEME}:/`,
+          },
           { name: "Snapshot (read-only)", uri: `${SNAPSHOT_SCHEME}:/` },
         ],
       }),

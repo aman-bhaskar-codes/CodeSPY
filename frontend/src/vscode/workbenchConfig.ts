@@ -25,12 +25,21 @@ export function workbenchOptions(
     IWorkbenchConstructionOptions["workspaceProvider"]
   >["workspace"],
   logLevel: number,
+  remote: Pick<
+    IWorkbenchConstructionOptions,
+    "remoteAuthority" | "connectionToken" | "webSocketFactory"
+  > = {},
 ): IWorkbenchConstructionOptions {
   return {
+    ...remote,
     enableWorkspaceTrust: true,
     developmentOptions: { logLevel },
     productConfiguration,
-    configurationDefaults,
+    // In a dev environment the container is the isolation boundary, so the editor's own Restricted Mode (which would
+    // switch off extensions and tasks for the remote folder) is off there.
+    configurationDefaults: remote.remoteAuthority
+      ? { ...configurationDefaults, "security.workspace.trust.enabled": false }
+      : configurationDefaults,
     workspaceProvider: {
       trusted: true,
       async open() {

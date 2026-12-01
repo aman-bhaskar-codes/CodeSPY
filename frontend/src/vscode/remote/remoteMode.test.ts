@@ -17,7 +17,7 @@ describe("dev environment state", () => {
     );
   });
 
-  it("is unavailable on an error, an unreadable reply, a network failure or no answer in time", async () => {
+  it("is unavailable on an error, an unreadable reply or a network failure, and starting when there is no answer in time", async () => {
     expect(await fetchRemoteState("s1", reply(404, {}))).toBe("unavailable");
     expect(
       await fetchRemoteState(
@@ -39,7 +39,7 @@ describe("dev environment state", () => {
           reject(new Error("aborted")),
         ),
       )) as unknown as typeof fetch;
-    expect(await fetchRemoteState("s1", hang, 20)).toBe("unavailable");
+    expect(await fetchRemoteState("s1", hang, 20)).toBe("starting");
   });
 
   it("asks the session's own status address", async () => {
