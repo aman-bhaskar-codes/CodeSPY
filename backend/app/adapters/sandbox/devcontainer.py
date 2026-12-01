@@ -28,6 +28,7 @@ from app.ports.sandbox import SandboxUnavailable
 
 SERVER_SOCKET = "/tmp/.cs-server.sock"  # noqa: S108
 SERVER_TOKEN_FILE = "/tmp/.cs-server-token"  # noqa: S108, S105
+HOME_DIR = "/home/sandbox"
 PIDS_DIR = "/tmp/.cs"  # noqa: S108 - the container's own tmpfs
 
 # Runs inside the container as the command's launcher: record the pid, then become the command.
@@ -276,7 +277,15 @@ class DevContainerSandbox(DockerSandbox):
                 return
             await self._run_docker("rm", "-f", name, check=False)
             base = super()._run_args(sbx, name, ExecRequestV1(argv=("sleep", "infinity")), ".")
-            args = [a for a in base if a != "--rm"]
+            # A dev container is a place to build and run programs: Go runs test and `go run` binaries from /tmp, pip and
+            # npm run build steps from the cache. So its scratch space may execute files (the workspace, a bind mount,
+            # already can). Still nosuid, still a bounded tmpfs, still no network, read-only root and no capabilities.
+            scratch = ("/tmp:", f"{HOME_DIR}:")  # noqa: S108 - the container's own tmpfs mounts
+            args = [
+                a.replace(",noexec", ",exec") if a.startswith(scratch) else a
+                for a in base
+                if a != "--rm"
+            ]
             args.insert(1, "-d")
             if self._server_dir is not None:
                 args[2:2] = [

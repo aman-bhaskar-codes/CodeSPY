@@ -30,3 +30,14 @@ only checksum files). A first build failed on `corepack enable` (Node was not on
 - No Maven or Gradle (to be added through `mise` on demand), no Python version managers beyond `uv`, and `mise install` from `.tool-versions` and its in-terminal prompt (needs the network modes of DE-5) are not built.
 - The VS Code server is not in the image (mounted at run time); the sandbox adapter still uses `codespy-sandbox:dev` until `AGENT_SANDBOX_IMAGE` is pointed at this image; the dev container with this image was not run end to end.
 - Size: 3.57 GB uncompressed on disk; the compressed size for a registry and the Fargate (SOCI) question were not measured. Per-language "slim" images are not built.
+
+## Update: the dev container on this image (2026-12-01)
+- With `CODESPY_SANDBOX_IMAGE=codespy-dev-universal:dev` the whole sandbox suite (163 tests: the shared contract, the Docker and dev-container isolation and terminal tests, the
+  dev-container specifics, the server in the container through the gateway) passes, and the 4 remote Playwright specs pass with the source-built server running in this image. The same
+  dev-container tests also pass on the old slim image (the toolchain test skips there).
+- A new test runs Node, Go, Java, Rust and Python in the dev container under its real flags (no network, read-only root, no capabilities).
+- **Finding and fix:** `go run` failed with "permission denied" because the container's scratch space (`/tmp` and the home tmpfs) was mounted `noexec` and Go builds into `/tmp`
+  and runs the result. Docker's tmpfs default is also noexec, so the fix sets `exec` explicitly for the dev container only (still `nosuid`, bounded size, no network, read-only root,
+  no capabilities; the workspace bind mount could already execute files). The per-command Docker sandbox keeps `noexec`.
+- Not done: the sandbox image used by the product (`AGENT_SANDBOX_IMAGE`) is still chosen by the operator; no default switch; no end-to-end agent session on a dev container; Python and npm package
+  installs (need network modes, DE-5) and `mise install` were not tried.
