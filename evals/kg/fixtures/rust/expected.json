@@ -1,0 +1,13 @@
+{
+ "language": "rust",
+ "symbols": [
+  "src/config.rs::Config:struct",
+  "src/config.rs::Config.load:method",
+  "src/config.rs::Config.describe:method",
+  "src/config.rs::default_name:function",
+  "src/util.rs::format_name:function",
+  "src/util.rs::tick:function",
+  "src/lib.rs::run:function",
+  "src/lib.rs::helper:function"
+ ]
+}

@@ -1,11 +1,12 @@
 """Application factory: importing API contracts opens no clients or connections."""
 
+import hashlib
 import json
 import secrets
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
@@ -15,6 +16,8 @@ from app.analyzers.graph.render import graph_page
 from app.analyzers.graph.render import render_markdown as render_repository_markdown
 from app.analyzers.reporting import render_json, render_markdown
 from app.api.agent_routes import register_agent_routes
+from app.api.audit_routes import record as audit_record
+from app.api.rate_limit import RateLimiter, classify
 from app.contracts.architecture_report import (
     ArchitectureGraphPageV1,
     ArchitectureReportRefV1,
@@ -102,6 +105,7 @@ from app.contracts.investigation_jobs import (
     InvestigationSummaryV2,
 )
 from app.contracts.jobs import JobRecordV2, JobRecordV3, RetryResponseV1, RetryResponseV2
+from app.contracts.knowledge_graph import KgResultV1
 from app.contracts.memory import (
     MemoryCreateRequestV1,
     MemoryEntryV1,
@@ -199,6 +203,7 @@ from app.security.cursors import CursorCodec
 from app.security.oauth import OAuthRejected, OAuthService
 from app.security.sessions import SessionService, token_digest
 from app.services import ast_reads
+from app.services.agent.audit import AuditLog
 from app.services.agent.commands import AgentCommands
 from app.services.agent.event_log import AgentEventLog, EventCipher, LocalWaiter, Waiter
 from app.services.analysis_sources import locate_source
@@ -231,6 +236,12 @@ from app.services.investigation_jobs import InvestigationJobService
 from app.services.investigation_queries import InvestigationQueryService
 from app.services.investigator_tools import ToolExecutionContext
 from app.services.jobs import JobService
+from app.services.knowledge_graph.service import (
+    KnowledgeGraphService,
+    NoPublishedGraphError,
+    parse_kg_query,
+)
+from app.services.knowledge_graph.store import GraphTooLargeError
 from app.services.lexical_search import LexicalSearchService
 from app.services.memory_evidence import SourceMemoryEvidence
 from app.services.memory_service import MemoryService
@@ -297,6 +308,8 @@ class ApiSettings(BaseModel):
     auth_mode: Literal["disabled", "local_fixture", "github_app"] = "disabled"
     origin: str = "http://localhost:5173"
     structural_enabled: bool = False
+    #: Limit requests per route class and caller (``rate_limit.py``); on unless a test turns it off.
+    rate_limit: bool = True
     structural_toolchain_hash: str | None = None
 
     @model_validator(mode="after")
@@ -338,6 +351,8 @@ class ApplicationPorts:
     agent_waiter: Waiter | None = None
     agent_poll_seconds: float = 2.0
     agent_commands: AgentCommands | None = None
+    #: Gets an entry for each sensitive action (``audit_routes.py``); none means none are written.
+    audit: AuditLog | None = None
 
 
 def legacy_job_record(value: PublicJobRecord) -> JobRecordV2 | JobRecordV3:
@@ -434,8 +449,7 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
             },
         )
 
-    @app.middleware("http")
-    async def boundary(request: Request, call_next: RequestResponseEndpoint) -> Response:
+    async def guard(request: Request, call_next: RequestResponseEndpoint) -> Response:
         origin = request.headers.get("origin")
         if origin is not None and origin != settings.origin:
             return error(403, "csrf_invalid")
@@ -460,6 +474,50 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
                 return error(403, "csrf_invalid")
             request.state.principal_id = resolved[0]
         return await call_next(request)
+
+    limiter = RateLimiter()
+    api_headers = {
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+        "X-Frame-Options": "DENY",
+        "Cross-Origin-Resource-Policy": "same-origin",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    }
+
+    @app.middleware("http")
+    async def boundary(request: Request, call_next: RequestResponseEndpoint) -> Response:
+        path = request.url.path
+        klass = classify(request.method, path) if settings.rate_limit else None
+        response: Response | None = None
+        if klass is not None:
+            # A signed-in caller counts by session, anyone else by address, before any work.
+            session = request.cookies.get(cookie)
+            address = request.client.host if request.client else "unknown"
+            who = (
+                "s:" + hashlib.sha256(session.encode()).hexdigest()[:16]
+                if session and klass not in {"auth"}
+                else "a:" + address
+            )
+            wait = limiter.take(klass, who)
+            if wait is not None:
+                response = error(429, "rate_limited")
+                response.headers["Retry-After"] = str(wait)
+        if response is None:
+            response = await guard(request, call_next)
+        if ports.audit is not None:
+            await audit_record(ports.factory, ports.audit, request, response)
+        for name, value in api_headers.items():
+            response.headers.setdefault(name, value)
+        if path.startswith(("/api/", "/health/")):
+            response.headers.setdefault(
+                "Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"
+            )
+            response.headers.setdefault("Cache-Control", "no-store")
+        if secure:
+            response.headers.setdefault(
+                "Strict-Transport-Security", "max-age=63072000; includeSubDomains"
+            )
+        return response
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exception: HTTPException) -> Response:
@@ -684,7 +742,13 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
             max_age=86400,
         )
         response.set_cookie(
-            csrf_cookie, issued.csrf, secure=secure, samesite="lax", path="/", max_age=86400
+            csrf_cookie,
+            issued.csrf,
+            httponly=True,
+            secure=secure,
+            samesite="lax",
+            path="/",
+            max_age=86400,
         )
         response.delete_cookie("codespy_oauth_browser", path="/api/v1/auth/github")
         response.headers["Cache-Control"] = "no-store"
@@ -731,7 +795,7 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
         response.set_cookie(
             csrf_cookie,
             csrf,
-            httponly=False,
+            httponly=True,  # the page reads the token from the response body, not the cookie
             secure=secure,
             samesite="lax",
             path="/",
@@ -1459,6 +1523,50 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
             if row is None:
                 raise HTTPException(404)
             return ctx, stored_report(row["report_json"])
+
+    kg_service = KnowledgeGraphService(ports.factory)
+
+    @app.get("/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/graph/{operation}")
+    async def knowledge_graph(
+        request: Request,
+        repository_id: UUID,
+        snapshot_id: UUID,
+        operation: str,
+        q: str | None = Query(default=None, max_length=1024),
+        id: str | None = Query(default=None, max_length=4096),
+        target: str | None = Query(default=None, max_length=4096),
+        path: str | None = Query(default=None, max_length=1024),
+        kind: Annotated[list[str] | None, Query(max_length=20)] = None,
+        edge_kind: Annotated[list[str] | None, Query(max_length=14)] = None,
+        direction: str = "both",
+        depth: int = 1,
+        limit: int = 20,
+        source: str = "auto",
+    ) -> KgResultV1:
+        if source not in {"auto", "structural", "facts"}:
+            raise HTTPException(422)
+        ctx = await repository_context(request, repository_id, write=False)
+        try:
+            query = parse_kg_query(
+                operation,
+                q=q,
+                node=id,
+                target=target,
+                path=path,
+                kinds=kind or [],
+                edge_kinds=edge_kind or [],
+                direction=direction,
+                depth=depth,
+                limit=limit,
+            )
+        except (ValueError, ValidationError):
+            raise HTTPException(422) from None
+        try:
+            return await kg_service.query(ctx, repository_id, snapshot_id, query, source=source)  # type: ignore[arg-type]
+        except NoPublishedGraphError:
+            raise HTTPException(404) from None
+        except GraphTooLargeError:
+            raise HTTPException(413, "graph too large to query") from None
 
     @app.get("/api/v1/repositories/{repository_id}/analyses/{run_id}/report/{section}")
     async def report_section(

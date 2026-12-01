@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.adapters.sandbox.fake import FakeSandbox, ScriptedExec
 from app.contracts.workspace import ExecRequestV1, SnapshotRefV1
 from app.domain.scope import TenantContext
+from app.logging_safe import describe
 from app.ports.agent_model import (
     AgentModelPort,
     Finished,
@@ -265,7 +266,7 @@ class LocalScheduler:
     def _finished(self, task: "asyncio.Task[object]") -> None:
         self._tasks.discard(task)
         if not task.cancelled() and task.exception() is not None:
-            logger.error("the local agent loop failed", exc_info=task.exception())
+            logger.error("the local agent loop failed: %s", describe(task.exception()))  # type: ignore[arg-type]
 
     async def aclose(self) -> None:
         for task in list(self._tasks):

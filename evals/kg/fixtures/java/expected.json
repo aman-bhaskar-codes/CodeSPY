@@ -1,0 +1,20 @@
+{
+ "language": "java",
+ "symbols": [
+  "src/main/java/com/shop/model/Owner.java::Owner:class",
+  "src/main/java/com/shop/model/Owner.java::Owner.getName:method",
+  "src/main/java/com/shop/model/Owner.java::Owner.label:method",
+  "src/main/java/com/shop/model/Format.java::Format:class",
+  "src/main/java/com/shop/model/Format.java::Format.title:method",
+  "src/main/java/com/shop/service/Repository.java::Repository:interface",
+  "src/main/java/com/shop/service/Repository.java::Repository.save:method",
+  "src/main/java/com/shop/service/Repository.java::Repository.find:method",
+  "src/main/java/com/shop/service/JpaRepository.java::JpaRepository:class",
+  "src/main/java/com/shop/service/JpaRepository.java::JpaRepository.save:method",
+  "src/main/java/com/shop/service/JpaRepository.java::JpaRepository.find:method",
+  "src/main/java/com/shop/service/OwnerService.java::OwnerService:class",
+  "src/main/java/com/shop/service/OwnerService.java::OwnerService.register:method",
+  "src/main/java/com/shop/service/OwnerService.java::OwnerService.labels:method",
+  "src/main/java/com/shop/service/OwnerService.java::OwnerService.validate:method"
+ ]
+}

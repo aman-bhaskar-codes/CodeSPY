@@ -1,0 +1,10 @@
+{
+  "name": "codespy-scip-typescript",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pinned precise indexer for TypeScript and JavaScript (KG-3); installed with npm ci --ignore-scripts, run with no network",
+  "engines": { "node": ">=22.12 <23" },
+  "dependencies": {
+    "@sourcegraph/scip-typescript": "0.6.2"
+  }
+}

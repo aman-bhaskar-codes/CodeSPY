@@ -7,6 +7,7 @@ from typing import Any
 from uuid import UUID
 
 from app.contracts.model import ToolDefinitionV1
+from app.logging_safe import describe
 from app.services.output_validator import OutputValidator
 
 logger = logging.getLogger(__name__)
@@ -149,7 +150,9 @@ class InvestigatorToolRegistry:
             )
             OutputValidator.validate_tool_call(mock_call, (tool_def,))
         except Exception as val_err:
-            logger.warning("Tool parameter validation failed for %s: %s", tool_name, val_err)
+            logger.warning(
+                "Tool parameter validation failed for %s: %s", tool_name, describe(val_err)
+            )
             return {"status": "error", "error": f"Invalid tool arguments: {val_err}"}
 
         # 2. Check custom executor override
@@ -160,8 +163,8 @@ class InvestigatorToolRegistry:
                     res = await res
                 return {"status": "ok", "result": res}
             except Exception as err:
-                logger.error("Custom executor failed for %s: %s", tool_name, err)
-                return {"status": "error", "error": str(err)}
+                logger.error("Custom executor failed for %s: %s", tool_name, describe(err))
+                return {"status": "error", "error": "The tool failed."}
 
         # 3. Default built-in tool implementations
         try:
@@ -174,8 +177,8 @@ class InvestigatorToolRegistry:
 
             return {"status": "error", "error": f"No execution handler for {tool_name}"}
         except Exception as exc:
-            logger.exception("Error executing tool %s: %s", tool_name, exc)
-            return {"status": "error", "error": f"Internal tool execution error: {exc}"}
+            logger.error("Error executing tool %s: %s", tool_name, describe(exc))
+            return {"status": "error", "error": "Internal tool execution error."}
 
     async def _exec_read_file_range(
         self, args: dict[str, Any], context: ToolExecutionContext

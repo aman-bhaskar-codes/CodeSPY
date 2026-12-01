@@ -393,4 +393,8 @@ ROUTE_CAPABILITIES: Mapping[tuple[str, str], Capability | Access] = {
     ("GET", "/health/ready"): Access.PUBLIC,
     ("GET", "/openapi.json"): Access.PUBLIC,
     ("GET", "/redoc"): Access.PUBLIC,
+    (
+        "GET",
+        "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/graph/{operation}",
+    ): Capability.REPO_READ,
 }

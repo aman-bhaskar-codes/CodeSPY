@@ -112,7 +112,7 @@ def test_typescript_imports_are_structured_and_in_source_order():
         ("static", "y", [("U", None)], None, True),
         ("reexport", "z", [("a", "c"), ("d", None)], None, False),
         ("reexport", "w", [], None, False),
-        ("require", "cjs", [], None, False),
+        ("require", "cjs", [], "g", False),
         ("dynamic", "dyn", [], None, False),
     ]
     starts = [i.range.start_byte for i in result.imports]

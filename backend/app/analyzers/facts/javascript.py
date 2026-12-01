@@ -2,6 +2,7 @@
 
 from typing import Literal
 
+from app.analyzers.facts.calls import extract_calls
 from app.analyzers.facts.common import clip, text
 from app.analyzers.positions import SourceIndex
 from app.analyzers.registry import BY_NAME, parse_bytes
@@ -122,6 +123,33 @@ def _visibility(data: bytes, node: Node, name: str) -> str | None:
     return "private" if name.startswith("#") else None
 
 
+def _require_bindings(data: bytes, call: Node) -> tuple[str | None, tuple[ImportNameV1, ...]]:
+    """What ``const x = require(...)`` or ``const {a, b: c} = require(...)`` binds."""
+    parent = call.parent
+    if parent is None or parent.type != "variable_declarator":
+        return None, ()
+    target = parent.child_by_field_name("name")
+    if target is None:
+        return None, ()
+    if target.type == "identifier":
+        return clip(text(data, target), 512), ()
+    names: list[ImportNameV1] = []
+    if target.type == "object_pattern":
+        for member in target.named_children:
+            if member.type == "shorthand_property_identifier_pattern":
+                names.append(ImportNameV1(name=clip(text(data, member), 512)))
+            elif member.type == "pair_pattern":
+                key = member.child_by_field_name("key")
+                value = member.child_by_field_name("value")
+                if key is not None and value is not None and value.type == "identifier":
+                    names.append(
+                        ImportNameV1(
+                            name=clip(text(data, key), 512), alias=clip(text(data, value), 512)
+                        )
+                    )
+    return None, tuple(names[:256])
+
+
 def extract(unit: SourceUnitV1, budget: AnalysisBudget) -> FileFactsV1:
     data = unit.data
     index = SourceIndex(data)
@@ -154,10 +182,15 @@ def extract(unit: SourceUnitV1, budget: AnalysisBudget) -> FileFactsV1:
                 else:
                     kind = ""
                 if kind:
+                    bound_alias, bound_names = (
+                        _require_bindings(data, node) if kind == "require" else (None, ())
+                    )
                     imports.append(
                         ImportFactV1(
                             kind=kind,  # type: ignore[arg-type]
                             module=clip(module_name, 2048),
+                            alias=bound_alias,
+                            names=bound_names,
                             range=index.range_from_bytes(node.start_byte, node.end_byte),
                         )
                     )
@@ -590,6 +623,9 @@ def extract(unit: SourceUnitV1, budget: AnalysisBudget) -> FileFactsV1:
         for sym in symbols
     ]
 
+    calls, calls_cut = extract_calls(unit.language, data, tree.root_node, symbols, span)
+    truncated = truncated or calls_cut
+
     diagnostics: list[DiagnosticFactV1] = []
     if truncated:
         diagnostics.append(
@@ -610,5 +646,6 @@ def extract(unit: SourceUnitV1, budget: AnalysisBudget) -> FileFactsV1:
         symbols=tuple(symbols),
         imports=tuple(imports),
         exports=tuple(exports[:MAX_FILE_FACTS]),
+        calls=calls,
         diagnostics=tuple(diagnostics),
     )

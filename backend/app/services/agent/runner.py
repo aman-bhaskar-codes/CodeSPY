@@ -72,7 +72,7 @@ from app.services.agent.tools.exec_tools import (
 )
 from app.services.agent.tools.output import OutputBatch, OutputCoalescer
 from app.services.agent.tools.plan_tools import ProposePlan, ProposePlanArgs
-from app.services.agent.tools.ports import BaseFilesPort
+from app.services.agent.tools.ports import BaseFilesPort, KnowledgeGraphPort
 from app.services.agent.tools.registry import ToolRegistry, guarded
 from app.services.agent.tools.runners import event_payload
 from app.services.agent.tools.text import redact
@@ -114,6 +114,9 @@ class AgentDeps:
     kill: KillSwitch | None = None
     audit: AuditLog | None = None
     limits: LimitService | None = None
+    #: The repository knowledge graph for a session (optional). When it gives one, the graph tools and the
+    #: coding prompt that explains them are offered; otherwise the session is as it was.
+    knowledge_graph: Callable[[TenantContext, SessionRow], KnowledgeGraphPort | None] | None = None
 
 
 @dataclass
@@ -125,6 +128,7 @@ class _Run:
     tool_ctx: ToolContext
     registry: ToolRegistry
     policy: PolicyV1
+    graph: bool = False
 
 
 class _Parked(Exception):  # noqa: N818 -- control flow, not an error
@@ -138,6 +142,7 @@ class SessionRunner:
             deps.factory, deps.log, deps.journal.cipher, deps.sandbox
         )
         self._prompt = load_prompt("coding_agent", "v2")
+        self._prompt_graph = load_prompt("coding_agent", "v3")
 
     # --- entry points ----------------------------------------------------------------------------
 
@@ -179,13 +184,18 @@ class SessionRunner:
         workspace = await self.d.workspaces.open(
             ctx, session_id, row.repository_id, row.snapshot_id
         )
-        registry = tools_for_mode(row.mode)
+        graph = self.d.knowledge_graph(ctx, row) if self.d.knowledge_graph else None
+        registry = tools_for_mode(row.mode, graph=graph is not None)
         base = await self.d.base_files(row) if self.d.base_files else None
+        attach = getattr(graph, "with_workspace", None)
+        if attach is not None:  # the graph then shows this session's own edits
+            attach(self.d.sandbox, workspace.handle, base)
         plain = ToolContext(
             sandbox=self.d.sandbox,
             handle=workspace.handle,
             base=base,
             workspace=self.d.workspaces.bind(workspace),
+            graph=graph,
         )
         explorer = Explorer(self.d.model, read_tools(), plain)
         run = _Run(
@@ -196,6 +206,7 @@ class SessionRunner:
             tool_ctx=dataclasses.replace(plain, explore=explorer.explore),
             registry=registry,
             policy=self.d.policy.with_rules(await self.d.approvals.session_rules(org, session_id)),
+            graph=graph is not None,
         )
         try:
             await self._close_earlier_turns(run)
@@ -524,7 +535,7 @@ class SessionRunner:
                 compaction.condensed_exchanges,
             )
         return ModelRequest(
-            system=self._prompt.text("system.md"),
+            system=(self._prompt_graph if run.graph else self._prompt).text("system.md"),
             messages=trimmed,
             tools=specs,
             profile=run.row.model_profile,

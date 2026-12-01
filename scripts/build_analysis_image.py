@@ -85,6 +85,11 @@ def main():
             context / "tools/typescript-analyzer",
             ignore=shutil.ignore_patterns("node_modules", "dist"),
         )
+        shutil.copytree(
+            ROOT / "tools/scip-typescript",
+            context / "tools/scip-typescript",
+            ignore=shutil.ignore_patterns("node_modules"),
+        )
         shutil.copyfile(ROOT / "infra/analysis/Dockerfile", context / "Dockerfile")
         digest = hashlib.sha256()
         for path in sorted(context.rglob("*")):

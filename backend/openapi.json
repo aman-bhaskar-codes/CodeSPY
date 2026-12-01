@@ -1003,6 +1003,67 @@
         "title": "ByteRangeV1",
         "type": "object"
       },
+      "CallSiteFactV1": {
+        "additionalProperties": false,
+        "description": "One call or construction in a file: who makes it, what it names, what it is called on.",
+        "properties": {
+          "arguments": {
+            "default": 0,
+            "maximum": 1024.0,
+            "minimum": 0.0,
+            "title": "Arguments",
+            "type": "integer"
+          },
+          "callee": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Callee",
+            "type": "string"
+          },
+          "caller": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caller"
+          },
+          "kind": {
+            "default": "call",
+            "enum": [
+              "call",
+              "new"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "range": {
+            "$ref": "#/components/schemas/SourceRangeV1"
+          },
+          "receiver": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receiver"
+          }
+        },
+        "required": [
+          "callee",
+          "range"
+        ],
+        "title": "CallSiteFactV1",
+        "type": "object"
+      },
       "ChatMessageV1": {
         "additionalProperties": false,
         "properties": {
@@ -3244,6 +3305,15 @@
       "FileFactsV1": {
         "additionalProperties": false,
         "properties": {
+          "calls": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CallSiteFactV1"
+            },
+            "maxItems": 2000,
+            "title": "Calls",
+            "type": "array"
+          },
           "config": {
             "default": [],
             "items": {
@@ -7614,6 +7684,445 @@
           "finished_at"
         ],
         "title": "JobRecordV3",
+        "type": "object"
+      },
+      "KgBudgetUsedV1": {
+        "additionalProperties": false,
+        "properties": {
+          "edges": {
+            "minimum": 0.0,
+            "title": "Edges",
+            "type": "integer"
+          },
+          "elapsed_ms": {
+            "minimum": 0.0,
+            "title": "Elapsed Ms",
+            "type": "integer"
+          },
+          "nodes": {
+            "minimum": 0.0,
+            "title": "Nodes",
+            "type": "integer"
+          },
+          "visited": {
+            "minimum": 0.0,
+            "title": "Visited",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "nodes",
+          "edges",
+          "visited",
+          "elapsed_ms"
+        ],
+        "title": "KgBudgetUsedV1",
+        "type": "object"
+      },
+      "KgEdgeV1": {
+        "additionalProperties": false,
+        "properties": {
+          "basis": {
+            "enum": [
+              "observed",
+              "derived",
+              "inferred"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/KgEvidenceV1"
+          },
+          "kind": {
+            "enum": [
+              "contains",
+              "imports",
+              "calls",
+              "inherits",
+              "implements",
+              "references",
+              "handles",
+              "reads_model",
+              "writes_model",
+              "configures",
+              "tests",
+              "depends_on",
+              "enters",
+              "part_of"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "properties": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Properties",
+            "type": "object"
+          },
+          "resolution": {
+            "enum": [
+              "resolved",
+              "ambiguous",
+              "external",
+              "unresolved"
+            ],
+            "title": "Resolution",
+            "type": "string"
+          },
+          "source": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "target",
+          "kind",
+          "resolution",
+          "basis",
+          "evidence"
+        ],
+        "title": "KgEdgeV1",
+        "type": "object"
+      },
+      "KgEvidenceV1": {
+        "additionalProperties": false,
+        "description": "Where a node or edge comes from: a file range, and the stored evidence record when there is one.",
+        "properties": {
+          "evidence_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Id"
+          },
+          "file_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Id"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "range": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceRangeV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "KgEvidenceV1",
+        "type": "object"
+      },
+      "KgGroupV1": {
+        "additionalProperties": false,
+        "description": "A counted group in a result (impact by module, overview by package or language).",
+        "properties": {
+          "count": {
+            "minimum": 0.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Ids",
+            "type": "array"
+          },
+          "key": {
+            "maxLength": 1024,
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "count"
+        ],
+        "title": "KgGroupV1",
+        "type": "object"
+      },
+      "KgNodeV1": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence": {
+            "$ref": "#/components/schemas/KgEvidenceV1"
+          },
+          "file_path": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Path"
+          },
+          "id": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "repository",
+              "package",
+              "module",
+              "class",
+              "interface",
+              "struct",
+              "enum",
+              "trait",
+              "function",
+              "method",
+              "route",
+              "data_model",
+              "config_key",
+              "test",
+              "external",
+              "entrypoint",
+              "feature"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "name": {
+            "maxLength": 2048,
+            "title": "Name",
+            "type": "string"
+          },
+          "properties": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Properties",
+            "type": "object"
+          },
+          "qualified_name": {
+            "maxLength": 2048,
+            "title": "Qualified Name",
+            "type": "string"
+          },
+          "range": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceRangeV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stale": {
+            "default": false,
+            "title": "Stale",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "qualified_name",
+          "evidence"
+        ],
+        "title": "KgNodeV1",
+        "type": "object"
+      },
+      "KgResultV1": {
+        "additionalProperties": false,
+        "properties": {
+          "budget_used": {
+            "$ref": "#/components/schemas/KgBudgetUsedV1"
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/KgEdgeV1"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/KgGroupV1"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/KgNodeV1"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "rendered": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rendered"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "source": {
+            "default": "structural",
+            "enum": [
+              "structural",
+              "facts"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "summary": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Summary",
+            "type": "object"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "truncation_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "nodes",
+                  "edges",
+                  "depth",
+                  "visited",
+                  "time",
+                  "limit"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Truncation Reason"
+          }
+        },
+        "required": [
+          "operation",
+          "run_id",
+          "budget_used"
+        ],
+        "title": "KgResultV1",
         "type": "object"
       },
       "LexicalSearchRequestV1": {
@@ -16049,6 +16558,213 @@
           }
         },
         "summary": "Get Triage History"
+      }
+    },
+    "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/graph/{operation}": {
+      "get": {
+        "operationId": "knowledge_graph_api_v1_repositories__repository_id__snapshots__snapshot_id__graph__operation__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "repository_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Repository Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "snapshot_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Snapshot Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "operation",
+            "required": true,
+            "schema": {
+              "title": "Operation",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1024,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "target",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Target"
+            }
+          },
+          {
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1024,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Path"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 20,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "edge_kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 14,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Edge Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "direction",
+            "required": false,
+            "schema": {
+              "default": "both",
+              "title": "Direction",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "depth",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "title": "Depth",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "default": "auto",
+              "title": "Source",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KgResultV1"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Knowledge Graph"
       }
     },
     "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/index-jobs/{job_id}": {

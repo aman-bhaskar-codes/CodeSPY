@@ -134,3 +134,21 @@ ast_file_facts = sa.Table(
     ),
     ck("ck_ast_facts_status", "status IN ('parsed','partial')"),
 )
+
+
+precise_edges = sa.Table(
+    "precise_edges",
+    md,
+    orgid(),
+    col("id", "uuid", default="gen_random_uuid()"),
+    col("repository_id", "uuid"),
+    col("snapshot_id", "uuid"),
+    col("tool"),
+    col("tool_version"),
+    col("index_sha256"),
+    col("edge_count", "int"),
+    col("edges_json", "json"),
+    created(),
+    pk("org_id", "id"),
+    uq("uq_precise_index", "org_id", "snapshot_id", "tool", "index_sha256"),
+)

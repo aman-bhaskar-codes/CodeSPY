@@ -2,6 +2,7 @@
 
 from typing import Literal
 
+from app.analyzers.facts.calls import extract_calls
 from app.analyzers.facts.common import clip, count_errors, file_diagnostics, text
 from app.analyzers.positions import SourceIndex
 from app.analyzers.registry import BY_NAME, parse_bytes
@@ -387,6 +388,8 @@ def extract(unit: SourceUnitV1, budget: AnalysisBudget) -> FileFactsV1:
         for s in symbols
     ]
     imports.sort(key=lambda item: item.range.start_byte)
+    calls, calls_cut = extract_calls("rust", data, tree.root_node, symbols, span)
+    truncated = truncated or calls_cut
     return FileFactsV1(
         file_id=unit.file_id,
         path=unit.path,
@@ -398,5 +401,6 @@ def extract(unit: SourceUnitV1, budget: AnalysisBudget) -> FileFactsV1:
         symbols=tuple(symbols),
         imports=tuple(imports),
         exports=tuple(exports[:MAX_FILE_FACTS]),
+        calls=calls,
         diagnostics=file_diagnostics(errors, truncated),
     )

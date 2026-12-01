@@ -51,6 +51,7 @@ from app.contracts.source_view import (
 )
 from app.domain.canonical_json import canonical_bytes
 from app.domain.errors import ScopeViolation
+from app.logging_safe import describe
 from app.models.phase2_tables import PHASE2_TABLES
 from app.models.tables import memberships, source_files
 from app.ports.investigation_execution import InvestigationToolPort
@@ -718,7 +719,7 @@ class InvestigationToolService(InvestigationToolPort):
                 archive = located.archive
                 strip_root = located.policy.github_strip_root
             except Exception as e:
-                logger.info("locate_source fallback to direct archive descriptor: %s", e)
+                logger.info("locate_source fallback to direct archive descriptor: %s", describe(e))
                 from app.contracts.ingestion import ObjectDescriptor
 
                 archive = ObjectDescriptor(
@@ -742,7 +743,7 @@ class InvestigationToolService(InvestigationToolPort):
             )
             raw_bytes = await self.source_reader.read(read_req)
         except Exception as e:
-            logger.warning("Source reader failed for %s: %s", file_path, e)
+            logger.warning("Source reader failed: %s", describe(e))
             return InvestigationToolResultV1(
                 status=InvestigationToolStatus.UNAVAILABLE,
                 omission_reason=f"source_read_failed: {e}",
@@ -986,7 +987,7 @@ class InvestigationToolService(InvestigationToolPort):
             try:
                 resolved = await resolve_lexical_set(session, scope)
             except Exception as e:
-                logger.info("resolve_lexical_set could not resolve index: %s", e)
+                logger.info("resolve_lexical_set could not resolve index: %s", describe(e))
                 resolved = None
 
             if resolved is None:
@@ -1008,7 +1009,7 @@ class InvestigationToolService(InvestigationToolPort):
             try:
                 search_res = await lexical_svc.search_exact(exact_req)
             except Exception as e:
-                logger.warning("Lexical search execution failed: %s", e)
+                logger.warning("Lexical search execution failed: %s", describe(e))
                 return InvestigationToolResultV1(
                     status=InvestigationToolStatus.UNAVAILABLE,
                     omission_reason=f"search_execution_failed: {e}",
@@ -1169,7 +1170,7 @@ class InvestigationToolService(InvestigationToolPort):
                 finding_id,
             )
         except Exception as e:
-            logger.warning("Failed to inspect finding %s: %s", finding_id, e)
+            logger.warning("Failed to inspect finding %s: %s", finding_id, describe(e))
             return InvestigationToolResultV1(
                 status=InvestigationToolStatus.UNAVAILABLE,
                 omission_reason=f"finding_lookup_failed: {e}",
@@ -1220,7 +1221,7 @@ class InvestigationToolService(InvestigationToolPort):
                 finding_id,
             )
         except Exception as e:
-            logger.warning("Failed to trace context for %s: %s", finding_id, e)
+            logger.warning("Failed to trace context for %s: %s", finding_id, describe(e))
             return InvestigationToolResultV1(
                 status=InvestigationToolStatus.UNAVAILABLE,
                 omission_reason=f"trace_failed: {e}",

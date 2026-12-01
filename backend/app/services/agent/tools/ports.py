@@ -4,7 +4,9 @@ is not wired returns ``unavailable`` instead of guessing."""
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Protocol
+from uuid import UUID
 
+from app.contracts.knowledge_graph import KgQueryV1, KgResultV1
 from app.contracts.workspace import FileChangeV1
 from app.services.workspace.changes import Applied
 
@@ -66,3 +68,26 @@ class WorkspaceEditPort(Protocol):
     async def sync(self, *, author: str = "agent") -> Applied | None:
         """Record changes made outside the edit tools (a command wrote files); ``None`` if none."""
         ...
+
+
+@dataclass(frozen=True)
+class EvidenceView:
+    """A stored evidence record, as the model may read it."""
+
+    evidence_id: UUID
+    provider: str
+    operation: str
+    basis: str
+    coverage: str
+    limitations: tuple[str, ...]
+    path: str | None
+    start_line: int | None
+    end_line: int | None
+
+
+class KnowledgeGraphPort(Protocol):
+    """Typed queries over the repository's knowledge graph and its stored evidence."""
+
+    async def query(self, query: KgQueryV1) -> KgResultV1: ...
+
+    async def evidence(self, evidence_id: UUID) -> EvidenceView | None: ...

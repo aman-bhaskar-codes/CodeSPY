@@ -49,6 +49,8 @@ from app.services.agent.local_runtime import DEMO_FILES, build_local_agent
 from app.services.ast_finalization import AstFactsFinalizer
 from app.services.github_acquisition import GitHubAcquisitionService
 from app.services.job_finalization import JobFinalizer
+from app.services.knowledge_graph.scip_lane import ScipLane
+from app.services.knowledge_graph.service import KnowledgeGraphService
 from app.services.persistence import PersistenceService
 from app.services.structural_finalization import StructuralFinalizer
 from app.workers.cleanup import CleanupWorker
@@ -310,7 +312,15 @@ async def run(args: argparse.Namespace) -> None:
                     analysis_runner,
                 ),
                 AstFactsOperation(
-                    broker, store, AstFactsFinalizer(broker, store), analysis_runner
+                    broker,
+                    store,
+                    AstFactsFinalizer(broker, store),
+                    analysis_runner,
+                    # Off unless asked: the precise-index lane adds a second container run per analysis.
+                    scip_lane=ScipLane(KnowledgeGraphService(broker), analysis_runner)
+                    if os.environ.get("CODESPY_SCIP_LANE") == "1"
+                    and analysis_runner is not None
+                    else None,
                 ),
             )
             if analysis_runner is not None

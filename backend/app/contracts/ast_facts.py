@@ -12,6 +12,7 @@ from app.domain.source_ranges import SourceRangeV1
 
 AST_FACTS_SCHEMA = 1
 MAX_FILE_FACTS = 5000
+MAX_FILE_CALLS = 2000
 Name = str
 
 
@@ -102,6 +103,20 @@ class RouteFactV1(Contract):
     range: SourceRangeV1
 
 
+class CallSiteFactV1(Contract):
+    """One call or construction in a file: who makes it, what it names, what it is called on."""
+
+    kind: Literal["call", "new"] = "call"
+    #: Qualified name of the enclosing function or method; none at module level.
+    caller: str | None = Field(default=None, max_length=2048)
+    #: The name called, without its receiver (``Println`` for ``fmt.Println(x)``).
+    callee: str = Field(min_length=1, max_length=512)
+    #: What it is called on, as written (``fmt``, ``self.db``, ``Foo``); none for a bare call.
+    receiver: str | None = Field(default=None, max_length=512)
+    arguments: int = Field(default=0, ge=0, le=1024)
+    range: SourceRangeV1
+
+
 class ConfigFactV1(Contract):
     kind: Literal["env_var", "config_key"]
     name: str = Field(min_length=1, max_length=512)
@@ -146,6 +161,7 @@ class FileFactsV1(Contract):
     models: tuple[ModelFactV1, ...] = Field(default=(), max_length=256)
     config: tuple[ConfigFactV1, ...] = Field(default=(), max_length=1024)
     manifest: ManifestFactV1 | None = None
+    calls: tuple[CallSiteFactV1, ...] = Field(default=(), max_length=MAX_FILE_CALLS)
     diagnostics: tuple[DiagnosticFactV1, ...] = Field(default=(), max_length=64)
 
     @model_validator(mode="after")
@@ -159,6 +175,9 @@ class FileFactsV1(Contract):
         if document.get("manifest") is None:
             # Facts stored before manifests existed have no such key; keep their digests stable.
             document.pop("manifest", None)
+        if not document.get("calls"):
+            # Facts stored before call sites existed have no such key; keep their digests stable.
+            document.pop("calls", None)
         return semantic_digest(document)
 
 
