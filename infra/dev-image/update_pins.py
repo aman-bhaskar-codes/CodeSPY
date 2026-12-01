@@ -104,7 +104,9 @@ def mise(short: str) -> tuple[str, str, str]:
     sums = get(
         f"https://github.com/jdx/mise/releases/download/{tag}/SHASUMS256.txt"
     ).decode()
-    digest = re.search(rf"^([0-9a-f]{{64}})\s+\*?\.?/?{re.escape(name)}$", sums, re.MULTILINE)
+    digest = re.search(
+        rf"^([0-9a-f]{{64}})\s+\*?\.?/?{re.escape(name)}$", sums, re.MULTILINE
+    )
     assert digest, name
     return (
         tag.lstrip("v"),
