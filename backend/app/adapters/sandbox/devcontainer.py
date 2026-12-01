@@ -1,4 +1,4 @@
-# ruff: noqa: E501
+# ruff: noqa: E501, S108
 """The dev-container sandbox (DE-1): one long-lived container per session instead of one per command.
 
 It is the Docker sandbox with a different way of running things. ``acquire`` starts a container that
@@ -17,6 +17,7 @@ import asyncio
 import contextlib
 import json
 import secrets
+import shutil
 from collections.abc import AsyncIterator
 from pathlib import Path
 from uuid import UUID
@@ -25,17 +26,25 @@ from app.adapters.sandbox import egress_proxy
 from app.adapters.sandbox.docker import LABEL, DockerSandbox, _Sandbox
 from app.adapters.sandbox.exec_bridge import ExecBridge
 from app.adapters.sandbox.homes import HomeStore
-from app.contracts.workspace import ExecChunkV1, ExecRequestV1, SandboxHandleV1, SandboxSpecV1
+from app.contracts.workspace import (
+    ExecChunkV1,
+    ExecRequestV1,
+    SandboxHandleV1,
+    SandboxSpecV1,
+    SnapshotRefV1,
+    WorkspaceRevisionV1,
+)
 from app.domain.scope import TenantContext
+from app.ports.git_source import GitSources
 from app.ports.remote import RemoteTarget
 from app.ports.sandbox import SandboxLimit, SandboxStateError, SandboxUnavailable
 
-SERVER_SOCKET = "/tmp/.cs-server.sock"  # noqa: S108
-SERVER_TOKEN_FILE = "/tmp/.cs-server-token"  # noqa: S108, S105
+SERVER_SOCKET = "/tmp/.cs-server.sock"
+SERVER_TOKEN_FILE = "/tmp/.cs-server-token"  # noqa: S105
 MIN_PREVIEW_PORT = 1024  # below it are system services, not a person's dev server
 HOME_DIR = "/home/sandbox"
 HOME_CHECK_SECONDS = 30.0
-PIDS_DIR = "/tmp/.cs"  # noqa: S108 - the container's own tmpfs
+PIDS_DIR = "/tmp/.cs"
 
 # Runs inside the container as the command's launcher: record the pid, then become the command.
 LAUNCH = f'mkdir -p {PIDS_DIR}; echo $$ > "{PIDS_DIR}/$0"; exec "$@"'
@@ -105,6 +114,8 @@ class DevContainerSandbox(DockerSandbox):
         server_command: tuple[str, ...] = ("/opt/vscode-server/bin/codium-server",),
         homes: HomeStore | None = None,
         egress: bool = False,
+        git: bool = False,
+        git_sources: GitSources | None = None,
         **kwargs: object,
     ) -> None:
         super().__init__(*args, **kwargs)  # type: ignore[arg-type]
@@ -117,6 +128,10 @@ class DevContainerSandbox(DockerSandbox):
         #: Network modes (DE-5): with it each session's container sits on a private network of its own (no route out) and an
         #: egress proxy container is attached for the modes that allow registries. Without it the container has no network at all.
         self._egress = egress
+        #: GH-1: with ``git`` the workspace is a real Git working tree (a clone of ``git_sources``' repository when it has one,
+        #: otherwise a new repository with one commit), on a branch of its own, with repository hooks off.
+        self._git = git
+        self._git_sources = git_sources
         self._net_mode: dict[UUID, str] = {}
         self._home_checked: dict[UUID, float] = {}
         self._home_over: set[UUID] = set()
@@ -221,6 +236,101 @@ class DevContainerSandbox(DockerSandbox):
                 self._bridges[sbx.handle_id] = bridge
             return RemoteTarget(token=token, uds=bridge.path)
 
+    async def materialize(
+        self, handle: SandboxHandleV1, snapshot: SnapshotRefV1
+    ) -> WorkspaceRevisionV1:
+        sbx = self._resolve(handle)
+        first = sbx.materialized is None
+        revision = await super().materialize(handle, snapshot)
+        if first and self._git:
+            async with sbx.lock:
+                try:
+                    await self._make_repository(sbx, snapshot)
+                except BaseException:
+                    # a workspace that is not what its commit says must not be used: start again from nothing
+                    await asyncio.to_thread(sbx.tree.clear)
+                    await asyncio.to_thread(shutil.rmtree, sbx.tree.root / ".git", True)
+                    sbx.materialized = None
+                    raise
+                return await self._view(sbx, ())
+        return revision
+
+    async def _git_run(
+        self, container: str, *args: str, cwd: str = "/workspace"
+    ) -> tuple[int, str]:
+        """One ``git`` command in the container, repository hooks off whatever the repository's own configuration says."""
+        code, out, err = await self._run_docker(
+            "exec", "--workdir", cwd, container, "git", "-c", "core.hooksPath=/dev/null", *args,
+            check=False,
+        )  # fmt: skip
+        return code, (out + err).decode(errors="replace").rstrip()
+
+    async def _make_repository(self, sbx: _Sandbox, snapshot: SnapshotRefV1) -> None:
+        container = self._containers.get(sbx.handle_id)
+        if container is None:
+            raise SandboxStateError("the dev container is not running")
+        code, _ = await self._git_run(container, "--version")
+        if code != 0:
+            raise SandboxStateError("this image has no git: use the universal dev image")
+        branch = f"codespy/{sbx.spec.session_id.hex[:8]}"
+        source = await self._git_sources.source_for(snapshot) if self._git_sources else None
+        if source is not None and source.local_path is None:
+            raise SandboxStateError("remote Git sources need network access and a token (GH-2)")
+        if source is None:
+            steps = [
+                ("init", "-q", "-b", "main"),
+                ("add", "-A"),
+                ("-c", "user.name=CodeSPY", "-c", "user.email=noreply@codespy.invalid",
+                 "commit", "-q", "--allow-empty", "-m", "Imported into CodeSPY"),
+                ("switch", "-q", "-c", branch),
+            ]  # fmt: skip
+            for step in steps:
+                code, message = await self._git_run(container, *step)
+                if code != 0:
+                    raise SandboxStateError(f"git {step[0]} failed: {message[:200]}")
+            await self._git_run(container, "config", "core.hooksPath", "/dev/null")
+            return
+        assert source.local_path is not None
+        staging = sbx.tree.root / ".codespy-clone-src"
+        await asyncio.to_thread(shutil.rmtree, staging, True)
+        try:
+            await asyncio.to_thread(shutil.copytree, source.local_path, staging, True)
+            for step in (
+                ("clone", "-q", "--no-checkout", "/workspace/.codespy-clone-src", "/tmp/codespy-clone"),
+            ):  # fmt: skip
+                code, message = await self._git_run(container, *step, cwd="/tmp")
+                if code != 0:
+                    raise SandboxStateError(f"git clone failed: {message[:200]}")
+            moved, _, err = await self._run_docker(
+                "exec", container, "sh", "-c",
+                "rm -rf /workspace/.git && mv /tmp/codespy-clone/.git /workspace/.git && rm -rf /tmp/codespy-clone",
+                check=False,
+            )  # fmt: skip
+            if moved != 0:
+                raise SandboxStateError(
+                    f"could not place the repository: {err.decode(errors='replace')[:200]}"
+                )
+        finally:
+            await asyncio.to_thread(shutil.rmtree, staging, True)
+        for step in (("reset", "-q", "--mixed", source.commit), ("switch", "-q", "-c", branch)):
+            code, message = await self._git_run(container, *step)
+            if code != 0:
+                raise SandboxStateError(f"git {step[0]} failed: {message[:200]}")
+        await self._git_run(container, "config", "core.hooksPath", "/dev/null")
+        # The snapshot's files must be the commit's files. Files the snapshot left out (admission skips some) are put back from the commit so
+        # the repository is whole; a snapshot file that differs from the commit, or is not in it, means the evidence and the repository disagree.
+        code, status = await self._git_run(
+            container, "status", "--porcelain=v1", "--untracked-files=all"
+        )
+        changed = [line for line in status.splitlines() if line and not line.startswith(" D")]
+        if changed:
+            shown = ", ".join(line[3:] for line in changed[:5])
+            raise SandboxStateError(
+                f"the workspace differs from commit {source.commit[:12]}: {shown}"
+            )
+        if status:
+            await self._git_run(container, "checkout", "--", ".")
+
     @staticmethod
     def _network_name(session_id: UUID) -> str:
         return f"codespy-net-{session_id}"
@@ -315,6 +425,17 @@ class DevContainerSandbox(DockerSandbox):
         if ids:
             await self._run_docker("kill", *ids, check=False)
         return len(ids)
+
+    async def reap(self) -> None:
+        """Remove what this adapter's marker started and did not finish: containers (the base class) and session networks."""
+        await super().reap()
+        if not self._marker:
+            return
+        _, out, _ = await self._run_docker(
+            "network", "ls", "-q", "--filter", f"label={LABEL}.marker={self._marker}", check=False
+        )
+        for network in out.decode().split():
+            await self._run_docker("network", "rm", network, check=False)
 
     async def release(self, handle: SandboxHandleV1) -> None:
         bridge = self._bridges.pop(handle.id, None)
@@ -437,7 +558,7 @@ class DevContainerSandbox(DockerSandbox):
             # A dev container is a place to build and run programs: Go runs test and `go run` binaries from /tmp, pip and
             # npm run build steps from the cache. So its scratch space may execute files (the workspace, a bind mount,
             # already can). Still nosuid, still a bounded tmpfs, still no network, read-only root and no capabilities.
-            scratch = ("/tmp:", f"{HOME_DIR}:")  # noqa: S108 - the container's own tmpfs mounts
+            scratch = ("/tmp:", f"{HOME_DIR}:")
             args = [
                 a.replace(",noexec", ",exec") if a.startswith(scratch) else a
                 for a in base
