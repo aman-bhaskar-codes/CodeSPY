@@ -1,0 +1,44 @@
+name: Fast checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Docker-backed suites and connected Playwright specs (scripts/vscode_connected_tests.sh)
+# require Docker and local containers and are not run in this workflow.
+jobs:
+  backend-static-and-gateway:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - run: uv sync --all-packages --all-groups --frozen
+      - run: uv run --frozen --all-packages --all-groups ruff check backend
+      - run: uv run --frozen --all-packages --all-groups ruff format --check backend/app backend/tests backend/alembic
+      - run: uv run --frozen --all-packages --all-groups mypy --config-file backend/pyproject.toml backend/app
+      - run: uv run --frozen --all-packages --all-groups python scripts/security_inventory.py --check
+      - run: PYTHONPATH=backend uv run --frozen --all-packages --all-groups pytest backend/tests/agent/remote -q
+
+  frontend-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NODE_OPTIONS: "--max-old-space-size=4096"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --prefix frontend
+      - run: npm --prefix frontend run typecheck
+      - run: npm --prefix frontend run lint
+      - run: npm --prefix frontend test -- --run
