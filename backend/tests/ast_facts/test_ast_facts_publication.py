@@ -142,5 +142,8 @@ async def test_migration_downgrade_refused_with_history_then_allowed(factory, db
     _, _, _, lease, store = await facts_job(factory, tmp_path)
     name = db_values["CODESPY_TEST_DATABASE"]
     await operations(factory, store)[2].execute(lease)
+    from tests.usage_cleanup import clear_usage_ledger
+
+    await clear_usage_ledger(factory)  # the ledger's own guard would refuse first
     with pytest.raises(Exception, match="AST facts history must be preserved"):
         harness.migrate(db_values, name, "0042_public_github_source", downgrade=True)

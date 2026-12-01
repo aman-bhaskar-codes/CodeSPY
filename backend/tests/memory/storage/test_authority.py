@@ -278,7 +278,9 @@ async def test_empty_context_still_requires_retained_target_source(
         )
         assert not manifest.memory_references
     from scripts import phase2_db as harness
+    from tests.usage_cleanup import clear_usage_ledger
 
+    await clear_usage_ledger(migration_factory)  # the ledger's own guard would refuse first
     with pytest.raises(
         Exception,
         match=(
