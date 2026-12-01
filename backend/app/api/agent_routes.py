@@ -2,19 +2,29 @@
 
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
+from app.api.agent_admin_routes import register_agent_admin_routes
+from app.api.terminal_route import register_terminal_route
 from app.contracts.agent_session import (
     AgentApprovalDecisionV1,
+    AgentFilePutV1,
+    AgentFileSavedV1,
+    AgentFileV1,
     AgentMessageRequestV1,
     AgentModeRequestV1,
+    AgentPatchDecisionV1,
+    AgentRestoreRequestV1,
     AgentSessionCreateRequestV1,
+    AgentSessionListV1,
 )
 from app.domain.scope import TenantContext
 from app.models.agent_tables import agent_sessions
 from app.services.agent.commands import AgentCommands
 from app.services.agent.event_log import AgentEventLog, Waiter, tail
+from app.services.agent.files import FileError, FileSaveConflict, WorkspaceFiles
 from app.services.agent.sessions import AgentSessionService
+from app.services.agent.terminal import TerminalService
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -49,8 +59,15 @@ def register_agent_routes(
     idempotency_key: Callable[[Request], str],
     poll_seconds: float = 2.0,
     commands: AgentCommands | None = None,
+    principal: Callable[[Request], Awaitable[UUID]] | None = None,
+    origin: str | None = None,
 ) -> AgentSessionService:
-    service = AgentSessionService(factory, log)
+    service = AgentSessionService(
+        factory,
+        log,
+        audit=commands.runner.d.audit if commands is not None else None,
+        limits=commands.runner.d.limits if commands is not None else None,
+    )
 
     @app.post("/api/v1/agent-sessions", status_code=201)
     async def create_agent_session(request: Request) -> JSONResponse:
@@ -58,6 +75,23 @@ def register_agent_routes(
         ctx = await repository_context(request, body.repository_id, write=True)
         created = await service.create(ctx, body, idempotency_key(request))
         return JSONResponse(status_code=201, content=created.model_dump(mode="json"))
+
+    @app.get("/api/v1/agent-sessions")
+    async def list_agent_sessions(
+        request: Request, repository_id: UUID | None = None, limit: int = 50
+    ) -> dict[str, Any]:
+        if not 1 <= limit <= 100:
+            raise HTTPException(422)
+        if repository_id is not None:
+            ctx = await repository_context(request, repository_id)
+            items = await service.list_for_principal(
+                ctx.principal_id, repository_id, limit, org_id=ctx.org_id
+            )
+        else:
+            if principal is None:
+                raise HTTPException(404)
+            items = await service.list_for_principal(await principal(request), None, limit)
+        return AgentSessionListV1(items=tuple(items)).model_dump(mode="json")
 
     @app.get("/api/v1/agent-sessions/{session_id}")
     async def read_agent_session(request: Request, session_id: UUID) -> dict[str, Any]:
@@ -121,6 +155,15 @@ def register_agent_routes(
             )
             return {"approval_id": row.approval_id, "status": row.status}
 
+        @app.post("/api/v1/agent-sessions/{session_id}/patches/{patch_id}")
+        async def decide_agent_patch(
+            request: Request, session_id: UUID, patch_id: str
+        ) -> dict[str, Any]:
+            body = await json_body(request, AgentPatchDecisionV1)
+            ctx = await resource_context(request, agent_sessions, session_id, write=True)
+            row = await commands.decide_patch(ctx, session_id, patch_id, body.decision, body.hunks)
+            return {"approval_id": row.approval_id, "status": row.status}
+
         @app.post("/api/v1/agent-sessions/{session_id}/interrupt", status_code=202)
         async def interrupt_agent(request: Request, session_id: UUID) -> JSONResponse:
             ctx = await resource_context(request, agent_sessions, session_id, write=True)
@@ -139,5 +182,88 @@ def register_agent_routes(
             ctx = await resource_context(request, agent_sessions, session_id, write=True)
             await commands.set_mode(ctx, session_id, body.mode)
             return {"mode": body.mode}
+
+        @app.post(
+            "/api/v1/agent-sessions/{session_id}/checkpoints/{checkpoint_id}/restore",
+            status_code=202,
+        )
+        async def restore_agent_checkpoint(
+            request: Request, session_id: UUID, checkpoint_id: str
+        ) -> JSONResponse:
+            body = await json_body(request, AgentRestoreRequestV1)
+            ctx = await resource_context(request, agent_sessions, session_id, write=True)
+            await commands.restore_checkpoint(ctx, session_id, checkpoint_id, body.restore)
+            return JSONResponse(status_code=202, content={})
+
+        files = WorkspaceFiles(commands)
+        deps = commands.runner.d
+        if principal is not None and deps.audit is not None and deps.kill is not None:
+            register_agent_admin_routes(
+                app,
+                factory=factory,
+                principal=principal,
+                json_body=json_body,
+                audit=deps.audit,
+                kill=deps.kill,
+            )
+        register_terminal_route(
+            app,
+            TerminalService(commands),
+            resource_context=resource_context,
+            origin=origin,
+        )
+
+        def refused(status: int, code: str, **extra: Any) -> JSONResponse:
+            return JSONResponse(
+                status_code=status,
+                content={
+                    "schema_version": 1,
+                    "code": code,
+                    "message": code.replace("_", " "),
+                    "request_id": str(uuid4()),
+                    "retryable": False,
+                    **extra,
+                },
+            )
+
+        @app.get("/api/v1/agent-sessions/{session_id}/files")
+        async def read_agent_file(request: Request, session_id: UUID, path: str) -> JSONResponse:
+            ctx = await resource_context(request, agent_sessions, session_id)
+            try:
+                view = await files.read(ctx, session_id, path)
+            except FileError as e:
+                return refused(e.status, e.code)
+            return JSONResponse(
+                content=AgentFileV1(
+                    path=view.path,
+                    content=view.content,
+                    sha256=view.sha256,
+                    size=view.size,
+                    revision=view.revision,
+                ).model_dump(mode="json")
+            )
+
+        @app.put("/api/v1/agent-sessions/{session_id}/files")
+        async def write_agent_file(request: Request, session_id: UUID) -> JSONResponse:
+            body = await json_body(request, AgentFilePutV1, 8 * 1024 * 1024)
+            ctx = await resource_context(request, agent_sessions, session_id, write=True)
+            try:
+                saved = await files.write(ctx, session_id, body.path, body.content, body.base_hash)
+            except FileError as e:
+                return refused(e.status, e.code)
+            except FileSaveConflict as c:
+                return refused(
+                    409,
+                    "workspace_conflict",
+                    path=c.path,
+                    expected_hash=c.expected,
+                    actual_hash=c.actual,
+                    author_of_actual=c.author,
+                )
+            return JSONResponse(
+                content=AgentFileSavedV1(
+                    path=saved.path, sha256=saved.sha256, revision=saved.revision
+                ).model_dump(mode="json")
+            )
 
     return service

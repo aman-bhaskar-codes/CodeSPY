@@ -41,6 +41,7 @@ from app.contracts.workspace import (
     SandboxHandleV1,
     SandboxSpecV1,
     SnapshotRefV1,
+    TerminalSpecV1,
     WorkspaceRevisionV1,
 )
 
@@ -156,6 +157,32 @@ def tree_digest(file_hashes: Mapping[str, str]) -> str:
     return h.hexdigest()
 
 
+class TerminalPort(Protocol):
+    """One interactive shell in a sandbox. Output is raw terminal bytes and is never stored."""
+
+    @property
+    def exit_code(self) -> int | None:
+        """None while the shell runs (and when it was killed by a limit)."""
+        ...
+
+    @property
+    def ended_by(self) -> str | None:
+        """Why a limit ended it: ``lifetime``, ``idle``, ``disk``, or None."""
+        ...
+
+    async def read(self) -> bytes:
+        """The next output, or ``b""`` once the shell has ended and everything was read."""
+        ...
+
+    async def write(self, data: bytes) -> None: ...
+
+    async def resize(self, cols: int, rows: int) -> None: ...
+
+    async def close(self) -> None:
+        """End the shell if it still runs and release its resources. Safe to call twice."""
+        ...
+
+
 class SnapshotFilesPort(Protocol):
     """Where a sandbox gets the immutable files of a snapshot. Implementations never see a path."""
 
@@ -193,6 +220,10 @@ class SandboxPort(Protocol):
     def exec(
         self, handle: SandboxHandleV1, request: ExecRequestV1
     ) -> AsyncIterator[ExecChunkV1]: ...
+
+    async def open_terminal(
+        self, handle: SandboxHandleV1, spec: TerminalSpecV1
+    ) -> TerminalPort: ...
 
     async def checkpoint(self, handle: SandboxHandleV1, label: str = "") -> CheckpointRefV1: ...
 

@@ -11,6 +11,7 @@ import json
 import os
 import shutil
 import sys
+from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
@@ -35,13 +36,20 @@ from app.contracts.ingestion import (
     AdmissionPolicyV3,
     AdmissionPolicyV4,
 )
-from app.contracts.persistence import RepositoryCreate
+from app.contracts.persistence import (
+    ArtifactCreate,
+    RepositoryCreate,
+    SnapshotCreate,
+    SourceFileCreate,
+)
 from app.models.phase2_tables import PHASE2_TABLES
 from app.repositories.identity_repository import IdentityRepository
 from app.repositories.repository_repository import RepositoryRepository
+from app.services.agent.local_runtime import DEMO_FILES, build_local_agent
 from app.services.ast_finalization import AstFactsFinalizer
 from app.services.github_acquisition import GitHubAcquisitionService
 from app.services.job_finalization import JobFinalizer
+from app.services.persistence import PersistenceService
 from app.services.structural_finalization import StructuralFinalizer
 from app.workers.cleanup import CleanupWorker
 from app.workers.consumer import JobConsumer
@@ -55,6 +63,38 @@ from sqlalchemy import insert, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from scripts import phase2_db as harness
+
+
+async def seed_demo_snapshot(bootstrap, ctx, repository_id):
+    """One sealed snapshot of the demo workspace, so an agent session has a base snapshot.
+
+    Not an admitted upload: the agent session only needs the snapshot row. The local agent works on
+    its demo workspace whatever the snapshot is, so no file content has to exist behind it.
+    """
+    artifact = b"".join(p.encode() + b"\0" + c for p, c in DEMO_FILES.items())
+    snapshot = await PersistenceService(bootstrap).create_snapshot(
+        ctx,
+        SnapshotCreate(
+            repository_id=repository_id,
+            artifact=ArtifactCreate(
+                sha256=sha256(artifact).hexdigest(),
+                size_bytes=len(artifact),
+                storage_key="local-demo/source",
+            ),
+            admission_config_hash="d" * 64,
+        ),
+        [
+            SourceFileCreate(
+                id=uuid4(),
+                path=path,
+                sha256=sha256(content).hexdigest(),
+                size_bytes=len(content),
+                language="python" if path.endswith(".py") else None,
+            )
+            for path, content in DEMO_FILES.items()
+        ],
+    )
+    return repository_id, snapshot.id
 
 
 async def run(args: argparse.Namespace) -> None:
@@ -81,10 +121,13 @@ async def run(args: argparse.Namespace) -> None:
     bucket_created = False
     analysis_runner = None
     try:
+        scripted = os.environ.get("CODESPY_AGENT_LOCAL") == "scripted"
         harness.migrate(
             values,
             database,
-            "0011_structural_authority"
+            "head"
+            if scripted
+            else "0011_structural_authority"
             if args.analysis_image_file
             else "0009_api_commands",
         )
@@ -130,6 +173,12 @@ async def run(args: argparse.Namespace) -> None:
                     permission="write",
                 )
             )
+        if scripted:
+            repo_id, snapshot_id = await seed_demo_snapshot(bootstrap, ctx, repo.id)
+            ids = f"CODESPY_E2E_REPOSITORY={repo_id} CODESPY_E2E_SNAPSHOT={snapshot_id}"
+            print(ids, flush=True)
+            if args.ids_out:
+                args.ids_out.write_text(ids + "\n")
         api_factory = factory("p2_api", "CODESPY_TEST_APP_PASSWORD")
         broker = factory("p2_broker", "CODESPY_TEST_BROKER_PASSWORD")
         s3, sqs = (
@@ -220,6 +269,9 @@ async def run(args: argparse.Namespace) -> None:
                 sessions, store, None, policy=policy, public=public_github
             )
 
+        # Opt-in: a scripted agent over a demo workspace (no model provider, no container runtime),
+        # so the agent panel can be exercised end to end. Never part of a deployed API.
+        local_agent = build_local_agent(broker) if scripted else None
         app = create_app(
             ApiSettings(
                 origin="http://127.0.0.1:5173",
@@ -234,6 +286,8 @@ async def run(args: argparse.Namespace) -> None:
                 github=github_service(api_factory),
                 admission_policy=policy_class() if extended else AdmissionPolicyV1(),
                 readiness=ready,
+                agent_event_cipher=local_agent.cipher if local_agent else None,
+                agent_commands=local_agent.commands if local_agent else None,
             ),
         )
         if args.check:
@@ -287,6 +341,8 @@ async def run(args: argparse.Namespace) -> None:
         finally:
             stop.set()
             await worker
+            if local_agent is not None:
+                await local_agent.scheduler.aclose()
     finally:
         for engine in engines:
             await engine.dispose()
@@ -323,6 +379,7 @@ def main() -> None:
     parser.add_argument("--env-file", type=Path, required=True)
     parser.add_argument("--image-file", type=Path, required=True)
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--ids-out", type=Path)
     parser.add_argument("--analysis-image-file", type=Path)
     args = parser.parse_args()
     asyncio.run(run(args))

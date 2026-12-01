@@ -1,0 +1,33 @@
+.frame {
+  height: min(70dvh, 720px);
+  min-height: 240px;
+  border: 1px solid var(--cs-border);
+  background: var(--cs-canvas);
+}
+.frame:focus-within {
+  outline: 1px solid var(--cs-focus);
+  outline-offset: -1px;
+}
+
+/* Gutter marks for the agent's claims. Monaco puts these classes on its own elements, so they are global. */
+:global(.cs-claim-glyph) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  cursor: help;
+}
+:global(.cs-claim-glyph-verified)::before {
+  content: "✓";
+  color: var(--cs-success, #1a7f37);
+}
+:global(.cs-claim-glyph-unverified)::before {
+  content: "?";
+  color: var(--cs-warning, #9a6700);
+}
+:global(.cs-claim-glyph-contradicted)::before {
+  content: "✕";
+  color: var(--cs-danger, #cf222e);
+}

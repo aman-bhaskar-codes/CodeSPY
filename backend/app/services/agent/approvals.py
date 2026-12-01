@@ -6,18 +6,20 @@ its ``approval.resolved`` event, and the loop is started again. An approval that
 its expiry is closed as expired and the tool call is treated as denied.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, null, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.transaction import transaction
 from app.domain.errors import InvalidTransition, ScopeViolation
 from app.models.agent_tables import agent_approvals, agent_sessions
+from app.services.agent.audit import AuditLog
 from app.services.agent.event_log import AgentEventLog, format_ts
 
 APPROVAL_TTL = timedelta(minutes=30)
@@ -32,11 +34,18 @@ class ApprovalRow:
     rule: str | None
     expired: bool
     decided_by: str | None = None
+    #: The hunks chosen when a patch was answered; ``None`` means the whole patch.
+    hunks: tuple[str, ...] | None = None
 
 
 class ApprovalService:
-    def __init__(self, factory: async_sessionmaker[AsyncSession], log: AgentEventLog) -> None:
-        self.factory, self.log = factory, log
+    def __init__(
+        self,
+        factory: async_sessionmaker[AsyncSession],
+        log: AgentEventLog,
+        audit: AuditLog | None = None,
+    ) -> None:
+        self.factory, self.log, self.audit = factory, log, audit
 
     async def request(
         self,
@@ -102,51 +111,74 @@ class ApprovalService:
         by: UUID,
         scope: str = "once",
         rule: str | None = None,
+        hunks: Sequence[str] | None = None,
         turn: int = 0,
     ) -> ApprovalRow:
-        """Record the person's answer. Answering twice, or after expiry, is refused."""
+        """Record the person's answer. Answering twice, or after expiry, is refused.
+
+        ``hunks`` chooses part of a patch; it is refused for anything else.
+        """
         async with transaction(self.factory) as s:
             row = await self._row(s, org, session, approval_id, lock=True)
             if row is None:
                 raise ScopeViolation("approval unavailable")
             if row.status != "pending":
                 raise InvalidTransition("this approval was already answered")
+            if hunks is not None and row.subject_kind != "patch":
+                raise InvalidTransition("only a patch can be answered with hunks")
             if row.expired:
                 await self._close(s, org, session, approval_id, "expired", None, "system", turn)
-                raise InvalidTransition("this approval expired")
-            stored_rule = rule if decision == "approved" and scope == "session_rule" else None
-            await s.execute(
-                update(agent_approvals)
-                .where(
-                    agent_approvals.c.org_id == org,
-                    agent_approvals.c.session_id == session,
-                    agent_approvals.c.approval_id == approval_id,
+            else:
+                stored_rule = rule if decision == "approved" and scope == "session_rule" else None
+                await s.execute(
+                    update(agent_approvals)
+                    .where(
+                        agent_approvals.c.org_id == org,
+                        agent_approvals.c.session_id == session,
+                        agent_approvals.c.approval_id == approval_id,
+                    )
+                    .values(
+                        status=decision,
+                        decided_by=by,
+                        decided_at=func.clock_timestamp(),
+                        rule_json={"pattern": stored_rule} if stored_rule else null(),
+                        hunks_json=list(dict.fromkeys(hunks))
+                        if hunks is not None and decision == "approved"
+                        else null(),
+                    )
                 )
-                .values(
-                    status=decision,
-                    decided_by=by,
-                    decided_at=func.clock_timestamp(),
-                    rule_json={"pattern": stored_rule} if stored_rule else None,
+                await self.log.append(
+                    s,
+                    org,
+                    session,
+                    "approval.resolved",
+                    {
+                        "approval_id": approval_id,
+                        "decision": decision,
+                        "scope": "session_rule" if stored_rule else "once",
+                        **({"rule": stored_rule} if stored_rule else {}),
+                        "by": str(by),
+                    },
+                    turn=turn,
+                    event_key=f"approval.resolved.{approval_id}",
                 )
-            )
-            await self.log.append(
-                s,
-                org,
-                session,
-                "approval.resolved",
-                {
-                    "approval_id": approval_id,
-                    "decision": decision,
-                    "scope": "session_rule" if stored_rule else "once",
-                    **({"rule": stored_rule} if stored_rule else {}),
-                    "by": str(by),
-                },
-                turn=turn,
-                event_key=f"approval.resolved.{approval_id}",
-            )
-            closed = await self._row(s, org, session, approval_id)
-            assert closed is not None
-            return closed
+                if self.audit is not None:
+                    await self.audit.append(
+                        s,
+                        org,
+                        "approval.decided",
+                        approval_id,
+                        {
+                            "decision": decision,
+                            "by": str(by)[:60],
+                            **({"rule": stored_rule[:200]} if stored_rule else {}),
+                        },
+                        session_id=session,
+                    )
+                closed = await self._row(s, org, session, approval_id)
+                assert closed is not None
+                return closed
+        raise InvalidTransition("this approval expired")  # after commit, so the expiry is kept
 
     async def expire_if_due(
         self, org: UUID, session: UUID, approval_id: str, turn: int = 0
@@ -234,6 +266,15 @@ class ApprovalService:
             turn=turn,
             event_key=f"approval.resolved.{approval_id}",
         )
+        if self.audit is not None:
+            await self.audit.append(
+                s,
+                org,
+                "approval.decided",
+                approval_id,
+                {"decision": decision, "by": by[:60]},
+                session_id=session,
+            )
 
     async def _row(
         self, s: AsyncSession, org: UUID, session: UUID, approval_id: str, *, lock: bool = False
@@ -244,6 +285,7 @@ class ApprovalService:
             agent_approvals.c.subject_ref,
             agent_approvals.c.status,
             agent_approvals.c.rule_json,
+            agent_approvals.c.hunks_json,
             agent_approvals.c.decided_by,
             (agent_approvals.c.expires_at < func.clock_timestamp()).label("expired"),
         ).where(
@@ -265,6 +307,7 @@ class ApprovalService:
             rule,
             bool(row.expired),
             str(row.decided_by) if row.decided_by else None,
+            tuple(row.hunks_json) if row.hunks_json is not None else None,
         )
 
 

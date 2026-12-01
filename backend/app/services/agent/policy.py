@@ -36,6 +36,10 @@ class PolicyV1:
     def decide(self, tool_class: str, rule_key: str, *, mode: str) -> Decision:
         if tool_class == "read":
             return Decision("allow", "reading changes nothing")
+        if tool_class == "plan":
+            if mode == "plan":
+                return Decision("ask", "a plan needs the person's approval")
+            return Decision("deny", "plans are proposed only in plan mode")
         if mode != "act":
             return Decision("deny", "this session is in plan mode and may only read")
         if tool_class == "edit":

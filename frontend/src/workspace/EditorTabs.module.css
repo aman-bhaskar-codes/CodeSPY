@@ -84,3 +84,9 @@
   outline: 1px solid var(--cs-focus);
   outline-offset: -2px;
 }
+.tab[data-secondary] {
+  box-shadow: inset 0 -2px 0 var(--cs-border);
+}
+.tab[data-dragging] {
+  opacity: 0.5;
+}

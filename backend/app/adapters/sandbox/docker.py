@@ -21,6 +21,11 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 from app.adapters.sandbox.common import listing, text_slice
+from app.adapters.sandbox.docker_terminal import (
+    DockerTerminal,
+    become_controlling_terminal,
+    open_pty,
+)
 from app.adapters.sandbox.hosttree import FileFact, HostTree
 from app.contracts.workspace import (
     CheckpointRefV1,
@@ -33,6 +38,7 @@ from app.contracts.workspace import (
     SandboxHandleV1,
     SandboxSpecV1,
     SnapshotRefV1,
+    TerminalSpecV1,
     WorkspaceRevisionV1,
 )
 from app.ports.sandbox import (
@@ -221,6 +227,63 @@ class DockerSandbox:
 
     def exec(self, handle: SandboxHandleV1, request: ExecRequestV1) -> AsyncIterator[ExecChunkV1]:
         return self._exec(handle, request)
+
+    async def open_terminal(self, handle: SandboxHandleV1, spec: TerminalSpecV1) -> DockerTerminal:
+        """An interactive bash in a container like a command's, attached to a pseudo-terminal."""
+        sbx = self._resolve(handle)
+        cwd = normalize_workspace_path(spec.cwd, allow_root=True)
+        if not await asyncio.to_thread(sbx.tree.dir_exists, cwd):
+            raise ExecRejected("working directory does not exist")
+        name = "codespy-sbx-" + uuid4().hex
+        request = ExecRequestV1(
+            argv=("/usr/bin/bash", "--noprofile", "--norc", "-i"),
+            cwd=cwd,
+            env={"TERM": "xterm-256color", "LANG": "C.UTF-8", "PS1": r"\w\$ "},
+        )
+        run = self._run_args(sbx, name, request, cwd)
+        args = [run[0], "-i", "-t", *run[1:]]  # the same container, with a terminal
+        master, slave = open_pty(spec)
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                self._docker,
+                *args,
+                stdin=slave,
+                stdout=slave,
+                stderr=slave,
+                start_new_session=True,
+                preexec_fn=become_controlling_terminal,
+            )
+        except OSError:
+            os.close(master)
+            raise SandboxUnavailable("the container runtime could not start a shell") from None
+        finally:
+            os.close(slave)
+        sbx.running.add(name)
+        baseline = await asyncio.to_thread(self._safe_total, sbx)
+        last = {"size": baseline}
+
+        async def kill() -> None:
+            await self._run_docker("kill", name, check=False)
+
+        async def disk_exceeded() -> bool:
+            try:
+                size = await asyncio.to_thread(sbx.tree.total_bytes)
+            except SandboxError:
+                size = self._quota(sbx) + 1
+            grown = size > self._quota(sbx) and size > last["size"]
+            last["size"] = size
+            return grown
+
+        async def after() -> None:
+            sbx.running.discard(name)
+            await self._run_docker("rm", "-f", name, check=False)
+            if not sbx.released:
+                async with sbx.lock:
+                    await self._sync_revision(sbx)
+
+        return DockerTerminal(
+            proc=proc, master=master, spec=spec, kill=kill, disk_exceeded=disk_exceeded, after=after
+        )
 
     async def checkpoint(self, handle: SandboxHandleV1, label: str = "") -> CheckpointRefV1:
         sbx = self._resolve(handle)

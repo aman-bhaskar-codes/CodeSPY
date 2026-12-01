@@ -80,6 +80,7 @@ agent_approvals = sa.Table(
     col("status", default="'pending'"),
     col("reason", default="''"),
     sa.Column("rule_json", _JSON, nullable=True),
+    sa.Column("hunks_json", _JSON, nullable=True),
     col("requested_seq", "bigint"),
     col("decided_by", "uuid", nullable=True),
     col("decided_at", "time", nullable=True),
@@ -102,4 +103,72 @@ agent_effects = sa.Table(
     created(),
     pk("org_id", "session_id", "effect_id", "phase"),
     fk("fk_agent_effect_session", ("org_id", "session_id"), "agent_sessions", ("org_id", "id")),
+)
+
+agent_checkpoints = sa.Table(
+    "agent_checkpoints",
+    md,
+    orgid(),
+    col("session_id", "uuid"),
+    col("cp_number", "int"),
+    col("revision", "bigint"),
+    col("boundary_seq", "bigint"),
+    col("turn", "int"),
+    col("ref_ciphertext", "bytes"),
+    created(),
+    pk("org_id", "session_id", "cp_number"),
+    uq("uq_agent_checkpoint_revision", "org_id", "session_id", "revision"),
+    fk(
+        "fk_agent_checkpoint2_session",
+        ("org_id", "session_id"),
+        "agent_sessions",
+        ("org_id", "id"),
+    ),
+)
+
+agent_audit_events = sa.Table(
+    "agent_audit_events",
+    md,
+    orgid(),
+    col("seq", "bigint"),
+    col("session_id", "uuid", nullable=True),
+    col("principal_id", "uuid", nullable=True),
+    col("kind"),
+    col("subject"),
+    col("detail"),
+    col("prev_hash"),
+    col("event_hash"),
+    col("at", "time"),
+    pk("org_id", "seq"),
+)
+
+agent_kill_switches = sa.Table(
+    "agent_kill_switches",
+    md,
+    col("scope"),
+    col("engaged", "bool", default="false"),
+    col("reason", default="''"),
+    col("set_by", "uuid", nullable=True),
+    col("updated_at", "time", default="clock_timestamp()"),
+    pk("scope"),
+)
+
+agent_rate_buckets = sa.Table(
+    "agent_rate_buckets",
+    md,
+    orgid(),
+    col("principal_id", "uuid"),
+    col("bucket"),
+    sa.Column("tokens", sa.Float, nullable=False),
+    col("updated_at", "time", default="clock_timestamp()"),
+    pk("org_id", "principal_id", "bucket"),
+)
+
+agent_daily_spend = sa.Table(
+    "agent_daily_spend",
+    md,
+    orgid(),
+    sa.Column("day", sa.Date, nullable=False),
+    col("cost_micros", "bigint", default="0"),
+    pk("org_id", "day"),
 )

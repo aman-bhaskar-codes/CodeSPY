@@ -1,0 +1,36 @@
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.table th,
+.table td {
+  padding: 4px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--cs-border);
+  font-weight: normal;
+}
+.table thead th {
+  font-weight: 600;
+}
+.table kbd {
+  margin-right: 6px;
+  padding: 1px 6px;
+  border: 1px solid var(--cs-border);
+  border-radius: 3px;
+  background: var(--cs-raised);
+  font-family: var(--cs-mono);
+  font-size: 12px;
+}
+.actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}

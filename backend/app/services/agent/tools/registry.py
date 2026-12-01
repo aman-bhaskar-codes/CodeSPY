@@ -26,10 +26,12 @@ logger = logging.getLogger(__name__)
 TOOL_SECONDS = 20
 
 
-async def guarded(name: str, work: Callable[[], Awaitable[AgentToolResultV1]]) -> AgentToolResultV1:
+async def guarded(
+    name: str, work: Callable[[], Awaitable[AgentToolResultV1]], seconds: float = TOOL_SECONDS
+) -> AgentToolResultV1:
     """Run tool work and turn every failure into a result. Never raises (but cancellation)."""
     try:
-        async with asyncio.timeout(TOOL_SECONDS):
+        async with asyncio.timeout(seconds):
             return await work()
     except TimeoutError:
         return fail("timed_out", "timed_out", f"{name} took too long and was stopped.")
@@ -111,4 +113,4 @@ class ToolRegistry:
             return fail("invalid", "invalid_arguments", f"Invalid arguments. {fields}")
         except ValueError:
             return fail("invalid", "invalid_arguments", "The arguments must be a JSON object.")
-        return await guarded(name, lambda: tool.run(ctx, args))
+        return await guarded(name, lambda: tool.run(ctx, args), tool.timeout_seconds)

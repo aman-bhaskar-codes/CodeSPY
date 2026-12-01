@@ -1,0 +1,76 @@
+.frame {
+  height: min(50dvh, 480px);
+  min-height: 200px;
+  border: 1px solid var(--cs-border);
+  background: var(--cs-canvas);
+}
+.frame:focus-within {
+  outline: 1px solid var(--cs-focus);
+  outline-offset: -1px;
+}
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: min(720px, 80vw);
+}
+.plain {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 240px;
+  font-family: var(--cs-mono);
+  font-size: 12px;
+  resize: vertical;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.muted {
+  margin: 0;
+  color: var(--cs-muted);
+  font-size: 12px;
+}
+.list ul {
+  margin: 4px 0 12px;
+  padding-left: 18px;
+}
+.conflict {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: min(960px, 90vw);
+}
+.threeWay {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.threeWay h3 {
+  margin: 0 0 4px;
+  font-size: 12px;
+}
+.threeWay pre {
+  margin: 0;
+  padding: 8px;
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--cs-border);
+  background: var(--cs-canvas);
+  font-family: var(--cs-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.threeWay pre:focus-visible {
+  outline: 1px solid var(--cs-focus);
+  outline-offset: -1px;
+}
+@media (max-width: 900px) {
+  .threeWay {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

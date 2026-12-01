@@ -1,32 +1,39 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 import {
   ChevronDown,
   ChevronRight,
   File as FileIcon,
   Folder,
 } from "lucide-react";
-import { api } from "../../api/client";
+import { useInventoryFiles, MAX_PAGES } from "./useInventoryFiles";
+import { ROW_HEIGHT, useRowWindow } from "./useRowWindow";
 import { useOpenFiles } from "../source/useOpenFiles";
-import { visibleRows, type TreeFile } from "./tree";
+import { visibleRows } from "./tree";
 import styles from "./FileTree.module.css";
-
-const MAX_PAGES = 40; // 2,000 files: beyond this the tree says so instead of paging forever
 
 interface Props {
   repositoryId: string;
   snapshotId: string;
 }
 
+function rowsInWindow(
+  current: { key: string } | undefined,
+  rows: readonly { key: string }[],
+  win: { start: number; end: number },
+): boolean {
+  if (!current) return false;
+  const at = rows.findIndex((r) => r.key === current.key);
+  return at >= win.start && at < win.end;
+}
+
 export function FileTree({ repositoryId, snapshotId }: Props) {
-  const query = useInfiniteQuery({
-    queryKey: ["explorer-inventory", repositoryId, snapshotId],
-    queryFn: ({ pageParam, signal }) =>
-      api.inventory(snapshotId, pageParam, signal, repositoryId),
-    initialPageParam: null as string | null,
-    getNextPageParam: (last) => last.next_cursor ?? undefined,
-    maxPages: MAX_PAGES,
-  });
+  const { query, files } = useInventoryFiles(repositoryId, snapshotId);
   const open = useOpenFiles((s) => s.open);
   const activeId = useOpenFiles((s) => s.activeId);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
@@ -34,18 +41,29 @@ export function FileTree({ repositoryId, snapshotId }: Props) {
   const refs = useRef(new Map<string, HTMLLIElement>());
   const typed = useRef({ text: "", at: 0 });
 
-  const files: TreeFile[] = useMemo(
-    () =>
-      (query.data?.pages ?? []).flatMap((p) =>
-        p.items.map((i) => ({ id: i.id, path: i.path, eligible: i.eligible })),
-      ),
-    [query.data],
-  );
   const rows = useMemo(() => visibleRows(files, expanded), [files, expanded]);
   const current = rows.find((r) => r.key === focusKey) ?? rows[0];
 
+  const listRef = useRef<HTMLUListElement>(null);
+  const win = useRowWindow(listRef, rows.length);
+  const pendingFocus = useRef<string | null>(null);
+  // A row that was scrolled into view is rendered on the next pass; focus it then.
+  useEffect(() => {
+    const key = pendingFocus.current;
+    if (!key) return;
+    const el = refs.current.get(key);
+    if (el) {
+      pendingFocus.current = null;
+      el.focus();
+    }
+  });
   function focusRow(key: string) {
     setFocusKey(key);
+    const index = rows.findIndex((r) => r.key === key);
+    if (win.windowed && index >= 0) {
+      pendingFocus.current = key;
+      win.reveal(index);
+    }
     refs.current.get(key)?.focus();
   }
   function toggle(path: string, force?: boolean) {
@@ -135,12 +153,21 @@ export function FileTree({ repositoryId, snapshotId }: Props) {
   return (
     <div className={styles.wrap}>
       <ul
+        ref={listRef}
         role="tree"
         aria-label="Files"
         className={styles.tree}
         onKeyDown={onKeyDown}
       >
-        {rows.map((row) => {
+        {win.before > 0 && (
+          <li
+            role="presentation"
+            aria-hidden="true"
+            style={{ height: win.before }}
+          />
+        )}
+        {rows.slice(win.start, win.end).map((row, offset) => {
+          const index = win.start + offset;
           const isDir = row.kind === "dir";
           const isOpen = isDir && expanded.has(row.path);
           return (
@@ -157,9 +184,18 @@ export function FileTree({ repositoryId, snapshotId }: Props) {
               aria-disabled={
                 !isDir && row.eligible === false ? true : undefined
               }
-              tabIndex={current && row.key === current.key ? 0 : -1}
+              tabIndex={
+                (current && row.key === current.key) ||
+                (offset === 0 && !rowsInWindow(current, rows, win))
+                  ? 0
+                  : -1
+              }
               className={styles.row}
-              style={{ paddingLeft: 8 + row.depth * 12 }}
+              data-index={index}
+              style={{
+                paddingLeft: 8 + row.depth * 12,
+                ...(win.windowed ? { height: ROW_HEIGHT } : {}),
+              }}
               title={row.path}
               onFocus={() => setFocusKey(row.key)}
               onClick={() => activate(row)}
@@ -182,6 +218,13 @@ export function FileTree({ repositoryId, snapshotId }: Props) {
             </li>
           );
         })}
+        {win.after > 0 && (
+          <li
+            role="presentation"
+            aria-hidden="true"
+            style={{ height: win.after }}
+          />
+        )}
       </ul>
       <p className={styles.note} role="status">
         {files.length} files listed

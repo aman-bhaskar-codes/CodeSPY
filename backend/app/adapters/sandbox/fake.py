@@ -24,6 +24,7 @@ from app.contracts.workspace import (
     SandboxHandleV1,
     SandboxSpecV1,
     SnapshotRefV1,
+    TerminalSpecV1,
     WorkspaceRevisionV1,
 )
 from app.ports.sandbox import (
@@ -47,6 +48,86 @@ from app.ports.sandbox import (
     normalize_workspace_path,
     tree_digest,
 )
+
+
+class FakeTerminal:
+    """A shell that echoes what it is given. ``exit`` or ``exit N`` ends it, Ctrl+D too.
+
+    It enforces the same lifetime and idle limits as a real terminal, so the service around it is
+    tested with the rules it will have.
+    """
+
+    def __init__(self, spec: TerminalSpecV1, on_end: Callable[[], None]) -> None:
+        self.spec = spec
+        self.size = (spec.cols, spec.rows)
+        self.written = bytearray()
+        self._out: asyncio.Queue[bytes] = asyncio.Queue()
+        self._line = bytearray()
+        self._code: int | None = None
+        self._ended_by: str | None = None
+        self._ended = False
+        self._on_end = on_end
+        self._last = time.monotonic()
+        self._started = self._last
+        self._watch = asyncio.create_task(self._limits())
+
+    @property
+    def exit_code(self) -> int | None:
+        return self._code
+
+    @property
+    def ended_by(self) -> str | None:
+        return self._ended_by
+
+    async def _limits(self) -> None:
+        while not self._ended:
+            await asyncio.sleep(0.05)
+            now = time.monotonic()
+            if now - self._started >= self.spec.lifetime_s:
+                self._end(None, "lifetime")
+            elif now - self._last >= self.spec.idle_s:
+                self._end(None, "idle")
+
+    def _end(self, code: int | None, why: str | None = None) -> None:
+        if self._ended:
+            return
+        self._ended, self._code, self._ended_by = True, code, why
+        self._out.put_nowait(b"")
+        self._on_end()
+
+    async def read(self) -> bytes:
+        data = await self._out.get()
+        if not data:
+            self._out.put_nowait(b"")  # stays at the end for any later read
+        return data
+
+    async def write(self, data: bytes) -> None:
+        if self._ended:
+            return
+        self._last = time.monotonic()
+        self.written.extend(data)
+        for byte in data:
+            if byte == 4:  # Ctrl+D
+                self._end(0)
+                return
+            if byte in (10, 13):
+                line = bytes(self._line).decode("utf-8", "replace").strip()
+                self._line.clear()
+                self._out.put_nowait(b"\r\n")
+                if line == "exit" or line.startswith("exit "):
+                    tail = line[4:].strip()
+                    self._end(int(tail) if tail.isdigit() else 0)
+                    return
+            else:
+                self._line.append(byte)
+                self._out.put_nowait(bytes([byte]))
+
+    async def resize(self, cols: int, rows: int) -> None:
+        self.size = (cols, rows)
+
+    async def close(self) -> None:
+        self._end(None, None)
+        self._watch.cancel()
 
 
 class MappingSnapshots:
@@ -84,6 +165,7 @@ class _Workspace:
     materialized: UUID | None = None
     checkpoints: dict[UUID, tuple[int, dict[str, bytes]]] = field(default_factory=dict)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    terminals: int = 0
 
 
 class FakeSandbox:
@@ -96,6 +178,7 @@ class FakeSandbox:
         self._default: ExecScript | None = None
         self.exec_calls: list[ExecRequestV1] = []
         self.cwd_calls: list[str] = []
+        self.terminals: list[FakeTerminal] = []
 
     # --- scripting -----------------------------------------------------------------------------
 
@@ -277,6 +360,16 @@ class FakeSandbox:
             truncated=truncated,
             duration_ms=int((time.monotonic() - started) * 1000),
         )
+
+    async def open_terminal(self, handle: SandboxHandleV1, spec: TerminalSpecV1) -> FakeTerminal:
+        ws = self._resolve(handle)
+        cwd = normalize_workspace_path(spec.cwd, allow_root=True)
+        if cwd != "." and not any(p.startswith(cwd + "/") for p in ws.files):
+            raise ExecRejected("working directory does not exist")
+        ws.terminals += 1
+        terminal = FakeTerminal(spec, lambda: setattr(ws, "terminals", ws.terminals - 1))
+        self.terminals.append(terminal)
+        return terminal
 
     async def checkpoint(self, handle: SandboxHandleV1, label: str = "") -> CheckpointRefV1:
         ws = self._resolve(handle)

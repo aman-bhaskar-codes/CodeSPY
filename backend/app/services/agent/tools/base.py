@@ -1,8 +1,8 @@
 """The shape of a tool, and how every tool turns an outcome into an ``AgentToolResultV1``."""
 
-from collections.abc import Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from app.contracts.agent_events import EvidenceRef, ToolClass, ToolStatus
 from app.contracts.agent_tools import (
@@ -22,6 +22,9 @@ from app.services.agent.tools.ports import (
 )
 from app.services.agent.tools.text import redact, truncate_head_tail
 
+if TYPE_CHECKING:
+    from app.services.agent.explorer import Exploration
+
 
 @dataclass(frozen=True)
 class ToolContext:
@@ -35,6 +38,8 @@ class ToolContext:
     workspace: WorkspaceEditPort | None = None
     #: Receives a running command's output as coalesced batches (the runner emits events).
     on_output: OutputSink | None = None
+    #: Runs a subagent over the read tools and returns what it found (for ``delegate_explore``).
+    explore: Callable[[str], Awaitable["Exploration"]] | None = None
 
 
 def succeed(
@@ -82,6 +87,8 @@ class Tool:
     tool_class: ClassVar[ToolClass] = "read"
     #: Largest argument string the registry accepts for this tool.
     max_argument_bytes: ClassVar[int] = 16 * 1024
+    #: How long one run may take before it is stopped.
+    timeout_seconds: ClassVar[int] = 20
 
     def spec(self) -> AgentToolSpecV1:
         schema = self.args_model.model_json_schema()

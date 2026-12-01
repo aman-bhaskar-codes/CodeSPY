@@ -1,0 +1,181 @@
+"""A local API with only the agent, for the connected browser test and for trying the panel by hand.
+
+It needs just the owned PostgreSQL (no emulator, no queues, no admission image): it migrates a fresh
+database to the current head, creates one repository with a sealed demo snapshot, and serves the API with
+the scripted local agent (a rule-based stand-in for the model over a demo workspace). Not for deployment.
+
+    python scripts/agent_local.py --env-file <owned env file> [--ids-out ids.env] [--model gemini]
+
+It prints ``CODESPY_E2E_REPOSITORY=... CODESPY_E2E_SNAPSHOT=...`` for the browser test, then serves on
+127.0.0.1:8000. Run the frontend with ``npm --prefix frontend run dev`` (it proxies /api to port 8000).
+"""
+
+import argparse
+import asyncio
+import os
+import shutil
+import sys
+from pathlib import Path
+from uuid import uuid4
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "backend"))
+sys.path.insert(0, str(ROOT))
+
+import uvicorn
+from app.adapters.storage.local import LocalObjectStore
+from app.api.application import ApiSettings, ApplicationPorts, create_app
+from app.contracts.persistence import RepositoryCreate
+from app.models.phase2_tables import PHASE2_TABLES
+from app.repositories.identity_repository import IdentityRepository
+from app.repositories.repository_repository import RepositoryRepository
+from app.services.agent.local_runtime import build_local_agent
+from app.services.agent.retention import RetentionService
+from sqlalchemy import insert, text
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from scripts import phase2_db as harness
+from scripts.phase2_local import seed_demo_snapshot
+
+
+def agent_model(kind: str):
+    """The scripted demo model, or Gemini with the owner's own key (never read from any file here)."""
+    if kind == "scripted":
+        return None
+    from app.adapters.model.gemini_agent import DEFAULT_MODELS, GeminiAgentModel
+    from pydantic import SecretStr
+
+    if os.environ.get("CODESPY_LIVE_GEMINI") != "1":
+        raise SystemExit(
+            "Gemini sends the conversation and the demo repository's files to Google. "
+            "Set CODESPY_LIVE_GEMINI=1 to allow it."
+        )
+    key = os.environ.get("GEMINI_API_KEY", "")
+    if not key:
+        raise SystemExit("Set GEMINI_API_KEY in the environment (the owner's own key).")
+    models = {
+        profile: os.environ.get(f"GEMINI_MODEL_{profile.upper()}", default)
+        for profile, default in DEFAULT_MODELS.items()
+    }
+    return GeminiAgentModel(SecretStr(key), models=models)
+
+
+async def run(args: argparse.Namespace) -> None:
+    values = harness.read_env(args.env_file)
+    harness.verify_marker(values, values["CODESPY_TEST_DATABASE"])
+    root = ROOT / "work" / "phase2" / ("agent-" + uuid4().hex)
+    root.mkdir(mode=0o700, parents=True)
+    database = harness.create_database(values, "agent")
+    engines = []
+
+    def factory(role: str, field: str):
+        engine = create_async_engine(
+            harness.url(
+                values, database, role, values[field], driver="postgresql+asyncpg"
+            ),
+            pool_size=5,
+            max_overflow=0,
+            hide_parameters=True,
+            connect_args={
+                "command_timeout": 20,
+                "server_settings": {"timezone": "UTC"},
+            },
+        )
+        engines.append(engine)
+        return async_sessionmaker(engine, expire_on_commit=False)
+
+    try:
+        harness.migrate(values, database, "head")
+        harness.grant_app(values, database)
+        bootstrap = factory("p2_migration", "CODESPY_TEST_MIGRATION_PASSWORD")
+        async with bootstrap.begin() as session:
+            ctx = await IdentityRepository(session).create_fixture(
+                "agent-" + uuid4().hex[:12]
+            )
+            repo = await RepositoryRepository(session).create(
+                ctx,
+                RepositoryCreate(
+                    repository_key="archive",
+                    display_name="Local demo",
+                    source_kind="archive",
+                ),
+            )
+            await session.execute(
+                insert(PHASE2_TABLES["org_work_limits"]).values(org_id=ctx.org_id)
+            )
+            await session.execute(
+                insert(PHASE2_TABLES["repository_grants"]).values(
+                    org_id=ctx.org_id,
+                    repository_id=repo.id,
+                    principal_id=ctx.principal_id,
+                    permission="write",
+                )
+            )
+        repository_id, snapshot_id = await seed_demo_snapshot(bootstrap, ctx, repo.id)
+        ids = (
+            f"CODESPY_E2E_REPOSITORY={repository_id} CODESPY_E2E_SNAPSHOT={snapshot_id}"
+        )
+        print(ids, flush=True)
+        if args.ids_out:
+            args.ids_out.write_text(ids + "\n")
+
+        api_factory = factory("p2_api", "CODESPY_TEST_APP_PASSWORD")
+        broker = factory("p2_broker", "CODESPY_TEST_BROKER_PASSWORD")
+        local_agent = build_local_agent(broker, model=agent_model(args.model))
+
+        async def ready() -> bool:
+            async with api_factory() as session:
+                await session.execute(text("SELECT 1"))
+            return True
+
+        app = create_app(
+            ApiSettings(origin="http://127.0.0.1:5173", auth_mode="local_fixture"),
+            ApplicationPorts(
+                api_factory,
+                LocalObjectStore(root / "objects"),
+                ctx,
+                readiness=ready,
+                agent_event_cipher=local_agent.cipher,
+                agent_commands=local_agent.commands,
+            ),
+        )
+        if args.check:
+            await ready()
+            print("The agent-only API is ready.")
+            return
+        print(
+            "API: http://127.0.0.1:8000 · frontend: npm --prefix frontend run dev",
+            flush=True,
+        )
+        retention = asyncio.create_task(RetentionService(broker).run_forever())
+        try:
+            await uvicorn.Server(
+                uvicorn.Config(
+                    app,
+                    host="127.0.0.1",
+                    port=8000,
+                    access_log=False,
+                    proxy_headers=False,
+                )
+            ).serve()
+        finally:
+            retention.cancel()
+            await local_agent.scheduler.aclose()
+    finally:
+        for engine in engines:
+            await engine.dispose()
+        harness.drop_database(values, database)
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--env-file", type=Path, required=True)
+    parser.add_argument("--ids-out", type=Path)
+    parser.add_argument("--check", action="store_true")
+    parser.add_argument("--model", choices=("scripted", "gemini"), default="scripted")
+    asyncio.run(run(parser.parse_args()))
+
+
+if __name__ == "__main__":
+    main()

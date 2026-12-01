@@ -20,6 +20,18 @@ class InvalidTransition(PersistenceError):
     pass
 
 
+class RateLimited(PersistenceError):
+    """Too many commands, too many sessions, or the day's spending is used up; try again later."""
+
+    def __init__(self, code: str, retry_after: int) -> None:
+        super().__init__(code)
+        self.code, self.retry_after = code, max(1, retry_after)
+
+
+class KillSwitchEngaged(PersistenceError):
+    """Sessions are stopped by an administrator; nothing new may start."""
+
+
 class StaleWrite(PersistenceError):
     pass
 

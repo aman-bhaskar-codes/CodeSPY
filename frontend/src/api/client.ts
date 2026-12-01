@@ -7,6 +7,7 @@ import type {
   StructuralSummaryV1,
   StructuralSectionPageV1,
   InventoryPageV1,
+  FileFactsV1,
   AnalysisAcceptedV1,
   ArchitectureReportV1,
   ArchitectureGraphPageV1,
@@ -32,9 +33,18 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
+    /** Seconds the server asked the client to wait (a 429's `Retry-After`), when it said. */
+    readonly retryAfter?: number,
+    /** The error answer's fields, for the few that carry more than a code (a save conflict names the other author). */
+    readonly body: Record<string, unknown> = {},
   ) {
     super(code);
   }
+}
+
+function retryAfterSeconds(response: Response): number | undefined {
+  const value = Number(response.headers.get("Retry-After"));
+  return Number.isFinite(value) && value > 0 ? Math.ceil(value) : undefined;
 }
 let accessRevision = 0;
 /** Invalidate responses initiated under the previous workspace identity. */
@@ -60,10 +70,16 @@ export async function request<T>(
       response.status === 401
     )
       window.dispatchEvent(new Event("codespy:access-required"));
-    const value = (await response.json().catch(() => ({}))) as {
-      code?: string;
-    };
-    throw new ApiError(response.status, value.code ?? "request_failed");
+    const value = (await response.json().catch(() => ({}))) as Record<
+      string,
+      unknown
+    >;
+    throw new ApiError(
+      response.status,
+      typeof value.code === "string" ? value.code : "request_failed",
+      retryAfterSeconds(response),
+      value,
+    );
   }
   const value = response.status === 204 ? undefined : await response.json();
   if (revision !== accessRevision)
@@ -666,13 +682,26 @@ export const api = {
       { signal },
     );
   },
+  astFileFacts: (
+    repoId: string,
+    snapshotId: string,
+    fileId: string,
+    signal?: AbortSignal,
+  ) =>
+    request<FileFactsV1>(
+      `/repositories/${repoId}/snapshots/${snapshotId}/ast-facts/files/${fileId}`,
+      { signal },
+    ),
   sourceView: (
     repoId: string,
     snapshotId: string,
     fileId: string,
     params: {
+      /** Ignored by the server, which reads byte ranges; kept so existing callers compile. */
       start_line?: number;
       end_line?: number;
+      start_byte?: number;
+      end_byte?: number;
       representation?: string;
     } = {},
     signal?: AbortSignal,
@@ -680,6 +709,10 @@ export const api = {
     const q = new URLSearchParams();
     if (params.start_line) q.set("start_line", String(params.start_line));
     if (params.end_line) q.set("end_line", String(params.end_line));
+    if (params.start_byte !== undefined && params.end_byte !== undefined) {
+      q.set("start_byte", String(params.start_byte));
+      q.set("end_byte", String(params.end_byte));
+    }
     if (params.representation) q.set("representation", params.representation);
     const qs = q.toString() ? `?${q.toString()}` : "";
     return request<import("../features/retrieval/types").SourceViewResultV1>(

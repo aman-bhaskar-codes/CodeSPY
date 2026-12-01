@@ -166,10 +166,9 @@ async def test_each_edit_is_one_revision_and_the_session_status_follows():
 def test_plan_mode_offers_only_read_tools_and_act_mode_adds_the_edit_tools():
     plan = {s.name for s in tools_for_mode("plan").specs()}
     act = {s.name for s in tools_for_mode("act").specs()}
-    assert plan == {s.name for s in read_tools().specs()} and not plan & {
-        s.name for s in edit_tools().specs()
-    }
-    assert act == plan | {
+    reads = {s.name for s in read_tools().specs()} | {"delegate_explore"}
+    assert plan == reads | {"propose_plan"} and not plan & {s.name for s in edit_tools().specs()}
+    assert act == (plan - {"propose_plan"}) | {
         "apply_patch",
         "create_file",
         "delete_path",

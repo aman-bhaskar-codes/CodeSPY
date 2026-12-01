@@ -6,7 +6,7 @@ never waits for a person: these commands are how a parked session wakes.
 """
 
 import hashlib
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 from uuid import UUID
 
@@ -15,10 +15,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.contracts.agent_events import AgentEventV1
 from app.db.transaction import transaction
-from app.domain.errors import InvalidTransition, ScopeViolation
+from app.domain.errors import InvalidTransition, KillSwitchEngaged, ScopeViolation
 from app.domain.scope import TenantContext
 from app.models.agent_tables import agent_events, agent_sessions
+from app.ports.sandbox import CheckpointUnknown
 from app.services.agent.approvals import ApprovalRow, ApprovalService
+from app.services.agent.checkpoints import hidden
 from app.services.agent.control import FINISHED, SessionControl, SessionRow
 from app.services.agent.event_log import AgentEventLog
 from app.services.agent.runner import SessionRunner
@@ -57,6 +59,14 @@ class AgentCommands:
     ) -> AgentEventV1:
         """Start a turn. Sending the same request key again returns the same message."""
         row = await self._own(ctx, session_id)
+        kill = self.runner.d.kill
+        if kill is not None and (why := await kill.reason(ctx.org_id)) is not None:
+            raise KillSwitchEngaged(why)
+        limits = self.runner.d.limits
+        if limits is not None:
+            await limits.take(ctx.org_id, ctx.principal_id, "message", limits.limits.message)
+            await limits.check_running(ctx.org_id, ctx.principal_id, session_id)
+            await limits.check_spend(ctx.org_id)
         message_id = "u" + hashlib.sha256(f"{session_id}:{request_key}".encode()).hexdigest()[:16]
         async with transaction(self.factory) as s:
             known = await s.scalar(
@@ -106,6 +116,7 @@ class AgentCommands:
         *,
         scope: str = "once",
         rule: str | None = None,
+        hunks: Sequence[str] | None = None,
     ) -> ApprovalRow:
         await self._own(ctx, session_id)
         row = await self.approvals.resolve(
@@ -116,9 +127,35 @@ class AgentCommands:
             by=ctx.principal_id,
             scope=scope,
             rule=rule,
+            hunks=hunks,
         )
         await self.schedule(ctx, session_id)
         return row
+
+    async def decide_patch(
+        self,
+        ctx: TenantContext,
+        session_id: UUID,
+        patch_id: str,
+        decision: str,
+        hunks: Sequence[str] | None = None,
+    ) -> ApprovalRow:
+        """Answer the approval of a patch: apply all of it, apply the chosen hunks, or reject it."""
+        await self._own(ctx, session_id)
+        pending = [
+            a
+            for a in await self.approvals.pending(ctx.org_id, session_id)
+            if a.subject_kind == "patch" and a.subject_ref == patch_id
+        ]
+        if not pending:
+            raise InvalidTransition("no approval is waiting for that patch")
+        return await self.resolve_approval(
+            ctx,
+            session_id,
+            pending[0].approval_id,
+            "approved" if decision == "apply" else "rejected",
+            hunks=hunks if decision == "apply" else None,
+        )
 
     async def interrupt(self, ctx: TenantContext, session_id: UUID) -> None:
         """Stop after the current step. A session waiting on a person simply pauses."""
@@ -154,3 +191,53 @@ class AgentCommands:
             await self.log.append(
                 s, ctx.org_id, session_id, "session.mode.changed", {"mode": mode, "by": "user"}
             )
+
+    async def restore_checkpoint(
+        self, ctx: TenantContext, session_id: UUID, checkpoint_id: str, scope: str
+    ) -> None:
+        """Take the workspace, the conversation or both back to a checkpoint.
+
+        Only between turns (idle or interrupted) and only while no loop holds the session's lease;
+        the restore holds it for its own duration, so a loop cannot start halfway. An unknown id is
+        not found. Files: the sandbox goes back to the checkpoint and the difference is recorded as
+        a user revision. Conversation: a ``checkpoint.restored`` event hides everything after the
+        checkpoint from the model (see ``checkpoints``). Every restore appends its own event, so
+        restoring again, or an older checkpoint after a newer one, simply rewinds again. A
+        checkpoint made inside a span an earlier restore hid cannot restore the conversation.
+        """
+        row = await self._own(ctx, session_id)
+        org = ctx.org_id
+        checkpoints = self.runner.checkpoints
+        stored = await checkpoints.get(org, session_id, checkpoint_id)
+        if row.status not in ACCEPTS_MESSAGES:
+            raise InvalidTransition("a checkpoint is restored between turns")
+        if not await self.control.acquire(org, session_id):
+            raise InvalidTransition("the agent is working on this session")
+        try:
+            row = await self.control.load(org, session_id)
+            if row.status not in ACCEPTS_MESSAGES:
+                raise InvalidTransition("a checkpoint is restored between turns")
+            if scope != "files":
+                events = await self.runner._events(org, session_id)
+                ranges = await checkpoints.hidden_ranges(org, session_id, events)
+                if hidden(stored.boundary_seq, ranges):
+                    raise InvalidTransition("that part of the conversation was restored away")
+            if scope != "conversation":
+                workspaces = self.runner.d.workspaces
+                workspace = await workspaces.open(
+                    ctx, session_id, row.repository_id, row.snapshot_id
+                )
+                try:
+                    await workspaces.restore(workspace, stored.ref)
+                except CheckpointUnknown:
+                    raise InvalidTransition("the checkpoint is no longer in the sandbox") from None
+            async with transaction(self.factory) as s:
+                await self.log.append(
+                    s,
+                    org,
+                    session_id,
+                    "checkpoint.restored",
+                    {"checkpoint_id": checkpoint_id, "restore": scope},
+                )
+        finally:
+            await self.control.release(org, session_id)

@@ -3,6 +3,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -35,6 +36,13 @@ import {
   SIDEBAR_STEP,
   useWorkbenchLayout,
 } from "./useWorkbenchLayout";
+import { KeyboardShortcuts } from "./KeyboardShortcuts";
+import {
+  DEFAULT_BINDINGS,
+  KeybindingRegistry,
+  loadOverrides,
+  saveOverrides,
+} from "./keybindings";
 import { useWorkbenchKeys } from "./useWorkbenchKeys";
 import { useWorkbenchObserver } from "./useWorkbenchObserver";
 
@@ -53,8 +61,25 @@ interface Props {
   commands?: readonly Command[];
   /** Content for the explorer side bar, below the repository and snapshot. */
   explorer?: ReactNode;
+  /** The file pickers (Go to file, Go to symbol), supplied by the screen that knows the snapshot. */
+  renderPicker?: (kind: "file" | "symbol", onClose: () => void) => ReactNode;
+  /** A source file is open: enables Go to symbol. */
+  fileOpen?: boolean;
+  /** The Find in files view, shown as a bottom panel tab (Ctrl+Shift+F). */
+  search?: ReactNode;
+  /** Split the editor, or close the split (Ctrl+Backslash). */
+  onSplitEditor?: () => void;
   onSignOut?: () => void;
   signingOut?: boolean;
+  /** The agent: its panel (right side bar), its command log (bottom panel tab) and a status bar label. */
+  agent?: {
+    panel: ReactNode;
+    problems?: ReactNode;
+    evidence?: ReactNode;
+    terminal?: ReactNode;
+    log: ReactNode;
+    statusLabel: ReactNode;
+  };
 }
 const icons = {
   "workspace-home": LayoutDashboard,
@@ -156,8 +181,13 @@ function ShellContent({
   snapshotId,
   explorer,
   commands = [],
+  renderPicker,
+  fileOpen = false,
+  search,
+  onSplitEditor,
   onSignOut,
   signingOut,
+  agent,
 }: Props) {
   const [active, setActive] = useState(() =>
     window.location.hash.slice(1) in icons
@@ -190,14 +220,52 @@ function ShellContent({
   const { problems, output } = useWorkbenchObserver(mainRef);
   const theme = useTheme();
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [picker, setPicker] = useState<"file" | "symbol" | null>(null);
+  const [overrides, setOverrides] =
+    useState<Record<string, readonly string[]>>(loadOverrides);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const registry = useMemo(
+    () => new KeybindingRegistry(DEFAULT_BINDINGS, overrides),
+    [overrides],
+  );
+  const keyLabel = (id: string) => registry.display(id);
   useWorkbenchKeys(
     rootRef,
-    layout.toggleSidebar,
-    layout.sidebarVisible,
-    layout.togglePanel,
-    layout.panelVisible,
-    () => setPaletteOpen(true),
+    registry,
+    {
+      "view.toggleSidebar": layout.toggleSidebar,
+      "view.togglePanel": layout.togglePanel,
+      "view.toggleAgent": agent ? layout.toggleAgent : undefined,
+      "workbench.commandPalette": () => setPaletteOpen(true),
+      "settings.keyboard": () => setSettingsOpen(true),
+      "file.quickOpen": renderPicker ? () => setPicker("file") : undefined,
+      "search.find": search ? showSearch : undefined,
+      "view.terminal": agent?.terminal ? showTerminal : undefined,
+      "editor.split": fileOpen ? onSplitEditor : undefined,
+      "symbol.goto": renderPicker ? () => setPicker("symbol") : undefined,
+    },
+    {
+      sidebarVisible: layout.sidebarVisible,
+      panelVisible: layout.panelVisible,
+      agentAvailable: !!agent,
+      agentVisible: layout.agentVisible,
+      fileOpen,
+    },
   );
+  function showTerminal() {
+    layout.showPanel("terminal");
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLElement>("#panel-body .xterm-helper-textarea")
+        ?.focus(),
+    );
+  }
+  function showSearch() {
+    layout.showPanel("search");
+    requestAnimationFrame(() =>
+      document.getElementById("search-query")?.focus(),
+    );
+  }
   const paletteCommands: Command[] = [
     ...destinations
       .filter((d) => d.enabled)
@@ -210,13 +278,13 @@ function ShellContent({
     {
       id: "toggle-sidebar",
       title: "View: Toggle explorer",
-      shortcut: "Ctrl+B",
+      shortcut: keyLabel("view.toggleSidebar"),
       run: layout.toggleSidebar,
     },
     {
       id: "toggle-panel",
       title: "View: Toggle panel",
-      shortcut: "Ctrl+J",
+      shortcut: keyLabel("view.togglePanel"),
       run: layout.togglePanel,
     },
     {
@@ -228,6 +296,88 @@ function ShellContent({
       id: "show-output",
       title: "View: Show output",
       run: () => layout.showPanel("output"),
+    },
+    ...(agent
+      ? [
+          {
+            id: "toggle-agent",
+            title: "View: Toggle agent panel",
+            shortcut: keyLabel("view.toggleAgent"),
+            run: layout.toggleAgent,
+          },
+          {
+            id: "show-evidence",
+            title: "View: Show agent evidence",
+            run: () => layout.showPanel("evidence"),
+          },
+          {
+            id: "show-agent-log",
+            title: "View: Show agent log",
+            run: () => layout.showPanel("agent-log"),
+          },
+        ]
+      : []),
+    ...(renderPicker
+      ? [
+          {
+            id: "quick-open",
+            title: "Go to file…",
+            keywords: "open quick file",
+            shortcut: keyLabel("file.quickOpen"),
+            run: () => setPicker("file"),
+          },
+          ...(fileOpen
+            ? [
+                {
+                  id: "goto-symbol",
+                  title: "Go to symbol in file…",
+                  keywords: "outline function class",
+                  shortcut: keyLabel("symbol.goto"),
+                  run: () => setPicker("symbol"),
+                },
+              ]
+            : []),
+        ]
+      : []),
+    ...(fileOpen && onSplitEditor
+      ? [
+          {
+            id: "split-editor",
+            title: "View: Split editor",
+            keywords: "side by side group",
+            shortcut: keyLabel("editor.split"),
+            run: onSplitEditor,
+          },
+        ]
+      : []),
+    ...(agent?.terminal
+      ? [
+          {
+            id: "show-terminal",
+            title: "View: Show terminal",
+            keywords: "shell console",
+            shortcut: keyLabel("view.terminal"),
+            run: showTerminal,
+          },
+        ]
+      : []),
+    ...(search
+      ? [
+          {
+            id: "find-in-files",
+            title: "Search: Find in files",
+            keywords: "grep text lexical",
+            shortcut: keyLabel("search.find"),
+            run: showSearch,
+          },
+        ]
+      : []),
+    {
+      id: "keyboard-shortcuts",
+      title: "Preferences: Keyboard shortcuts",
+      keywords: "keybindings keys rebind",
+      shortcut: keyLabel("settings.keyboard"),
+      run: () => setSettingsOpen(true),
     },
     {
       id: "toggle-theme",
@@ -245,9 +395,12 @@ function ShellContent({
         className={styles.shell}
         data-workbench=""
         data-sidebar={layout.sidebarVisible ? "open" : "closed"}
+        data-agent={agent ? (layout.agentVisible ? "open" : "closed") : "none"}
         style={
           {
             "--workbench-sidebar": `${layout.sidebarWidth}px`,
+            "--workbench-agent-width":
+              agent && layout.agentVisible ? "380px" : "0px",
           } as React.CSSProperties
         }
       >
@@ -374,10 +527,59 @@ function ShellContent({
           >
             {children}
           </main>
-          {layout.panelVisible && (
+          {(layout.panelVisible || agent?.terminal) && (
             <BottomPanel
+              hidden={!layout.panelVisible}
               height={layout.panelHeight}
-              tab={layout.panelTab}
+              tab={
+                ((layout.panelTab === "agent-log" ||
+                  layout.panelTab === "evidence" ||
+                  layout.panelTab === "terminal") &&
+                  !agent) ||
+                (layout.panelTab === "search" && !search)
+                  ? "problems"
+                  : layout.panelTab
+              }
+              problemsExtra={agent?.problems}
+              extraTabs={[
+                ...(search
+                  ? [
+                      {
+                        id: "search" as const,
+                        label: "Search",
+                        content: search,
+                      },
+                    ]
+                  : []),
+                ...(agent?.terminal
+                  ? [
+                      {
+                        id: "terminal" as const,
+                        label: "Terminal",
+                        content: agent.terminal,
+                        keepMounted: true,
+                      },
+                    ]
+                  : []),
+                ...(agent?.evidence
+                  ? [
+                      {
+                        id: "evidence" as const,
+                        label: "Evidence",
+                        content: agent.evidence,
+                      },
+                    ]
+                  : []),
+                ...(agent
+                  ? [
+                      {
+                        id: "agent-log" as const,
+                        label: "Agent log",
+                        content: agent.log,
+                      },
+                    ]
+                  : []),
+              ]}
               problems={problems}
               output={output}
               onTab={layout.showPanel}
@@ -387,6 +589,16 @@ function ShellContent({
             />
           )}
         </div>
+        {agent && layout.agentVisible && (
+          <aside
+            className={styles.agent}
+            aria-label="Agent"
+            data-part="agent"
+            tabIndex={-1}
+          >
+            {agent.panel}
+          </aside>
+        )}
         <footer className={styles.footer} data-part="status" tabIndex={-1}>
           <span className={styles.statusItems}>
             <span>{sessionLabel}</span>
@@ -395,6 +607,18 @@ function ShellContent({
             {activeLabel && <span>{activeLabel}</span>}
           </span>
           <span className={styles.statusActions}>
+            {agent && (
+              <button
+                type="button"
+                onClick={
+                  layout.agentVisible ? layout.toggleAgent : layout.showAgent
+                }
+                aria-expanded={layout.agentVisible}
+                title={`Toggle agent panel (${keyLabel("view.toggleAgent")})`}
+              >
+                Agent: {agent.statusLabel}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => layout.showPanel("problems")}
@@ -406,7 +630,7 @@ function ShellContent({
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
-              title="Command palette (Ctrl+Shift+P)"
+              title={`Command palette (${keyLabel("workbench.commandPalette")})`}
             >
               Commands
             </button>
@@ -414,7 +638,7 @@ function ShellContent({
               type="button"
               onClick={layout.togglePanel}
               aria-expanded={layout.panelVisible}
-              title="Toggle panel (Ctrl+J)"
+              title={`Toggle panel (${keyLabel("view.togglePanel")})`}
             >
               Panel
             </button>
@@ -424,6 +648,22 @@ function ShellContent({
             </span>
           </span>
         </footer>
+        {picker &&
+          renderPicker?.(picker, () => {
+            setPicker(null);
+            requestAnimationFrame(() =>
+              document.getElementById("workspace-content")?.focus(),
+            );
+          })}
+        <KeyboardShortcuts
+          open={settingsOpen}
+          overrides={overrides}
+          onChange={(next) => {
+            setOverrides(next);
+            saveOverrides(next);
+          }}
+          onClose={() => setSettingsOpen(false)}
+        />
         <CommandPalette
           open={paletteOpen}
           commands={paletteCommands}

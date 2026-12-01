@@ -1,6 +1,14 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import type { KeybindingRegistry, KeyContext } from "./keybindings";
 
-const PARTS = ["activity", "sidebar", "editor", "panel", "status"] as const;
+const PARTS = [
+  "activity",
+  "sidebar",
+  "editor",
+  "agent",
+  "panel",
+  "status",
+] as const;
 export type WorkbenchPart = (typeof PARTS)[number];
 
 function editable(target: EventTarget | null): boolean {
@@ -31,89 +39,70 @@ export function focusPart(root: HTMLElement, part: WorkbenchPart) {
   (first ?? el).focus();
 }
 
+export interface WorkbenchKeyState {
+  sidebarVisible: boolean;
+  panelVisible: boolean;
+  agentAvailable: boolean;
+  agentVisible: boolean;
+  /** A source file is open (enables Go to symbol). */
+  fileOpen: boolean;
+}
+
+/** What each command does; the keys come from the registry. Missing handlers are simply not bound. */
+export type WorkbenchActions = Partial<Record<string, () => void>>;
+
 /**
- * Workbench shortcuts: Ctrl/Cmd+B toggles the explorer, F6 and Shift+F6 move between parts.
- * Typing in fields and dialogs is never intercepted.
+ * Workbench shortcuts, looked up in the keybinding registry (defaults plus the person's own keys).
+ * F6 and Shift+F6 move between parts. Typing in fields and dialogs is never intercepted.
  */
 export function useWorkbenchKeys(
   rootRef: { current: HTMLElement | null },
-  toggleSidebar: () => void,
-  sidebarVisible: boolean,
-  togglePanel: () => void,
-  panelVisible: boolean,
-  openPalette: () => void,
+  registry: KeybindingRegistry,
+  actions: WorkbenchActions,
+  state: WorkbenchKeyState,
 ) {
+  const actionsRef = useRef(actions);
+  const stateRef = useRef(state);
+  useEffect(() => {
+    actionsRef.current = actions;
+    stateRef.current = state;
+  });
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       const root = rootRef.current;
       if (!root) return;
-      if (
-        (event.ctrlKey || event.metaKey) &&
-        !event.shiftKey &&
-        !event.altKey &&
-        event.key.toLowerCase() === "b" &&
-        !editable(event.target)
-      ) {
-        event.preventDefault();
-        toggleSidebar();
-        return;
-      }
-      if (
-        ((event.ctrlKey || event.metaKey) &&
-          event.shiftKey &&
-          !event.altKey &&
-          event.key.toLowerCase() === "p") ||
-        event.key === "F1"
-      ) {
-        if (
-          event.target instanceof HTMLElement &&
-          event.target.closest("[role='dialog']")
-        )
-          return;
-        event.preventDefault();
-        openPalette();
-        return;
-      }
-      if (
-        (event.ctrlKey || event.metaKey) &&
-        !event.shiftKey &&
-        !event.altKey &&
-        event.key.toLowerCase() === "j" &&
-        !editable(event.target)
-      ) {
-        event.preventDefault();
-        togglePanel();
-        return;
-      }
-      if (event.key === "F6" && !event.ctrlKey && !event.metaKey) {
-        if (
-          event.target instanceof HTMLElement &&
-          event.target.closest("[role='dialog']")
-        )
-          return;
+      const current = stateRef.current;
+      const target = event.target;
+      const context: KeyContext = {
+        editable: editable(target),
+        dialog:
+          target instanceof HTMLElement &&
+          target.closest("[role='dialog']") !== null,
+        agent: current.agentAvailable,
+        file: current.fileOpen,
+      };
+      const id = registry.find(event, context);
+      if (!id) return;
+      if (id === "workbench.nextPart" || id === "workbench.previousPart") {
         const parts = PARTS.filter(
           (p) =>
-            (p !== "sidebar" || sidebarVisible) &&
-            (p !== "panel" || panelVisible),
+            (p !== "sidebar" || current.sidebarVisible) &&
+            (p !== "panel" || current.panelVisible) &&
+            (p !== "agent" || (current.agentAvailable && current.agentVisible)),
         );
         const now = currentPart(root);
         const index = now ? parts.indexOf(now) : -1;
-        const next =
-          parts[
-            (index + (event.shiftKey ? -1 : 1) + parts.length) % parts.length
-          ];
+        const step = id === "workbench.previousPart" ? -1 : 1;
         event.preventDefault();
-        focusPart(root, next);
+        focusPart(root, parts[(index + step + parts.length) % parts.length]);
+        return;
       }
+      const run = actionsRef.current[id];
+      if (!run) return;
+      event.preventDefault();
+      run();
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [
-    rootRef,
-    toggleSidebar,
-    sidebarVisible,
-    togglePanel,
-    panelVisible,
-    openPalette,
-  ]);
+  }, [rootRef, registry]);
 }

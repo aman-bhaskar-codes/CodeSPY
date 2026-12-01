@@ -10,6 +10,7 @@ runner can show the exact argv and ask before ``run``.
 """
 
 import asyncio
+import contextlib
 import re
 import shlex
 from collections.abc import Sequence
@@ -190,7 +191,8 @@ async def execute(
     """Run a plan once and stream its output. ``stop_stream_at`` hides what follows a marker."""
     request = ExecRequestV1(argv=plan.argv, cwd=plan.cwd, timeout_s=plan.timeout_s, env=plan.env)
     sink = OutputCoalescer(ctx.on_output) if ctx.on_output is not None else None
-    ticker = asyncio.create_task(_tick(sink)) if sink is not None else None
+    stop_ticking = asyncio.Event()
+    ticker = asyncio.create_task(_tick(sink, stop_ticking)) if sink is not None else None
     out: list[str] = []
     err: list[str] = []
     tail, streaming = "", True
@@ -213,7 +215,11 @@ async def execute(
             await sink.feed(chunk.kind, text)
     finally:
         if ticker is not None:
-            ticker.cancel()
+            # Ask the ticker to stop and let a flush it has begun finish: cancelling it while it
+            # writes a batch would drop that batch (the buffer is emptied before the write).
+            stop_ticking.set()
+            with contextlib.suppress(Exception):
+                await ticker
         if sink is not None:
             await sink.close()
     assert done is not None, "the sandbox always ends a command with an exit chunk"
@@ -228,10 +234,12 @@ async def execute(
     )
 
 
-async def _tick(sink: OutputCoalescer) -> None:
-    while True:
-        await asyncio.sleep(TICK_SECONDS)
-        await sink.flush_due()
+async def _tick(sink: OutputCoalescer, stop: asyncio.Event) -> None:
+    while not stop.is_set():
+        try:
+            await asyncio.wait_for(stop.wait(), TICK_SECONDS)
+        except TimeoutError:
+            await sink.flush_due()
 
 
 def _seconds(ms: int) -> str:
