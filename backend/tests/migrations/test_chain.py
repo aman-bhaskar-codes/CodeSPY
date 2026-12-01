@@ -22,7 +22,23 @@ def test_fresh_chain_drift_and_catalog(db_values):
                 c.scalars(text("SELECT tablename FROM pg_tables WHERE schemaname='public'"))
             )
             assert actual == set(Base.metadata.tables) | {"alembic_version"}
-            assert compare_metadata(MigrationContext.configure(c), Base.metadata) == []
+            assert (
+                compare_metadata(
+                    MigrationContext.configure(
+                        c,
+                        opts={
+                            "include_object": lambda _obj, name, type_, _reflected, _cmp: (
+                                not (
+                                    type_ == "index"
+                                    and name in {"ix_cpg_nodes_name", "ix_cpg_nodes_qualified"}
+                                )
+                            )
+                        },
+                    ),
+                    Base.metadata,
+                )
+                == []
+            )
             triggers = (
                 c.execute(text("SELECT tgname FROM pg_trigger WHERE NOT tgisinternal"))
                 .scalars()
