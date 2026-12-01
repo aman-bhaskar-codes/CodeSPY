@@ -26,6 +26,7 @@ def register_agent_admin_routes(
     json_body: Callable[..., Awaitable[Any]],
     audit: AuditLog,
     kill: KillSwitch,
+    on_engaged: Callable[[UUID], Awaitable[None]] | None = None,
 ) -> None:
     async def admin(request: Request, org_id: UUID, capability: Capability) -> UUID:
         user = await principal(request)
@@ -82,4 +83,6 @@ def register_agent_admin_routes(
         user = await admin(request, org_id, Capability.ORG_KILL_SWITCH)
         async with transaction(factory) as s:
             await kill.set(s, org_id, body.engaged, body.reason, user, audit)
+        if body.engaged and on_engaged is not None:
+            await on_engaged(org_id)  # running machines stop now, not at the next step
         return {"engaged": body.engaged, "reason": body.reason}

@@ -1,0 +1,22 @@
+diff --git a/build/gulpfile.reh.ts b/build/gulpfile.reh.ts
+index b1075fa4..350656ce 100644
+--- a/build/gulpfile.reh.ts
++++ b/build/gulpfile.reh.ts
+@@ -548,8 +548,7 @@ function prepareCopilotRipgrepShimTaskREH(platform: string, arch: string, destin
+ 				compileNativeExtensionsBuildTask,
+ 				task.task(`node-${platform}-${arch}`) as task.Task,
+ 				util.rimraf(path.join(BUILD_ROOT, destinationFolderName)),
+-				packageTask(type, platform, arch, sourceFolderName, destinationFolderName),
+-				prepareCopilotRipgrepShimTaskREH(platform, arch, destinationFolderName)
++				packageTask(type, platform, arch, sourceFolderName, destinationFolderName)
+ 			];
+ 
+ 			if (platform === 'win32') {
+@@ -564,7 +563,6 @@ function prepareCopilotRipgrepShimTaskREH(platform: string, arch: string, destin
+ 				compileApiProposalNamesTask,
+ 				cleanExtensionsBuildTask,
+ 				compileNonNativeExtensionsBuildTask,
+-				compileCopilotExtensionBuildTask,
+ 				compileExtensionMediaBuildTask,
+ 				writeISODate('out-build'),
+ 				minified ? esbuildBundleMinTask : esbuildBundleTask,

@@ -126,6 +126,21 @@ ROUTE_CAPABILITIES: Mapping[tuple[str, str], Capability | Access] = {
     ("GET", "/api/v1/agent-sessions/{session_id}/state"): Capability.REPO_READ,
     ("GET", "/api/v1/agent-sessions/{session_id}/stream"): Capability.REPO_READ,
     ("WS", "/api/v1/agent-sessions/{session_id}/terminal"): Capability.AGENT_TERMINAL,
+    ("GET", "/api/v1/agent-sessions/{session_id}/remote-status"): Capability.AGENT_TERMINAL,
+    ("GET", "/api/v1/agent-sessions/{session_id}/processes"): Capability.AGENT_TERMINAL,
+    ("POST", "/api/v1/agent-sessions/{session_id}/processes/{pid}/kill"): Capability.AGENT_TERMINAL,
+    (
+        "GET",
+        "/api/v1/agent-sessions/{session_id}/remote/{version}/{path:path}",
+    ): Capability.AGENT_TERMINAL,
+    (
+        "POST",
+        "/api/v1/agent-sessions/{session_id}/remote/{version}/{path:path}",
+    ): Capability.AGENT_TERMINAL,
+    (
+        "WS",
+        "/api/v1/agent-sessions/{session_id}/remote/{version}/{path:path}",
+    ): Capability.AGENT_TERMINAL,
     ("GET", "/api/v1/architecture-report-templates"): Access.AUTHENTICATED,
     ("GET", "/api/v1/auth/github/callback"): Access.PUBLIC,
     ("GET", "/api/v1/auth/github/start"): Access.PUBLIC,

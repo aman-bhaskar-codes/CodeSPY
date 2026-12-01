@@ -22,9 +22,11 @@ from uuid import uuid4
 from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.adapters.sandbox.devcontainer import DevContainerSandbox, DevContainerTargets
 from app.adapters.sandbox.docker import DockerSandbox
 from app.contracts.workspace import SnapshotRefV1
 from app.ports.agent_model import AgentModelPort
+from app.ports.remote import RemoteTargets
 from app.ports.sandbox import SandboxPort
 from app.ports.source_reader import SourceReaderPort
 from app.services.agent.approvals import ApprovalService
@@ -61,6 +63,13 @@ class AgentRuntimeSettings:
     retention: AgentRetention = field(default_factory=AgentRetention)
     #: Offer the graph tools and their prompt (``AGENT_KNOWLEDGE_GRAPH=1``); off until measured.
     knowledge_graph: bool = False
+    #: ``per_command`` starts a container for each command; ``dev_container`` keeps one per session
+    #: (``AGENT_SANDBOX_MODE=dev_container``, DE-1) so a person's processes outlive a command.
+    sandbox_mode: Literal["per_command", "dev_container"] = "per_command"
+    #: The extracted VS Code server build (``AGENT_VSCODE_SERVER_DIR``) and the command that
+    #: starts it inside the container; with a server, the session gateway can reach one (DE-2).
+    vscode_server_dir: Path | None = None
+    vscode_server_command: tuple[str, ...] = ("/opt/vscode-server/bin/code-server-oss",)
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "AgentRuntimeSettings":
@@ -77,6 +86,15 @@ class AgentRuntimeSettings:
         root = env.get("AGENT_SANDBOX_ROOT", "")
         if not root or not Path(root).is_absolute():
             raise SettingsError("AGENT_SANDBOX_ROOT must be an absolute path")
+        mode = env.get("AGENT_SANDBOX_MODE", "per_command")
+        if mode not in ("per_command", "dev_container"):
+            raise SettingsError("AGENT_SANDBOX_MODE must be per_command or dev_container")
+        server_dir = env.get("AGENT_VSCODE_SERVER_DIR", "")
+        if server_dir and (mode != "dev_container" or not Path(server_dir).is_absolute()):
+            raise SettingsError(
+                "AGENT_VSCODE_SERVER_DIR needs AGENT_SANDBOX_MODE=dev_container "
+                "and an absolute path"
+            )
         model = env.get("AGENT_MODEL", "gemini")
         if model not in ("gemini", "scripted"):
             raise SettingsError("AGENT_MODEL must be gemini or scripted")
@@ -116,6 +134,13 @@ class AgentRuntimeSettings:
             limits=limits,
             retention=retention,
             knowledge_graph=env.get("AGENT_KNOWLEDGE_GRAPH") == "1",
+            sandbox_mode=mode,  # type: ignore[arg-type]
+            vscode_server_dir=Path(server_dir) if server_dir else None,
+            vscode_server_command=tuple(
+                env.get(
+                    "AGENT_VSCODE_SERVER_COMMAND", "/opt/vscode-server/bin/code-server-oss"
+                ).split()
+            ),
         )
 
 
@@ -126,6 +151,8 @@ class AgentRuntime:
     scheduler: LocalScheduler
     deps: AgentDeps
     retention: RetentionService
+    #: How the gateway reaches a session's VS Code server (None without a dev container and server).
+    remote_targets: RemoteTargets | None = None
 
     async def aclose(self) -> None:
         await self.scheduler.aclose()
@@ -164,12 +191,22 @@ def build_agent_runtime(
     limits = LimitService(worker_factory, settings.limits, UsageRecorder())
     if sandbox is None:
         settings.sandbox_root.mkdir(parents=True, exist_ok=True, mode=0o700)
-        sandbox = DockerSandbox(
+        sandbox_class = (
+            DevContainerSandbox if settings.sandbox_mode == "dev_container" else DockerSandbox
+        )
+        extra: dict[str, object] = {}
+        if settings.sandbox_mode == "dev_container":
+            extra = {
+                "server_dir": settings.vscode_server_dir,
+                "server_command": settings.vscode_server_command,
+            }
+        sandbox = sandbox_class(
             settings.sandbox_root,
             AdmittedSnapshotFiles(worker_factory, reader),
             image=settings.sandbox_image,
             allowed_images=frozenset({settings.sandbox_image}),
             marker=uuid4().hex,
+            **extra,  # type: ignore[arg-type]
         )
     journal = AgentJournal(worker_factory, JournalCipher(hashlib.sha256(key + b"journal").digest()))
     approvals = ApprovalService(worker_factory, log, audit)
@@ -218,5 +255,10 @@ def build_agent_runtime(
         deps,
         RetentionService(
             worker_factory, settings.retention, limits=deps.limits, journal=deps.journal
+        ),
+        remote_targets=(
+            DevContainerTargets(sandbox)
+            if isinstance(sandbox, DevContainerSandbox) and settings.vscode_server_dir
+            else None
         ),
     )

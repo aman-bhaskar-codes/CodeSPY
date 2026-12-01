@@ -178,6 +178,7 @@ async def test_a_route_that_writes_through_the_repository_checks_declares_a_writ
         C.AGENT_COMMAND,
         C.AGENT_APPROVE,
         C.AGENT_EDIT_FILES,
+        C.AGENT_TERMINAL,  # a shell and the dev-environment gateway both change the workspace
     }
     mismatched = []
     for route in app.routes:

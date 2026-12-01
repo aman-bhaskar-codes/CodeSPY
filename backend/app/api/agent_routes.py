@@ -7,6 +7,8 @@ from uuid import UUID, uuid4
 from app.api.agent_admin_routes import register_agent_admin_routes
 from app.api.agent_fs_routes import register_fs_routes
 from app.api.preferences_routes import register_preferences_routes
+from app.api.process_routes import register_process_routes
+from app.api.remote_gateway import register_remote_gateway
 from app.api.terminal_route import register_terminal_route
 from app.api.usage_routes import register_usage_routes
 from app.contracts.agent_session import (
@@ -21,12 +23,15 @@ from app.contracts.agent_session import (
     AgentSessionCreateRequestV1,
     AgentSessionListV1,
 )
+from app.db.transaction import transaction
 from app.domain.scope import TenantContext
 from app.models.agent_tables import agent_sessions
+from app.ports.remote import NoRemoteTargets, RemoteTargets
 from app.services.agent.commands import AgentCommands
 from app.services.agent.event_log import AgentEventLog, Waiter, tail
 from app.services.agent.files import FileError, FileSaveConflict, WorkspaceFiles
 from app.services.agent.fs import WorkspaceFs
+from app.services.agent.processes import ProcessService
 from app.services.agent.sessions import AgentSessionService
 from app.services.agent.terminal import TerminalService
 from fastapi import FastAPI, HTTPException, Request
@@ -65,6 +70,7 @@ def register_agent_routes(
     commands: AgentCommands | None = None,
     principal: Callable[[Request], Awaitable[UUID]] | None = None,
     origin: str | None = None,
+    remote_targets: RemoteTargets | None = None,
 ) -> AgentSessionService:
     service = AgentSessionService(
         factory,
@@ -207,6 +213,12 @@ def register_agent_routes(
             json_body=json_body,
         )
         deps = commands.runner.d
+
+        async def stop_org_machines(org_id: UUID) -> None:
+            stop = getattr(deps.workspaces.sandbox, "stop_org", None)
+            if stop is not None:
+                await stop(org_id)
+
         if principal is not None and deps.audit is not None and deps.kill is not None:
             register_agent_admin_routes(
                 app,
@@ -215,6 +227,7 @@ def register_agent_routes(
                 json_body=json_body,
                 audit=deps.audit,
                 kill=deps.kill,
+                on_engaged=stop_org_machines,
             )
         if principal is not None:
             register_usage_routes(app, factory=factory, principal=principal)
@@ -226,6 +239,32 @@ def register_agent_routes(
             TerminalService(commands),
             resource_context=resource_context,
             origin=origin,
+        )
+        register_process_routes(app, ProcessService(commands), resource_context=resource_context)
+        gateway_audit = deps.audit
+
+        async def audit_remote(
+            kind: str, ctx: TenantContext, session_id: UUID, subject: str, detail: dict[str, Any]
+        ) -> None:
+            if gateway_audit is None:
+                return
+            async with transaction(factory) as s:
+                await gateway_audit.append(
+                    s,
+                    ctx.org_id,
+                    kind,
+                    subject,
+                    detail,
+                    session_id=session_id,
+                    principal_id=ctx.principal_id,
+                )
+
+        register_remote_gateway(
+            app,
+            remote_targets or NoRemoteTargets(),
+            resource_context=resource_context,
+            origin=origin,
+            audit=audit_remote,
         )
 
         def refused(status: int, code: str, **extra: Any) -> JSONResponse:

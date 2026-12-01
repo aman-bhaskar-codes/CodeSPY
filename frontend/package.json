@@ -67,6 +67,7 @@
     "@codingame/monaco-vscode-preferences-service-override": "40.1.1",
     "@codingame/monaco-vscode-python-default-extension": "40.1.1",
     "@codingame/monaco-vscode-quickaccess-service-override": "40.1.1",
+    "@codingame/monaco-vscode-remote-agent-service-override": "40.1.1",
     "@codingame/monaco-vscode-ruby-default-extension": "40.1.1",
     "@codingame/monaco-vscode-rust-default-extension": "40.1.1",
     "@codingame/monaco-vscode-scm-service-override": "40.1.1",
