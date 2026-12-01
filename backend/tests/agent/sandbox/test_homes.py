@@ -1,4 +1,4 @@
-# ruff: noqa: E501, S603, S607, ASYNC240
+# ruff: noqa: E501, ASYNC240
 """A person's home between sessions (DE-6): the store without Docker, and dev containers that mount it (opt in with CODESPY_SANDBOX_IMAGE)."""
 
 import io
