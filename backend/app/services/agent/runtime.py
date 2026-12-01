@@ -70,6 +70,9 @@ class AgentRuntimeSettings:
     #: starts it inside the container; with a server, the session gateway can reach one (DE-2).
     vscode_server_dir: Path | None = None
     vscode_server_command: tuple[str, ...] = ("/opt/vscode-server/bin/code-server-oss",)
+    #: Make each session's workspace a real Git working tree (``AGENT_SANDBOX_GIT=1``;
+    #: dev-container mode and an image with git): GH-1.
+    sandbox_git: bool = False
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "AgentRuntimeSettings":
@@ -89,6 +92,8 @@ class AgentRuntimeSettings:
         mode = env.get("AGENT_SANDBOX_MODE", "per_command")
         if mode not in ("per_command", "dev_container"):
             raise SettingsError("AGENT_SANDBOX_MODE must be per_command or dev_container")
+        if env.get("AGENT_SANDBOX_GIT") == "1" and mode != "dev_container":
+            raise SettingsError("AGENT_SANDBOX_GIT needs AGENT_SANDBOX_MODE=dev_container")
         server_dir = env.get("AGENT_VSCODE_SERVER_DIR", "")
         if server_dir and (mode != "dev_container" or not Path(server_dir).is_absolute()):
             raise SettingsError(
@@ -135,6 +140,7 @@ class AgentRuntimeSettings:
             retention=retention,
             knowledge_graph=env.get("AGENT_KNOWLEDGE_GRAPH") == "1",
             sandbox_mode=mode,  # type: ignore[arg-type]
+            sandbox_git=env.get("AGENT_SANDBOX_GIT") == "1",
             vscode_server_dir=Path(server_dir) if server_dir else None,
             vscode_server_command=tuple(
                 env.get(
@@ -199,6 +205,7 @@ def build_agent_runtime(
             extra = {
                 "server_dir": settings.vscode_server_dir,
                 "server_command": settings.vscode_server_command,
+                "git": settings.sandbox_git,
             }
         sandbox = sandbox_class(
             settings.sandbox_root,

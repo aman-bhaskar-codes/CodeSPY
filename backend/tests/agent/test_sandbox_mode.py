@@ -23,3 +23,18 @@ def test_a_dev_container_per_session_is_chosen_by_name():
 def test_an_unknown_sandbox_mode_is_refused():
     with pytest.raises(SettingsError):
         AgentRuntimeSettings.from_env({**BASE, "AGENT_SANDBOX_MODE": "vm"})
+
+
+def test_a_git_workspace_needs_the_dev_container_mode():
+    assert (
+        AgentRuntimeSettings.from_env(
+            {**BASE, "AGENT_SANDBOX_MODE": "dev_container", "AGENT_SANDBOX_GIT": "1"}
+        ).sandbox_git
+        is True
+    )
+    assert (
+        AgentRuntimeSettings.from_env({**BASE, "AGENT_SANDBOX_MODE": "dev_container"}).sandbox_git
+        is False
+    )
+    with pytest.raises(SettingsError):
+        AgentRuntimeSettings.from_env({**BASE, "AGENT_SANDBOX_GIT": "1"})

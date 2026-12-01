@@ -2,6 +2,7 @@
   "file_access_modules": {
     "app/adapters/sandbox/docker.py": 5,
     "app/adapters/sandbox/exec_bridge.py": 1,
+    "app/adapters/sandbox/git_credential_helper.py": 1,
     "app/adapters/sandbox/homes.py": 3,
     "app/adapters/sandbox/hosttree.py": 18,
     "app/adapters/storage/local.py": 7,
@@ -29,6 +30,7 @@
     "app/services/agent/commands.py": 1,
     "app/services/agent/files.py": 2,
     "app/services/agent/fs.py": 1,
+    "app/services/agent/network.py": 1,
     "app/services/agent/processes.py": 1,
     "app/services/agent/runner.py": 2,
     "app/services/agent/terminal.py": 1,
@@ -104,6 +106,10 @@
     },
     {
       "file": "app/adapters/sandbox/exec_bridge.py",
+      "what": "calls asyncio.create_subprocess_exec"
+    },
+    {
+      "file": "app/adapters/sandbox/git_credentials.py",
       "what": "calls asyncio.create_subprocess_exec"
     },
     {
@@ -327,6 +333,20 @@
       "mutation": true,
       "mutation_guard": "session+origin+csrf",
       "path": "/api/v1/agent-sessions/{session_id}/mode"
+    },
+    {
+      "capability": "agent_terminal",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/agent-sessions/{session_id}/network"
+    },
+    {
+      "capability": "agent_terminal",
+      "method": "PUT",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/agent-sessions/{session_id}/network"
     },
     {
       "capability": "agent_approve",
