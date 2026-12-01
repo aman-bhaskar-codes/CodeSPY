@@ -92,8 +92,8 @@ test("a failing test run appears in the Problems panel, and a later passing run 
     .getByText(/1 failed|1 test failed|failed/)
     .first()
     .waitFor({ timeout: 30_000 });
-  await page.locator('a[aria-label^="Toggle Panel"]').click();
-  await page.getByRole("tab", { name: /Problems/ }).click();
+  // the agent's commands now open terminals, which may already show the panel: focus the Problems view by command, not by toggling
+  await runCommand(page, "Problems: Focus on Problems View");
   await expect(page.locator("#workbench\\.parts\\.panel")).toContainText(
     "test_token_lifetime",
     { timeout: 15_000 },

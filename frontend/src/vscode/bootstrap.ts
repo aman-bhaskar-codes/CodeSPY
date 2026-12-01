@@ -42,6 +42,7 @@ import {
 import { BASE_SCHEME, registerSessionFileSystems } from "./providers/realFs";
 import { startAgentDiagnostics } from "./diagnostics/agentDiagnostics";
 import { startSourceControl } from "./scm/sourceControl";
+import { startAgentTerminals } from "./terminal/agentTerminals";
 import { startCheckpointTimeline } from "./timeline/timelineProvider";
 import { sessionFromLocation } from "./providers/sessionLocation";
 import { api } from "../api/client";
@@ -188,6 +189,7 @@ async function start(container: HTMLElement, options: { chat?: boolean }) {
   if (named) {
     startSessionConnector(named.sessionId);
     startAgentDiagnostics(named.sessionId, WORKSPACE_SCHEME);
+    await startAgentTerminals(named.sessionId);
     await startCheckpointTimeline(named.sessionId, WORKSPACE_SCHEME);
   }
   if (sessionFs)
