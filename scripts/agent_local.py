@@ -22,29 +22,28 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT))
 
-import uvicorn  # noqa: E402
-from app.adapters.storage.local import LocalObjectStore  # noqa: E402
-from app.api.application import ApiSettings, ApplicationPorts, create_app  # noqa: E402
-from app.contracts.persistence import RepositoryCreate  # noqa: E402
-from app.models.phase2_tables import PHASE2_TABLES  # noqa: E402
-from app.repositories.identity_repository import IdentityRepository  # noqa: E402
-from app.repositories.repository_repository import RepositoryRepository  # noqa: E402
-from app.services.agent.local_runtime import build_local_agent  # noqa: E402
-from app.services.agent.retention import RetentionService  # noqa: E402
-from sqlalchemy import insert, text  # noqa: E402
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine  # noqa: E402
+import uvicorn
+from app.adapters.storage.local import LocalObjectStore
+from app.api.application import ApiSettings, ApplicationPorts, create_app
+from app.contracts.persistence import RepositoryCreate
+from app.models.phase2_tables import PHASE2_TABLES
+from app.repositories.identity_repository import IdentityRepository
+from app.repositories.repository_repository import RepositoryRepository
+from app.services.agent.local_runtime import build_local_agent
+from app.services.agent.retention import RetentionService
+from sqlalchemy import insert, text
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from scripts import phase2_db as harness  # noqa: E402
-from scripts.phase2_local import seed_demo_snapshot  # noqa: E402
+from scripts import phase2_db as harness
+from scripts.phase2_local import seed_demo_snapshot
 
 
 def agent_model(kind: str):
     """The scripted demo model, or Gemini with the owner's own key (never read from any file here)."""
     if kind == "scripted":
         return None
-    from pydantic import SecretStr
-
     from app.adapters.model.gemini_agent import DEFAULT_MODELS, GeminiAgentModel
+    from pydantic import SecretStr
 
     if os.environ.get("CODESPY_LIVE_GEMINI") != "1":
         raise SystemExit(
@@ -71,11 +70,16 @@ async def run(args: argparse.Namespace) -> None:
 
     def factory(role: str, field: str):
         engine = create_async_engine(
-            harness.url(values, database, role, values[field], driver="postgresql+asyncpg"),
+            harness.url(
+                values, database, role, values[field], driver="postgresql+asyncpg"
+            ),
             pool_size=5,
             max_overflow=0,
             hide_parameters=True,
-            connect_args={"command_timeout": 20, "server_settings": {"timezone": "UTC"}},
+            connect_args={
+                "command_timeout": 20,
+                "server_settings": {"timezone": "UTC"},
+            },
         )
         engines.append(engine)
         return async_sessionmaker(engine, expire_on_commit=False)
@@ -85,7 +89,9 @@ async def run(args: argparse.Namespace) -> None:
         harness.grant_app(values, database)
         bootstrap = factory("p2_migration", "CODESPY_TEST_MIGRATION_PASSWORD")
         async with bootstrap.begin() as session:
-            ctx = await IdentityRepository(session).create_fixture("agent-" + uuid4().hex[:12])
+            ctx = await IdentityRepository(session).create_fixture(
+                "agent-" + uuid4().hex[:12]
+            )
             repo = await RepositoryRepository(session).create(
                 ctx,
                 RepositoryCreate(
@@ -94,7 +100,9 @@ async def run(args: argparse.Namespace) -> None:
                     source_kind="archive",
                 ),
             )
-            await session.execute(insert(PHASE2_TABLES["org_work_limits"]).values(org_id=ctx.org_id))
+            await session.execute(
+                insert(PHASE2_TABLES["org_work_limits"]).values(org_id=ctx.org_id)
+            )
             await session.execute(
                 insert(PHASE2_TABLES["repository_grants"]).values(
                     org_id=ctx.org_id,
@@ -104,7 +112,9 @@ async def run(args: argparse.Namespace) -> None:
                 )
             )
         repository_id, snapshot_id = await seed_demo_snapshot(bootstrap, ctx, repo.id)
-        ids = f"CODESPY_E2E_REPOSITORY={repository_id} CODESPY_E2E_SNAPSHOT={snapshot_id}"
+        ids = (
+            f"CODESPY_E2E_REPOSITORY={repository_id} CODESPY_E2E_SNAPSHOT={snapshot_id}"
+        )
         print(ids, flush=True)
         if args.ids_out:
             args.ids_out.write_text(ids + "\n")
@@ -133,12 +143,19 @@ async def run(args: argparse.Namespace) -> None:
             await ready()
             print("The agent-only API is ready.")
             return
-        print("API: http://127.0.0.1:8000 · frontend: npm --prefix frontend run dev", flush=True)
+        print(
+            "API: http://127.0.0.1:8000 · frontend: npm --prefix frontend run dev",
+            flush=True,
+        )
         retention = asyncio.create_task(RetentionService(broker).run_forever())
         try:
             await uvicorn.Server(
                 uvicorn.Config(
-                    app, host="127.0.0.1", port=8000, access_log=False, proxy_headers=False
+                    app,
+                    host="127.0.0.1",
+                    port=8000,
+                    access_log=False,
+                    proxy_headers=False,
                 )
             ).serve()
         finally:

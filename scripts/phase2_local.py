@@ -48,8 +48,8 @@ from app.repositories.repository_repository import RepositoryRepository
 from app.services.agent.local_runtime import DEMO_FILES, build_local_agent
 from app.services.ast_finalization import AstFactsFinalizer
 from app.services.github_acquisition import GitHubAcquisitionService
-from app.services.persistence import PersistenceService
 from app.services.job_finalization import JobFinalizer
+from app.services.persistence import PersistenceService
 from app.services.structural_finalization import StructuralFinalizer
 from app.workers.cleanup import CleanupWorker
 from app.workers.consumer import JobConsumer
@@ -271,11 +271,7 @@ async def run(args: argparse.Namespace) -> None:
 
         # Opt-in: a scripted agent over a demo workspace (no model provider, no container runtime),
         # so the agent panel can be exercised end to end. Never part of a deployed API.
-        local_agent = (
-            build_local_agent(broker)
-            if scripted
-            else None
-        )
+        local_agent = build_local_agent(broker) if scripted else None
         app = create_app(
             ApiSettings(
                 origin="http://127.0.0.1:5173",
