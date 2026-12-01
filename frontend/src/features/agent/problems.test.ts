@@ -98,3 +98,25 @@ it("lists failing tests with their place, contradicted claims, failed tools, err
   expect(problems[1]).toMatchObject({ path: "auth.py", line: 3 });
   expect(problems[2]?.message).toBe("run_tests timed out");
 });
+
+it("counts only the latest test run of a runner: a failure a later run no longer shows is fixed", () => {
+  const run = (id: string, failed: number) => ({
+    toolCallId: id,
+    runner: "pytest",
+    passed: 3 - failed,
+    failed,
+    skipped: 0,
+    turn: 1,
+    failures: failed
+      ? [{ name: "test_a", file: "tests/a.py", line: 7, message: "boom" }]
+      : [],
+  });
+  const failing = view({ tests: { t1: run("t1", 1) } });
+  expect(agentProblems(failing).map((p) => p.kind)).toEqual(["test"]);
+  const fixed = view({ tests: { t1: run("t1", 1), t2: run("t2", 0) } });
+  expect(agentProblems(fixed)).toEqual([]);
+  const other = view({
+    tests: { t1: run("t1", 1), t2: { ...run("t2", 0), runner: "jest" } },
+  });
+  expect(agentProblems(other).map((p) => p.kind)).toEqual(["test"]); // another runner does not clear pytest's failure
+});

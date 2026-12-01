@@ -27,7 +27,10 @@ export function agentProblems(
 ): AgentProblem[] {
   if (!view) return [];
   const out: AgentProblem[] = [];
-  for (const test of Object.values(view.tests))
+  // A run supersedes the earlier ones of the same runner: a failure that a later run no longer shows is fixed, not outstanding.
+  const latest = new Map<string, (typeof view.tests)[string]>();
+  for (const test of Object.values(view.tests)) latest.set(test.runner, test);
+  for (const test of latest.values())
     for (const f of test.failures)
       out.push({
         id: `test:${test.toolCallId}:${f.file}:${f.line}:${f.name}`,

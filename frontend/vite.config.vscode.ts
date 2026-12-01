@@ -35,8 +35,26 @@ const stubMonacoSetup: Plugin = {
   },
 };
 
+/**
+ * Dev only: `/__reset-session` clears the local sign-in cookies. A local API (scripts/agent_local.py) starts with a new
+ * database each run, so the cookie from the last run is refused with 401 and the browser cannot clear an HttpOnly cookie.
+ */
+const resetLocalSession: Plugin = {
+  name: "dev-reset-local-session",
+  configureServer(server) {
+    server.middlewares.use("/__reset-session", (_request, response) => {
+      response.setHeader("Set-Cookie", [
+        "codespy_dev=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax",
+        "codespy_dev_csrf=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax",
+      ]);
+      response.statusCode = 204;
+      response.end();
+    });
+  },
+};
+
 export default defineConfig({
-  plugins: [inlineVscodeCss, stubMonacoSetup, react()],
+  plugins: [inlineVscodeCss, stubMonacoSetup, resetLocalSession, react()],
   build: {
     target: "esnext",
     // Small assets stay files: the workbench fetches its extension manifests and grammars, and a data: URL
@@ -70,6 +88,13 @@ export default defineConfig({
       "marked",
     ],
   },
-  server: { host: "127.0.0.1", port: 5200, strictPort: true },
+  server: {
+    host: "127.0.0.1",
+    port: 5200,
+    strictPort: true,
+    // Against a local API (scripts/agent_local.py, which allows the origin http://127.0.0.1:5173: start this server
+    // with --port 5173). The tests use the fixture and never call it.
+    proxy: { "/api": { target: "http://127.0.0.1:8000", ws: true } },
+  },
   preview: { host: "127.0.0.1", port: 5201, strictPort: true },
 });

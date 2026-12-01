@@ -34,14 +34,14 @@ from app.ports.agent_model import (
     TextDelta,
     ToolCallRequested,
 )
-from app.ports.sandbox import SnapshotFilesPort
+from app.ports.sandbox import SnapshotFilesPort, content_hash
 from app.services.agent.approvals import ApprovalService
 from app.services.agent.audit import AuditLog, KillSwitch
 from app.services.agent.commands import AgentCommands
-from app.services.agent.control import SessionControl
+from app.services.agent.control import SessionControl, SessionRow
 from app.services.agent.event_log import AgentEventLog, EventCipher
 from app.services.agent.journal import AgentJournal, JournalCipher
-from app.services.agent.limits import LimitService
+from app.services.agent.limits import AgentLimits, Bucket, LimitService
 from app.services.agent.policy import PolicyV1
 from app.services.agent.runner import AgentDeps, SessionRunner
 from app.services.agent.tools.runners import REPORT_MARKER
@@ -233,8 +233,31 @@ def _junit(failing: bool) -> str:
     return f'<testsuites><testsuite tests="{tests}" failures="{failures}" time="0.03">{cases}</testsuite></testsuites>'
 
 
+def _grep(request: ExecRequestV1, files: Mapping[str, bytes]) -> ScriptedExec:
+    """The demo's stand-in for ``grep -rnIHZ [-E|-F] [-i] [-w] -e PATTERN -- .`` over the workspace files."""
+    argv = request.argv
+    pattern = argv[argv.index("-e") + 1] if "-e" in argv else ""
+    source = pattern if "-E" in argv else re.escape(pattern)
+    if "-w" in argv:
+        source = rf"\b(?:{source})\b"
+    try:
+        compiled = re.compile(source, re.IGNORECASE if "-i" in argv else 0)
+    except re.error:
+        return ScriptedExec(stderr="grep: invalid regular expression\n", exit_code=2)
+    lines: list[str] = []
+    for path in sorted(files):
+        if path.split("/", 1)[0] == ".git" or b"\x00" in files[path]:
+            continue
+        for number, text in enumerate(files[path].decode("utf-8", "replace").split("\n"), 1):
+            if compiled.search(text):
+                lines.append(f"./{path}\x00{number}:{text}\n")
+    return ScriptedExec(stdout="".join(lines), exit_code=0 if lines else 1)
+
+
 def _run(request: ExecRequestV1, files: Mapping[str, bytes]) -> ScriptedExec:
     """The demo's "tests": they fail while the lifetime is off by one, and pass once the files are fixed."""
+    if request.argv[0] == "grep":
+        return _grep(request, files)
     failing = b"base - 1" in files.get(TOKENS_FILE, b"")
     tally = "1 failed, 2 passed" if failing else "3 passed"
     return ScriptedExec(
@@ -274,6 +297,25 @@ class LocalScheduler:
         await asyncio.gather(*self._tasks, return_exceptions=True)
 
 
+class _SnapshotBase:
+    """The base files of a session over the demo's snapshot port: what the workspace started from."""
+
+    def __init__(self, snapshots: SnapshotFilesPort, ref: SnapshotRefV1) -> None:
+        self._snapshots, self._ref = snapshots, ref
+        self._files: dict[str, bytes] | None = None
+
+    async def _load(self) -> dict[str, bytes]:
+        if self._files is None:
+            self._files = {p: d async for p, d in self._snapshots.files(self._ref)}
+        return self._files
+
+    async def hashes(self) -> Mapping[str, str]:
+        return {p: content_hash(d) for p, d in (await self._load()).items()}
+
+    async def read(self, path: str) -> bytes | None:
+        return (await self._load()).get(path)
+
+
 @dataclass
 class LocalAgent:
     commands: AgentCommands
@@ -308,6 +350,14 @@ def build_local_agent(
     kill = KillSwitch(factory)
     approvals = ApprovalService(factory, log, audit)
     workspaces = WorkspaceService(factory, sandbox, image="local-demo", log=log)
+    source = snapshots or DemoSnapshots()
+
+    async def base_files(row: SessionRow) -> _SnapshotBase:
+        ref = SnapshotRefV1(
+            org_id=row.org_id, repository_id=row.repository_id, snapshot_id=row.snapshot_id
+        )
+        return _SnapshotBase(source, ref)
+
     deps = AgentDeps(
         factory,
         log,
@@ -317,10 +367,17 @@ def build_local_agent(
         model or DemoAgentModel(),
         sandbox,
         workspaces,
+        base_files=base_files,
         policy=policy or PolicyV1(),
         kill=kill,
         audit=audit,
-        limits=LimitService(factory, usage=UsageRecorder()),
+        limits=LimitService(
+            factory,
+            # The local demo is for one person trying things (and for the connected browser specs, which open a
+            # session each), so the hourly allowances are generous. The production defaults are unchanged.
+            limits=AgentLimits(session=Bucket(1000, 1.0), terminal=Bucket(1000, 1.0)),
+            usage=UsageRecorder(),
+        ),
     )
     runner = SessionRunner(deps)
     scheduler = LocalScheduler(runner)

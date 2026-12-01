@@ -26,6 +26,7 @@
     "app/scanners/source.py": 1,
     "app/services/agent/commands.py": 1,
     "app/services/agent/files.py": 2,
+    "app/services/agent/fs.py": 1,
     "app/services/agent/runner.py": 2,
     "app/services/agent/terminal.py": 1,
     "app/services/agent/tools/edit_tools.py": 6,
@@ -212,6 +213,90 @@
       "path": "/api/v1/agent-sessions/{session_id}/files"
     },
     {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/agent-sessions/{session_id}/fs/base"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/agent-sessions/{session_id}/fs/changes"
+    },
+    {
+      "capability": "agent_edit_files",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/agent-sessions/{session_id}/fs/copy"
+    },
+    {
+      "capability": "agent_edit_files",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/agent-sessions/{session_id}/fs/delete"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/agent-sessions/{session_id}/fs/dir"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/agent-sessions/{session_id}/fs/file"
+    },
+    {
+      "capability": "agent_edit_files",
+      "method": "PUT",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/agent-sessions/{session_id}/fs/file"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/agent-sessions/{session_id}/fs/files"
+    },
+    {
+      "capability": "agent_edit_files",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/agent-sessions/{session_id}/fs/mkdir"
+    },
+    {
+      "capability": "agent_edit_files",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/agent-sessions/{session_id}/fs/rename"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/agent-sessions/{session_id}/fs/search"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/agent-sessions/{session_id}/fs/stat"
+    },
+    {
       "capability": "agent_command",
       "method": "POST",
       "mutation": true,
@@ -322,6 +407,34 @@
       "mutation": true,
       "mutation_guard": "session+origin+csrf",
       "path": "/api/v1/logout"
+    },
+    {
+      "capability": "authenticated",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/me/keybindings"
+    },
+    {
+      "capability": "authenticated",
+      "method": "PUT",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/me/keybindings"
+    },
+    {
+      "capability": "authenticated",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/me/settings"
+    },
+    {
+      "capability": "authenticated",
+      "method": "PUT",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/me/settings"
     },
     {
       "capability": "authenticated",
