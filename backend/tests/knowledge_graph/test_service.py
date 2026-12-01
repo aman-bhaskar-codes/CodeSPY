@@ -322,19 +322,20 @@ async def test_a_stored_scip_index_makes_the_graph_precise_and_is_tenant_scoped(
     ]
     assert after.edges[0].properties["provider"] == "scip:scip-typescript" and HELPER_ONE
     async with factory() as s, s.begin():
-        with pytest.raises(Exception, match="immutable|reject|not allowed|append"):
+        with pytest.raises(Exception, match=r"immutable|reject|not allowed|append"):
             await s.execute(text("update precise_edges set tool = 'x'"))
 
 
 async def test_the_analysis_job_runs_the_precise_lane_after_publication_and_survives_its_failure(
     factory, tmp_path, monkeypatch
 ):
-    import tests.phase2.integration.test_submission_ingestion as ingestion
     from app.analyzers.scip_index import ScipRunError
     from app.services.ast_finalization import AstFactsFinalizer
     from app.services.jobs import JobService
     from app.services.knowledge_graph.scip_lane import ScipLane
     from app.workers.operations.ast_facts import AstFactsOperation
+
+    import tests.phase2.integration.test_submission_ingestion as ingestion
     from tests.ast_facts.test_ast_facts_publication import FixtureRunner, facts_job
     from tests.knowledge_graph.test_scip_import import FILES, precise
 
