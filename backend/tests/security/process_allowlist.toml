@@ -21,6 +21,12 @@ what_runs = "sandbox container"
 executes_uploaded_code = true
 reason = "Starts the VS Code server and writes its connection token (through stdin) inside the session's long-lived dev container: same isolation flags as the Docker tier, no network (DE-1, DE-2)."
 
+["app/adapters/sandbox/git_credentials.py"]
+allows = "process"
+what_runs = "sandbox container"
+executes_uploaded_code = true
+reason = "One `docker exec -i python3 git_credential_helper.py --serve` per dev container: the relay that carries Git credential requests to the host's broker over a pipe. The argument list is fixed; no user input."
+
 ["app/adapters/sandbox/exec_bridge.py"]
 allows = "process"
 what_runs = "sandbox container"
