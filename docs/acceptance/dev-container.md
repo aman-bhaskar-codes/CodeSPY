@@ -45,3 +45,11 @@ Engaging an organisation's kill switch now also stops its running dev containers
 Verified on real Docker: one container stopped in under 5 seconds, another organisation's container untouched, and the stopped
 session gets a fresh container on its next acquire. Journey and security suites (280 tests) pass. The workspaces stay. Not tested:
 the HTTP route against a real container; a switch engaged while a command is mid-flight in the agent loop (the loop already stops at its next step).
+
+## Update: an agent session on a real dev container (2026-12-01)
+New journey test `backend/tests/agent/journey/test_dev_container_session.py` (real PostgreSQL at the current schema, real Docker, scripted model, run on the universal dev image and on the
+slim sandbox image): the agent patches a file (approval), runs a command on the result (approval, output `2`), the session goes idle. Then the person, working in the same container outside the agent's
+tools, starts a background process (`sleep 407`) and edits `README.md`. On the next message the agent's command runs **in that same container** and sees both the process and the edit, exactly one container
+exists for the session, and the revision log reads `agent` (the patch) then `user` (the README edit, recorded before the agent's step by the DE-9 sync). Both tests (this and the per-command Docker slice) pass; no containers are left.
+Not covered: a real model (Gemini or Bedrock), the HTTP stream and approval cards in the workbench against this container, the agent running while the person types in the same file at the same moment,
+network modes, the server and terminal attached during the run.
