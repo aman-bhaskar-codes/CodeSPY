@@ -56,7 +56,7 @@ dependencies = [
 
     # --- AI Frontier APIs, MCP Server & Token Budgeting ---
 
-    "anthropic>=1.16.0",
+    "anthropic>=2.14.0",
 
     "google-genai>=1.0.0",
 
