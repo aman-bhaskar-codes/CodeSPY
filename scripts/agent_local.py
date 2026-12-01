@@ -22,28 +22,29 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT))
 
-import uvicorn
-from app.adapters.storage.local import LocalObjectStore
-from app.api.application import ApiSettings, ApplicationPorts, create_app
-from app.contracts.persistence import RepositoryCreate
-from app.models.phase2_tables import PHASE2_TABLES
-from app.repositories.identity_repository import IdentityRepository
-from app.repositories.repository_repository import RepositoryRepository
-from app.services.agent.local_runtime import build_local_agent
-from app.services.agent.retention import RetentionService
-from sqlalchemy import insert, text
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+import uvicorn  # noqa: E402
+from app.adapters.storage.local import LocalObjectStore  # noqa: E402
+from app.api.application import ApiSettings, ApplicationPorts, create_app  # noqa: E402
+from app.contracts.persistence import RepositoryCreate  # noqa: E402
+from app.models.phase2_tables import PHASE2_TABLES  # noqa: E402
+from app.repositories.identity_repository import IdentityRepository  # noqa: E402
+from app.repositories.repository_repository import RepositoryRepository  # noqa: E402
+from app.services.agent.local_runtime import build_local_agent  # noqa: E402
+from app.services.agent.retention import RetentionService  # noqa: E402
+from sqlalchemy import insert, text  # noqa: E402
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine  # noqa: E402
 
-from scripts import phase2_db as harness
-from scripts.phase2_local import seed_demo_snapshot
+from scripts import phase2_db as harness  # noqa: E402
+from scripts.phase2_local import seed_demo_snapshot  # noqa: E402
 
 
 def agent_model(kind: str):
     """The scripted demo model, or Gemini with the owner's own key (never read from any file here)."""
     if kind == "scripted":
         return None
-    from app.adapters.model.gemini_agent import DEFAULT_MODELS, GeminiAgentModel
     from pydantic import SecretStr
+
+    from app.adapters.model.gemini_agent import DEFAULT_MODELS, GeminiAgentModel
 
     if os.environ.get("CODESPY_LIVE_GEMINI") != "1":
         raise SystemExit(
@@ -74,6 +75,38 @@ def remote_targets(args: argparse.Namespace):  # type: ignore[no-untyped-def]
             return RemoteTarget(host, int(port), token)
 
     return Fixed()
+
+
+def preview_parts(args: argparse.Namespace):  # type: ignore[no-untyped-def]
+    """(links for the API, the preview ASGI app) for ports of one running container, or (None, None)."""
+    if not args.preview_container:
+        return None, None
+    import secrets
+    from uuid import UUID
+
+    from app.adapters.sandbox.exec_bridge import ExecBridge
+    from app.api.preview_app import create_preview_app
+    from app.ports.remote import RemoteTarget
+    from app.services.preview import PreviewLinks, PreviewSigner, short_id
+
+    signer = PreviewSigner(secrets.token_bytes(32))
+    bridges: dict[int, ExecBridge] = {}
+
+    class Container:
+        async def port_target(self, org: UUID, session: UUID, port: int):  # type: ignore[no-untyped-def]
+            bridge = bridges.get(port)
+            if bridge is None or not bridge.started:
+                bridge = ExecBridge("docker", args.preview_container, f"tcp:{port}")
+                await bridge.start()
+                bridges[port] = bridge
+            return RemoteTarget(uds=bridge.path)
+
+    def base(session: UUID, port: int) -> str:
+        return f"http://{short_id(session)}-{port}.localhost:{args.preview_port}"
+
+    return PreviewLinks(signer, base), create_preview_app(
+        signer, Container(), domain="localhost"
+    )
 
 
 async def run(args: argparse.Namespace) -> None:
@@ -144,6 +177,7 @@ async def run(args: argparse.Namespace) -> None:
                 await session.execute(text("SELECT 1"))
             return True
 
+        preview_links, preview_app = preview_parts(args)
         app = create_app(
             ApiSettings(origin="http://127.0.0.1:5173", auth_mode="local_fixture"),
             ApplicationPorts(
@@ -154,6 +188,7 @@ async def run(args: argparse.Namespace) -> None:
                 agent_event_cipher=local_agent.cipher,
                 agent_commands=local_agent.commands,
                 agent_remote_targets=remote_targets(args),
+                agent_preview_links=preview_links,
             ),
         )
         if args.check:
@@ -165,8 +200,8 @@ async def run(args: argparse.Namespace) -> None:
             flush=True,
         )
         retention = asyncio.create_task(RetentionService(broker).run_forever())
-        try:
-            await uvicorn.Server(
+        servers = [
+            uvicorn.Server(
                 uvicorn.Config(
                     app,
                     host="127.0.0.1",
@@ -174,7 +209,24 @@ async def run(args: argparse.Namespace) -> None:
                     access_log=False,
                     proxy_headers=False,
                 )
-            ).serve()
+            )
+        ]
+        if (
+            preview_app is not None
+        ):  # the preview origin: another port, and *.localhost host names
+            servers.append(
+                uvicorn.Server(
+                    uvicorn.Config(
+                        preview_app,
+                        host="127.0.0.1",
+                        port=args.preview_port,
+                        access_log=False,
+                        proxy_headers=False,
+                    )
+                )
+            )
+        try:
+            await asyncio.gather(*(server.serve() for server in servers))
         finally:
             retention.cancel()
             await local_agent.scheduler.aclose()
@@ -195,6 +247,11 @@ def main() -> None:
         help="host:port of a VS Code server for every session (local try-out of the dev environment)",
     )
     parser.add_argument("--remote-token-file", type=Path)
+    parser.add_argument(
+        "--preview-container",
+        help="a running container whose loopback ports the preview server may reach (local try-out of port previews)",
+    )
+    parser.add_argument("--preview-port", type=int, default=8010)
     parser.add_argument("--model", choices=("scripted", "gemini"), default="scripted")
     asyncio.run(run(parser.parse_args()))
 

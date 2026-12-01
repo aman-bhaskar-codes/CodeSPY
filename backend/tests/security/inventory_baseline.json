@@ -340,6 +340,27 @@
       "method": "GET",
       "mutation": false,
       "mutation_guard": null,
+      "path": "/api/v1/agent-sessions/{session_id}/ports/{port}/open"
+    },
+    {
+      "capability": "agent_terminal",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/agent-sessions/{session_id}/ports/{port}/open/{rest:path}"
+    },
+    {
+      "capability": "agent_terminal",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/agent-sessions/{session_id}/ports/{port}/preview-link"
+    },
+    {
+      "capability": "agent_terminal",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
       "path": "/api/v1/agent-sessions/{session_id}/processes"
     },
     {

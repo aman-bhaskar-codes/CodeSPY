@@ -1,5 +1,6 @@
 import type { IWorkbenchConstructionOptions } from "@codingame/monaco-vscode-api";
 import { gatewaySocketFactory, PLACEHOLDER_TOKEN } from "./gatewaySocket";
+import { portsProvider, previewResolver } from "./previewLinks";
 
 export type RemoteState = "ready" | "unavailable" | "starting";
 
@@ -48,9 +49,16 @@ export function remoteOptions(
   origin?: string,
 ): Pick<
   IWorkbenchConstructionOptions,
-  "remoteAuthority" | "connectionToken" | "webSocketFactory"
+  | "remoteAuthority"
+  | "connectionToken"
+  | "webSocketFactory"
+  | "resolveExternalUri"
+  | "tunnelProvider"
 > {
   return {
+    // A forwarded port opens on the preview origin through a one-time link (DE-8), not on this origin.
+    resolveExternalUri: previewResolver(sessionId, origin),
+    tunnelProvider: portsProvider(),
     remoteAuthority: REMOTE_AUTHORITY,
     connectionToken: PLACEHOLDER_TOKEN,
     webSocketFactory: gatewaySocketFactory(sessionId, origin),
