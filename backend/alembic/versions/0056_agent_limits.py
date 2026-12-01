@@ -1,4 +1,3 @@
-# ruff: noqa: E501
 """Agent rate limits: token buckets per person and what an organisation has spent today.
 
 ``agent_rate_buckets`` holds one bucket per organisation, person and kind of command; taking a token
