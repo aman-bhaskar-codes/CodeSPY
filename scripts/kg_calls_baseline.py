@@ -11,13 +11,15 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("report_eval", ROOT / "evals/ast/report_eval.py")
+spec = importlib.util.spec_from_file_location(
+    "report_eval", ROOT / "evals/ast/report_eval.py"
+)
 assert spec and spec.loader
 report_eval = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(report_eval)
 
-from app.analyzers.graph.build import resolve_imports  # noqa: E402
-from app.analyzers.graph.call_resolution import resolve_calls  # noqa: E402
+from app.analyzers.graph.build import resolve_imports
+from app.analyzers.graph.call_resolution import resolve_calls
 
 CACHE = ROOT / ".local" / "ast-corpus"
 MANIFEST = json.loads((ROOT / "evals/ast/corpus.json").read_text())
@@ -32,7 +34,9 @@ def measure(name: str, commit: str, archive: Path) -> dict[str, object]:
     calls = resolve_calls(files, imports)
     seconds = time.perf_counter() - started
     by = Counter(c.resolution for c in calls)
-    inferred = sum(1 for c in calls if c.resolution == "resolved" and c.basis == "inferred")
+    inferred = sum(
+        1 for c in calls if c.resolution == "resolved" and c.basis == "inferred"
+    )
     sites = sum(len(e.facts.calls) for e in files)
     reasons = Counter(c.reason for c in calls if c.resolution == "unresolved")
     return {
