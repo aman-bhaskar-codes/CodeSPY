@@ -192,7 +192,9 @@ async function start(container: HTMLElement, options: { chat?: boolean }) {
     await startAgentTerminals(named.sessionId);
     await startCheckpointTimeline(named.sessionId, WORKSPACE_SCHEME);
   }
-  if (sessionFs)
+  // In a dev environment the server's Git extension is the source control. Both extension hosts name a provider by the same
+  // handle (`scm0`), so the workbench would refuse the second one: only one of the two can be registered.
+  if (sessionFs && remoteState !== "ready")
     startSourceControl({
       api: sessionFs.api,
       workspaceScheme: WORKSPACE_SCHEME,
