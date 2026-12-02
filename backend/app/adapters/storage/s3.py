@@ -17,8 +17,15 @@ from botocore.exceptions import ClientError
 
 
 class S3ObjectStore:
-    def __init__(self, client: Any, bucket: str, spool: LocalObjectStore):
-        if client.meta.endpoint_url != "http://127.0.0.1:4567" or not re.fullmatch(
+    def __init__(self, client: Any, bucket: str, spool: LocalObjectStore, *, aws: bool = False):
+        if aws:
+            # a real AWS bucket: a valid name and the regional HTTPS endpoint (never a custom one)
+            endpoint = str(client.meta.endpoint_url or "")
+            if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", bucket) or not (
+                endpoint.startswith("https://") and endpoint.endswith(".amazonaws.com")
+            ):
+                raise ValueError("AWS bucket and regional HTTPS endpoint required")
+        elif client.meta.endpoint_url != "http://127.0.0.1:4567" or not re.fullmatch(
             r"codespy-p2-test-[a-f0-9]{32}", bucket
         ):
             raise ValueError("owned emulator bucket required")
@@ -27,8 +34,10 @@ class S3ObjectStore:
         self.spool = spool
 
     @classmethod
-    async def qualified(cls, client: Any, bucket: str, spool: LocalObjectStore) -> "S3ObjectStore":
-        store = cls(client, bucket, spool)
+    async def qualified(
+        cls, client: Any, bucket: str, spool: LocalObjectStore, *, aws: bool = False
+    ) -> "S3ObjectStore":
+        store = cls(client, bucket, spool, aws=aws)
         if (await blocking_call(lambda: client.get_bucket_versioning(Bucket=bucket))).get(
             "Status"
         ) != "Enabled":
