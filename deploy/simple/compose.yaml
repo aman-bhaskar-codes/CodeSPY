@@ -1,0 +1,62 @@
+# One-box demo stack: database + API + website behind Caddy (automatic HTTPS). Run by setup.sh.
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: p2_admin
+      POSTGRES_PASSWORD: ${ADMIN_PW}
+      POSTGRES_DB: postgres
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U p2_admin -d postgres"]
+      interval: 5s
+      retries: 20
+
+  init:
+    build: { context: ../.., dockerfile: infra/Dockerfile.api }
+    image: codespy-api:demo
+    depends_on: { db: { condition: service_healthy } }
+    restart: "no"
+    environment:
+      DB_HOST: db
+      DB_ADMIN_PASSWORD: ${ADMIN_PW}
+      DB_MIGRATION_PASSWORD: ${MIG_PW}
+      DB_API_PASSWORD: ${API_PW}
+      DB_BROKER_PASSWORD: ${BROKER_PW}
+      DATABASE_URL: postgresql+psycopg://p2_migration:${MIG_PW}@db:5432/codespy
+      DATABASE_MIGRATION_URL: postgresql+psycopg://p2_migration:${MIG_PW}@db:5432/codespy
+      CODESPY_ALLOW_REMOTE_MIGRATION: hosted-demo-one-off
+    command: >
+      sh -c "python scripts/hosted_db_setup.py prepare &&
+             alembic -c /srv/alembic.ini upgrade head &&
+             python scripts/hosted_db_setup.py grant"
+
+  api:
+    build: { context: ../.., dockerfile: infra/Dockerfile.api }
+    image: codespy-api:demo
+    restart: unless-stopped
+    depends_on: { init: { condition: service_completed_successfully } }
+    environment:
+      CODESPY_DATABASE_URL: postgresql+asyncpg://p2_api:${API_PW}@db:5432/codespy
+      CODESPY_ORIGIN: https://${SITE_HOST}
+      AWS_REGION: ap-south-1
+      CODESPY_BUCKET: ${BUCKET}
+      CODESPY_GITHUB_CLIENT_ID: ${GH_ID}
+      CODESPY_GITHUB_CLIENT_SECRET: ${GH_SECRET}
+      CODESPY_GRANT_KEY: ${GRANT_KEY}
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [api]
+    ports: ["80:80", "443:443"]
+    environment: { SITE_HOST: "${SITE_HOST}" }
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../../frontend/dist-vscode:/srv/web:ro
+      - caddy_data:/data
+
+volumes:
+  pgdata:
+  caddy_data:
