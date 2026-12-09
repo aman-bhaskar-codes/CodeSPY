@@ -1,3 +1,5 @@
+import os
+
 from alembic import context
 from app.core.database_config import DatabaseSettings
 from app.db.base import Base
@@ -8,7 +10,11 @@ from sqlalchemy.pool import NullPool
 
 settings = DatabaseSettings()
 url = context.config.attributes.get("connection_url") or settings.migration_url
-if url.host not in {"127.0.0.1", "localhost", "::1"}:
+# Migrations run only against a local database unless the one-off hosted migration task opts in
+# explicitly. The opt-in value is not a secret; it exists so no other process can migrate a remote
+# database by accident.
+_REMOTE_OK = os.environ.get("CODESPY_ALLOW_REMOTE_MIGRATION") == "hosted-demo-one-off"
+if url.host not in {"127.0.0.1", "localhost", "::1"} and not _REMOTE_OK:
     raise ValueError("Phase 1 migrations require a local PostgreSQL destination")
 engine = create_engine(
     url,
