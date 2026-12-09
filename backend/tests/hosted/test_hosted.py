@@ -39,6 +39,8 @@ def test_settings_read_the_environment() -> None:
         {"CODESPY_GRANT_KEY": "not base64!"},
         {"CODESPY_QUEUE_URL": "http://127.0.0.1:4567/queue"},
         {"CODESPY_LOG_LEVEL": "TRACE"},
+        {"CODESPY_GITHUB_CLIENT_ID": "REPLACE_ME"},
+        {"CODESPY_GITHUB_CLIENT_SECRET": " "},
     ],
 )
 def test_settings_refuse_unsafe_values(change: dict[str, str]) -> None:

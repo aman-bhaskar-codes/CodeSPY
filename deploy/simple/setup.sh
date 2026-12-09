@@ -24,6 +24,9 @@ GH_ID=REPLACE_ME
 GH_SECRET=REPLACE_ME
 ENV
 fi
-chmod -R a+rX "$(dirname "$0")/../.." && sudo docker compose up -d --build
+chmod -R a+rX "$(dirname "$0")/../.."
+# the recursive chmod above made .env readable by every user: only its owner may read it
+chmod 600 .env
+sudo docker compose up -d --build
 echo; echo "Site: https://$(grep ^SITE_HOST .env | cut -d= -f2)"
 echo "GitHub callback URL: https://$(grep ^SITE_HOST .env | cut -d= -f2)/api/v1/auth/github/callback"

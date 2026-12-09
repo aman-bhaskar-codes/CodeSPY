@@ -46,6 +46,13 @@ class HostedSettings(BaseModel):
             raise ValueError("the public origin must be an exact HTTPS origin")
         return value.rstrip("/")
 
+    @field_validator("github_client_id", "github_client_secret")
+    @classmethod
+    def _github(cls, value: str) -> str:
+        if not value.strip() or value.strip().upper() in {"REPLACE_ME", "CHANGEME", "TODO"}:
+            raise ValueError("a real GitHub App credential is required, not a placeholder")
+        return value
+
     @field_validator("grant_key")
     @classmethod
     def _grant_key(cls, value: str) -> str:
