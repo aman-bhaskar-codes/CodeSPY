@@ -167,6 +167,8 @@ class ExecPlan:
     #: What an approval rule matches against (``exec: "npm test*"``).
     rule_key: str
     runner: Runner | None = None
+    #: What a test run covered: the selector, or "" for the whole suite found in the working directory.
+    scope: str = ""
 
 
 @dataclass(frozen=True)
@@ -413,7 +415,9 @@ class RunTests(ExecTool):
     description = (
         "Run the project's tests and get a structured result: passed, failed and skipped counts and each "
         "failure's name, file, line and message. The runner (pytest, vitest, jest, go or cargo) is detected "
-        "unless you name it. `selector` limits to a path or test id; `keyword` filters by name."
+        "unless you name it. `selector` limits to a path or test id; `keyword` filters by name. Without a "
+        "selector the whole existing suite runs, which may not include files you just created: pass the new "
+        "test file as `selector` before saying it passes."
     )
     args_model = RunTestsArgs
 
@@ -473,6 +477,7 @@ class RunTests(ExecTool):
             ),
             rule_key=f"run_tests {runner}",
             runner=runner,
+            scope=args.selector or "",
         )
 
     async def run_plan(self, ctx: ToolContext, plan: ExecPlan) -> AgentToolResultV1:
@@ -498,6 +503,14 @@ def _test_result(
     if summary is not None:
         summary, leaked = redact_summary(summary)
     parts = [f"$ {plan.display}", _status_line(plan, o)]
+    # Say what the run covered, so a pass is never read as covering files it did not include.
+    covered = (
+        f"only {plan.scope}"
+        if plan.scope
+        else f"the whole suite already in {plan.cwd!r} (files added since may not be included: "
+        "name them with `selector` to test them)"
+    )
+    parts.append(f"Scope: {covered}")
     if summary is not None:
         parts.insert(
             1,
@@ -541,6 +554,7 @@ def _test_result(
             "duration_ms": o.duration_ms,
             "runner": runner,
             "parsed": summary is not None,
+            "scope": plan.scope or "all",
             **extra,
         },
     )
@@ -561,6 +575,7 @@ def exec_plan_to_json(plan: ExecPlan) -> dict[str, object]:
         "display": plan.display,
         "rule_key": plan.rule_key,
         "runner": plan.runner,
+        "scope": plan.scope,
     }
 
 
@@ -575,4 +590,5 @@ def exec_plan_from_json(data: dict[str, Any]) -> ExecPlan:
         display=data["display"],
         rule_key=data["rule_key"],
         runner=data["runner"],
+        scope=data.get("scope", ""),
     )

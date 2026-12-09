@@ -8,9 +8,18 @@ from app.ports.queue import Delivery
 
 
 class SQSQueue:
-    def __init__(self, client: Any, url: str):
+    def __init__(self, client: Any, url: str, *, aws: bool = False):
         parsed = urlsplit(url)
-        if (
+        if aws:
+            host = parsed.hostname or ""
+            if (
+                parsed.scheme != "https"
+                or not host.startswith("sqs.")
+                or not host.endswith(".amazonaws.com")
+                or str(client.meta.endpoint_url or "") != f"https://{host}"
+            ):
+                raise ValueError("AWS queue URL on the client's regional endpoint required")
+        elif (
             client.meta.endpoint_url != "http://127.0.0.1:4567"
             or parsed.scheme != "http"
             or parsed.hostname != "127.0.0.1"

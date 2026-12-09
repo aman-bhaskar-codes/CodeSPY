@@ -146,7 +146,10 @@ export function FeatureTraceGraph({ trace }: Props) {
               Finding location
             </div>
             {rootNode && (
-              <button type="button" className="trace-node" aria-pressed={selectedNode?.id === rootNode.id}
+              <button
+                type="button"
+                className="trace-node"
+                aria-pressed={selectedNode?.id === rootNode.id}
                 onClick={() => setSelectedNode(rootNode)}
                 style={{
                   padding: "10px 12px",
@@ -192,7 +195,10 @@ export function FeatureTraceGraph({ trace }: Props) {
             </div>
             <div style={{ display: "grid", gap: "8px" }}>
               {intermediateNodes.slice(0, 8).map((node) => (
-                <button type="button" className="trace-node" aria-pressed={selectedNode?.id === node.id}
+                <button
+                  type="button"
+                  className="trace-node"
+                  aria-pressed={selectedNode?.id === node.id}
                   key={node.id}
                   onClick={() => setSelectedNode(node)}
                   style={{
@@ -250,7 +256,10 @@ export function FeatureTraceGraph({ trace }: Props) {
                 </div>
               ) : (
                 routeNodes.map((node) => (
-                  <button type="button" className="trace-node" aria-pressed={selectedNode?.id === node.id}
+                  <button
+                    type="button"
+                    className="trace-node"
+                    aria-pressed={selectedNode?.id === node.id}
                     key={node.id}
                     onClick={() => setSelectedNode(node)}
                     style={{

@@ -21,46 +21,44 @@ it("loads findings from the published scan run rather than the job identity", as
     "",
     `/?repository=${repo}&snapshot=${snapshot}&scan=${job}#findings-title`,
   );
-  const fetcher = vi
-    .fn()
-    .mockImplementation((url: string) =>
-      Promise.resolve(
-        new Response(
-          JSON.stringify(
-            url.endsWith("/session")
+  const fetcher = vi.fn().mockImplementation((url: string) =>
+    Promise.resolve(
+      new Response(
+        JSON.stringify(
+          url.endsWith("/session")
+            ? {
+                principal_id: "fixture",
+                csrf_token: "fixture",
+                auth_backend: "local_fixture",
+              }
+            : url.endsWith("/repositories")
               ? {
-                  principal_id: "fixture",
-                  csrf_token: "fixture",
-                  auth_backend: "local_fixture",
+                  items: [
+                    {
+                      id: repo,
+                      display_name: "Fixture",
+                      source_kind: "archive",
+                    },
+                  ],
                 }
-              : url.endsWith("/repositories")
-                ? {
-                    items: [
-                      {
-                        id: repo,
-                        display_name: "Fixture",
-                        source_kind: "archive",
-                      },
-                    ],
-                  }
-                : url.includes("/inventory")
-                  ? { items: [] }
-                  : url.endsWith(`/scan-jobs/${job}`)
-                    ? { id: job, state: "succeeded", result_run_id: run }
-                    : { code: "fixture_unavailable" },
-          ),
-          {
-            status:
-              url.includes("/scan-jobs/") ||
-              url.endsWith("/session") ||
-              url.endsWith("/repositories") ||
-              url.includes("/inventory")
-                ? 200
-                : 503,
-          },
+              : url.includes("/inventory")
+                ? { items: [] }
+                : url.endsWith(`/scan-jobs/${job}`)
+                  ? { id: job, state: "succeeded", result_run_id: run }
+                  : { code: "fixture_unavailable" },
         ),
+        {
+          status:
+            url.includes("/scan-jobs/") ||
+            url.endsWith("/session") ||
+            url.endsWith("/repositories") ||
+            url.includes("/inventory")
+              ? 200
+              : 503,
+        },
       ),
-    );
+    ),
+  );
   vi.stubGlobal("fetch", fetcher);
   render(
     <QueryClientProvider

@@ -49,15 +49,13 @@ function commands(): AgentCommands {
     interrupt: vi.fn().mockResolvedValue(undefined),
     setMode: vi.fn().mockResolvedValue(undefined),
     restoreCheckpoint: vi.fn().mockResolvedValue(undefined),
-    readFile: vi
-      .fn()
-      .mockResolvedValue({
-        path: "a.py",
-        content: "x",
-        sha256: "h",
-        size: 1,
-        revision: 0,
-      }),
+    readFile: vi.fn().mockResolvedValue({
+      path: "a.py",
+      content: "x",
+      sha256: "h",
+      size: 1,
+      revision: 0,
+    }),
     writeFile: vi
       .fn()
       .mockResolvedValue({ path: "a.py", sha256: "h2", revision: 1 }),

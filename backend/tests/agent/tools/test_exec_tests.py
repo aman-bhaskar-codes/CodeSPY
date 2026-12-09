@@ -229,3 +229,14 @@ async def test_run_tests_runs_in_the_requested_directory_for_monorepos():
     sandbox.script(("sh",), ScriptedExec(stdout=framed("", "{}")))
     result = await call(ctx, "run_tests", cwd="web")
     assert result.data["runner"] == "jest" and sandbox.exec_calls[-1].cwd == "web"
+
+
+async def test_the_result_says_what_the_run_covered():
+    _, _, whole = await run_tests(PY, framed("2 passed", PYTEST_XML))
+    assert "Scope: the whole suite already in '.'" in whole.content
+    assert "name them with `selector`" in whole.content and whole.data["scope"] == "all"
+    _, _, one = await run_tests(
+        PY, framed("2 passed", PYTEST_XML), selector="calculator/test_logic.py"
+    )
+    assert "Scope: only calculator/test_logic.py" in one.content
+    assert one.data["scope"] == "calculator/test_logic.py"

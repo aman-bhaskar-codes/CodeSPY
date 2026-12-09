@@ -33,18 +33,12 @@ describe("RetrievalWorkbench", () => {
   it("renders the primary workbench title, description, and navigation tabs", () => {
     renderWithClient(<RetrievalWorkbench {...defaultProps} />);
 
-    expect(
-      screen.getByText(/Search, context & memory/i),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Search, context & memory/i)).toBeInTheDocument();
     expect(
       screen.getByRole("tab", { name: /Code search/i }),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole("tab", { name: /Context/i }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("tab", { name: /Memory/i }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Context/i })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Memory/i })).toBeInTheDocument();
   });
 
   it("allows switching search channels (hybrid, lexical, dense, exact)", () => {
