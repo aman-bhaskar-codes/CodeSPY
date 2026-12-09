@@ -12,8 +12,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import phase2_db as base  # noqa: E402
-from psycopg import sql  # noqa: E402
+import phase2_db as base
+from psycopg import sql
 
 DATABASE = "codespy"
 ROLES = {
@@ -36,28 +36,38 @@ def prepare(v: dict[str, str]) -> None:
         for role, key in ROLES.items():
             password = sql.Literal(os.environ[key])
             if c.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", (role,)).fetchone():
-                c.execute(sql.SQL("ALTER ROLE {} PASSWORD {}").format(sql.Identifier(role), password))
+                c.execute(
+                    sql.SQL("ALTER ROLE {} PASSWORD {}").format(
+                        sql.Identifier(role), password
+                    )
+                )
             else:
                 c.execute(
                     sql.SQL(
                         "CREATE ROLE {} LOGIN PASSWORD {} NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS"
                     ).format(sql.Identifier(role), password)
                 )
-        if not c.execute("SELECT 1 FROM pg_roles WHERE rolname='codespy_app'").fetchone():
+        if not c.execute(
+            "SELECT 1 FROM pg_roles WHERE rolname='codespy_app'"
+        ).fetchone():
             c.execute(
                 "CREATE ROLE codespy_app NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS"
             )
         # PostgreSQL 16: the master user needs INHERIT/SET on the owner role to grant on its tables.
         c.execute("GRANT p2_migration TO CURRENT_USER WITH INHERIT TRUE, SET TRUE")
-        if not c.execute("SELECT 1 FROM pg_database WHERE datname=%s", (DATABASE,)).fetchone():
+        if not c.execute(
+            "SELECT 1 FROM pg_database WHERE datname=%s", (DATABASE,)
+        ).fetchone():
             c.execute(
-                sql.SQL("CREATE DATABASE {} OWNER p2_migration TEMPLATE template0").format(
-                    sql.Identifier(DATABASE)
-                )
+                sql.SQL(
+                    "CREATE DATABASE {} OWNER p2_migration TEMPLATE template0"
+                ).format(sql.Identifier(DATABASE))
             )
     with base.connect(v, DATABASE) as c:
         for ext in ["uuid-ossp", "citext", "pg_trgm", "vector"]:
-            c.execute(sql.SQL("CREATE EXTENSION IF NOT EXISTS {}").format(sql.Identifier(ext)))
+            c.execute(
+                sql.SQL("CREATE EXTENSION IF NOT EXISTS {}").format(sql.Identifier(ext))
+            )
         c.execute("REVOKE CREATE ON SCHEMA public FROM PUBLIC")
         c.execute("GRANT USAGE, CREATE ON SCHEMA public TO p2_migration")
         c.execute("GRANT USAGE ON SCHEMA public TO p2_api, p2_broker")
