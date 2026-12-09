@@ -93,18 +93,16 @@ it("clears live events, feedback and cancellation intent on history restoration"
   mount();
   await screen.findByRole("heading", { name: "Question A" });
   act(() =>
-    streams
-      .at(-1)
-      ?.onmessage?.(
-        new MessageEvent("message", {
-          data: JSON.stringify({
-            id: "a-event",
-            event_type: "step_started",
-            node_name: "Old node",
-            created_at: "2026-10-28T00:00:00Z",
-          }),
+    streams.at(-1)?.onmessage?.(
+      new MessageEvent("message", {
+        data: JSON.stringify({
+          id: "a-event",
+          event_type: "step_started",
+          node_name: "Old node",
+          created_at: "2026-10-28T00:00:00Z",
         }),
-      ),
+      }),
+    ),
   );
   expect(screen.getByText("Old node")).toBeVisible();
   fireEvent.change(
