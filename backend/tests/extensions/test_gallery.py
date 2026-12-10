@@ -4,6 +4,7 @@
 import hashlib
 import io
 import json
+import re
 import zipfile
 
 import httpx
@@ -81,6 +82,11 @@ def client(gallery, allow=True, key=None):
 
 
 QUERY = {"filters": [{"criteria": [{"filterType": 7, "value": "acme.tool"}], "pageSize": 1}]}
+
+
+def test_every_shipped_entry_is_pinned_to_a_version_and_a_package_hash():
+    for item in default_curated():
+        assert item.version and re.fullmatch(r"[0-9a-f]{64}", item.sha256 or ""), item.id
 
 
 def test_the_shipped_list_parses_and_has_only_plain_ids():

@@ -62,3 +62,11 @@ What it took, beyond the CLI install:
 
 Still open: the web extension host under the page's Content-Security-Policy (web extensions such as icon themes), version pins and the
 smoke suite, how the hosted container reaches the fallback address under the no-network default, and a CSP `img-src` as a second layer.
+
+## Pins (2026-12-10)
+`scripts/pin_curated_extensions.py` fetches each curated extension from the registry, runs the gallery's package checks and writes the
+version and the package SHA-256 into `curated.json`. All six entries are pinned (Prettier 12.4.0, ESLint 3.0.34, Ruff 2026.98.0, YAML
+2.1.2026121008, Even Better TOML 0.21.2, vscode-icons 13.0.0). A second download of each through the gallery matched its hash, and a
+version other than the pin is refused. A pin means "this exact package was fetched and passed the checks", not "this extension was
+tested running here": the nightly smoke suite (install, activate, one feature each) is still to be built. Review the diff of
+`curated.json` whenever it is re-pinned.
