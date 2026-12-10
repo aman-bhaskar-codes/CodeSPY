@@ -2,6 +2,7 @@
 database guards and finalizer; only the model's reply is scripted (a stub Bedrock client that quotes
 the page it is shown, so every sentence is checkable)."""
 
+import base64
 import json
 import os
 from datetime import UTC, datetime, timedelta
@@ -70,7 +71,9 @@ class QuotingConverse:
         }
 
 
-async def run_narrative(migration_factory, api_factory, broker_factory, tmp_path, converse):
+async def run_narrative(
+    migration_factory, api_factory, broker_factory, tmp_path, converse, via_worker=False
+):
     ctx, snapshot, repo, ref = await a_report(migration_factory, tmp_path)
     p = profile(
         "claude_fast",
@@ -118,10 +121,6 @@ async def run_narrative(migration_factory, api_factory, broker_factory, tmp_path
         request_key="narrative-create",
     )
     started = await commands.start(auth, created.id, request_key="narrative-start")
-    lease = await JobService(broker_factory).claim(
-        auth.org_id, started.job_id, 1, "narrative-worker"
-    )
-    assert lease is not None
     runtime = ConfiguredModelRuntime(
         registry,
         {p.provider.value: BedrockModelTransport(converse)},
@@ -136,13 +135,43 @@ async def run_narrative(migration_factory, api_factory, broker_factory, tmp_path
             )
         },
     )
-    operation = build_investigation_operation(
-        runtime=runtime,
-        worker_factory=broker_factory,
-        tools=InvestigationToolService(broker_factory),
-        result_store=SqlModelResultStore(broker_factory, ContinuationCipher(KEY)),
-    )
-    outcome = await operation.execute(lease)
+    if via_worker:
+        from app.adapters.queue.memory import MemoryQueue
+        from app.adapters.storage.local import LocalObjectStore
+        from app.settings import ServiceSettings
+        from app.worker_main import build_worker
+        from app.workers.dispatcher import OutboxDispatcher
+
+        queue = MemoryQueue()
+        settings = ServiceSettings(
+            _env_file=None,
+            worker_operations="investigation",
+            model_config_file=tmp_path / "model.json",
+            continuation_key=base64.b64encode(KEY).decode(),
+        )
+        parts = build_worker(
+            settings,
+            broker_factory,
+            store=LocalObjectStore(tmp_path / "objects"),
+            queue=queue,
+            model_runtime=runtime,
+        )
+        assert await OutboxDispatcher(broker_factory, queue).dispatch_once() >= 1
+        while deliveries := await queue.receive(1, wait_seconds=0):
+            await parts.runtime.handle(deliveries[0])
+        outcome = None
+    else:
+        lease = await JobService(broker_factory).claim(
+            auth.org_id, started.job_id, 1, "narrative-worker"
+        )
+        assert lease is not None
+        operation = build_investigation_operation(
+            runtime=runtime,
+            worker_factory=broker_factory,
+            tools=InvestigationToolService(broker_factory),
+            result_store=SqlModelResultStore(broker_factory, ContinuationCipher(KEY)),
+        )
+        outcome = await operation.execute(lease)
     async with broker_factory() as session:
         row = (
             (await session.execute(select(investigations).where(investigations.c.id == created.id)))
@@ -189,3 +218,14 @@ async def test_invented_citations_publish_nothing_confirmed(
     body = narratives[0]["narrative_json"]
     assert body["confirmed"] == 0 and body["grounded"] is False, body
     assert all(v["status"] != "confirmed" for v in body["verifications"])
+
+
+async def test_the_worker_composition_consumes_the_narrative_job_from_the_queue(
+    migration_factory, api_factory, broker_factory, tmp_path
+):
+    converse = QuotingConverse("quote")
+    _, row, narratives, _ = await run_narrative(
+        migration_factory, api_factory, broker_factory, tmp_path, converse, via_worker=True
+    )
+    assert row["status"] == "completed" and row["verdict"] == "indeterminate"
+    assert len(converse.calls) >= 1 and len(narratives) == 1

@@ -14,21 +14,25 @@ startup log says so.
 import asyncio
 import logging
 import signal
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Any, NamedTuple
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.admission.process import DockerAdmissionRunner
 from app.analyzers.runner import AnalysisProcessError, DockerAnalysisRunner
+from app.core.bedrock_runtime import build_bedrock_wiring
 from app.core.database_config import DatabaseSettings
+from app.core.model_config import ModelRuntimeSettings, build_model_runtime
 from app.db.session import build_engine, build_session_factory
 from app.main import build_object_store, build_queue
 from app.observability import configure_logging
 from app.services.ast_finalization import AstFactsFinalizer
 from app.services.binary_finalization import BinaryFactsFinalizer
+from app.services.model_continuations import ContinuationCipher
 from app.services.structural_finalization import StructuralFinalizer
-from app.settings import ServiceSettings
+from app.settings import ServiceSettings, SettingsError
 from app.workers.cleanup import CleanupWorker
 from app.workers.composition import build_worker_runtime
 from app.workers.memory_maintenance import MemoryMaintenanceWorker
@@ -60,6 +64,7 @@ def build_worker(
     queue: Any = None,
     runner: Any = None,
     analysis_runner: Any = None,
+    model_runtime: Any = None,
 ) -> WorkerParts:
     """The runtime, its ticks and a startup check; ports are injectable for tests.
 
@@ -91,12 +96,18 @@ def build_worker(
                 factory, store, BinaryFactsFinalizer(factory, store), analysis_runner
             ),
         )
+    if "investigation" in operations:
+        if model_runtime is None:
+            raise SettingsError("investigation needs an opened model runtime")
+        if not any(p.enabled for p in model_runtime.registry.config.profiles):
+            raise SettingsError("the model configuration enables no model profile")
     runtime = build_worker_runtime(
         factory=factory,
         queue=queue,
         store=store,
         admission=StoredAdmissionProcessor(factory, store, runner),
         structural=structural,
+        model_runtime=model_runtime if "investigation" in operations else None,
     )
     retention = RetentionWorker(factory)
     memory = MemoryMaintenanceWorker(factory)
@@ -123,26 +134,77 @@ def build_worker(
     )
 
 
+@asynccontextmanager
+async def open_model_runtime(
+    settings: ServiceSettings,
+    accounting_factory: async_sessionmaker[AsyncSession],
+    admission_factory: async_sessionmaker[AsyncSession] | None,
+) -> AsyncIterator[Any]:
+    """The live Bedrock model runtime from the config file; nothing is called until a job runs."""
+    import aioboto3  # type: ignore[import-untyped]
+
+    assert settings.model_config_file is not None
+    config = ModelRuntimeSettings.model_validate_json(settings.model_config_file.read_text())
+    async with AsyncExitStack() as stack:
+        wiring = await stack.enter_async_context(
+            build_bedrock_wiring(
+                config,
+                session=aioboto3.Session(),
+                reserve_sessions=accounting_factory,
+                dispatch_sessions=accounting_factory,
+            )
+        )
+        yield await stack.enter_async_context(
+            build_model_runtime(
+                config,
+                accounting_factory=accounting_factory,
+                admission_factory=admission_factory,
+                bedrock_client=wiring.converse_client,
+                continuation_cipher=ContinuationCipher(settings.continuation_cipher_key()),
+            )
+        )
+
+
 async def serve(settings: ServiceSettings, database: DatabaseSettings) -> None:
     engine = build_engine(database)
+    extra_engine = None
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
     try:
-        parts = build_worker(settings, build_session_factory(engine))
-        await parts.startup()
-        logger.info(
-            "worker starting",
-            extra={"operations": sorted(settings.operations())},
-        )
-        logger.info("scan, index, embedding and investigation jobs are not run by this worker")
-        await parts.runtime.run(
-            stop, parts.recovery, parts.cleanup, memory_maintenance=parts.maintenance
-        )
-        logger.info("worker stopped")
+        factory = build_session_factory(engine)
+        async with AsyncExitStack() as stack:
+            runtime = None
+            if "investigation" in settings.operations():
+                admission = None
+                if settings.admission_database_url is not None:
+                    extra_engine = build_engine(
+                        DatabaseSettings(DATABASE_URL=settings.admission_database_url)
+                    )
+                    admission = build_session_factory(extra_engine)
+                runtime = await stack.enter_async_context(
+                    open_model_runtime(settings, factory, admission)
+                )
+            parts = build_worker(settings, factory, model_runtime=runtime)
+            await run(parts, settings, stop)
     finally:
         await engine.dispose()
+        if extra_engine is not None:
+            await extra_engine.dispose()
+
+
+async def run(parts: WorkerParts, settings: ServiceSettings, stop: asyncio.Event) -> None:
+    await parts.startup()
+    logger.info(
+        "worker starting",
+        extra={"operations": sorted(settings.operations())},
+    )
+    logger.info("scan, index and embedding jobs are not run by this worker")
+    await parts.runtime.run(
+        stop, parts.recovery, parts.cleanup, memory_maintenance=parts.maintenance
+    )
+    logger.info("worker stopped")
 
 
 def main() -> None:

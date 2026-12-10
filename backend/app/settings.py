@@ -42,8 +42,15 @@ class ServiceSettings(BaseSettings):
     #: Admission policy new uploads are checked under; ``v5`` also admits ELF/PE/Mach-O binaries
     #: and bundles under ``dist/`` or ``build/``. Stored snapshots keep their own policy.
     admission_policy: Literal["v1", "v2", "v3", "v4", "v5"] = "v1"
-    #: Worker only: which job kinds it consumes, comma separated: ``admission``, ``analysis``.
+    #: Worker only: job kinds it consumes, comma separated: ``admission``, ``analysis``,
+    #: ``investigation``.
     worker_operations: str = "admission"
+    #: Worker only, for ``investigation``: model runtime settings (JSON of ``ModelRuntimeSettings``)
+    #: and the base64 32-byte key that encrypts continuations and stored model results.
+    model_config_file: Path | None = None
+    continuation_key: SecretStr | None = Field(default=None, repr=False)
+    #: Worker only, optional: a second database role for the admission step of model calls.
+    admission_database_url: SecretStr | None = Field(default=None, repr=False)
     #: Worker only: the pinned analysis image ID and the toolchain hash its label must carry.
     analysis_image: str | None = None
     analysis_toolchain_hash: str | None = None
@@ -84,11 +91,11 @@ class ServiceSettings(BaseSettings):
     def operations(self) -> frozenset[str]:
         """The worker's operations; naming one makes its settings mandatory."""
         names = frozenset(n.strip() for n in self.worker_operations.split(",") if n.strip())
-        unknown = names - {"admission", "analysis"}
+        unknown = names - {"admission", "analysis", "investigation"}
         if unknown or not names:
             raise SettingsError(
-                "CODESPY_WORKER_OPERATIONS must list admission and/or analysis "
-                "(scan, index and investigation are not composed in the worker yet)"
+                "CODESPY_WORKER_OPERATIONS must list admission, analysis and/or investigation "
+                "(scan and index are not composed in the worker yet)"
             )
         if "admission" in names and not self.admission_image:
             raise SettingsError("CODESPY_ADMISSION_IMAGE (a sha256:... image ID) is required")
@@ -100,4 +107,19 @@ class ServiceSettings(BaseSettings):
                 raise SettingsError(
                     "CODESPY_ANALYSIS_TOOLCHAIN_HASH must be 64 lowercase hex characters"
                 )
+        if "investigation" in names:
+            if self.model_config_file is None:
+                raise SettingsError("CODESPY_MODEL_CONFIG_FILE is required for investigation")
+            self.continuation_cipher_key()
         return names
+
+    def continuation_cipher_key(self) -> bytes:
+        if self.continuation_key is None:
+            raise SettingsError("CODESPY_CONTINUATION_KEY is required for investigation")
+        try:
+            raw = base64.b64decode(self.continuation_key.get_secret_value(), validate=True)
+        except (binascii.Error, ValueError):
+            raise SettingsError("CODESPY_CONTINUATION_KEY must be base64") from None
+        if len(raw) != 32:
+            raise SettingsError("CODESPY_CONTINUATION_KEY must decode to exactly 32 bytes")
+        return raw

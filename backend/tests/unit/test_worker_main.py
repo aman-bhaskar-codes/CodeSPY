@@ -110,3 +110,69 @@ async def test_the_runtime_stops_on_the_event():
     await asyncio.sleep(0)
     stop.set()
     await asyncio.wait_for(task, 2)
+
+
+KEY = __import__("base64").b64encode(bytes(range(32))).decode()
+
+
+class Registry:
+    def __init__(self, enabled=True):
+        profile = type("P", (), {"enabled": enabled})()
+        self.config = type("C", (), {"profiles": (profile,)})()
+
+
+class ModelRuntime:
+    continuations = type("K", (), {"cipher": object()})()
+    source_reader = None
+    scan_capabilities = None
+    memory_context = None
+    accounting_factory = None
+
+    async def maintenance_tick(self):
+        return 0
+
+    def __init__(self, enabled=True):
+        self.registry = Registry(enabled)
+
+
+def investigation(**kw):
+    return settings(
+        worker_operations="investigation",
+        model_config_file="model.json",
+        continuation_key=KEY,
+        **kw,
+    )
+
+
+@pytest.mark.parametrize(
+    ("kw", "name"),
+    [
+        ({"continuation_key": KEY}, "CODESPY_MODEL_CONFIG_FILE"),
+        ({"model_config_file": "m.json"}, "CODESPY_CONTINUATION_KEY"),
+        ({"model_config_file": "m.json", "continuation_key": "!!"}, "must be base64"),
+        (
+            {
+                "model_config_file": "m.json",
+                "continuation_key": __import__("base64").b64encode(b"x" * 16).decode(),
+            },
+            "exactly 32 bytes",
+        ),
+    ],
+)
+def test_investigation_needs_its_model_settings(kw, name):
+    with pytest.raises(SettingsError, match=name):
+        settings(worker_operations="investigation", **kw).operations()
+
+
+def test_investigation_needs_an_opened_runtime_with_an_enabled_profile():
+    with pytest.raises(SettingsError, match="opened model runtime"):
+        parts(investigation())
+    with pytest.raises(SettingsError, match="no model profile"):
+        parts(investigation(), model_runtime=ModelRuntime(enabled=False))
+
+
+def test_investigation_composes_the_operation_and_other_operations_do_not():
+    p = parts(investigation(), model_runtime=ModelRuntime())
+    assert p.runtime.consumer.investigation_operation is not None
+    plain = parts(settings(admission_image=IMAGE), runner=Admission(), model_runtime=ModelRuntime())
+    assert plain.runtime.consumer.investigation_operation is None

@@ -46,6 +46,7 @@
     "app/source_read/adapter.py": 3,
     "app/source_read/entrypoint.py": 1,
     "app/source_read/extract.py": 1,
+    "app/worker_main.py": 1,
     "app/workers/operations/index_snapshot.py": 2
   },
   "model_call_sites": [
