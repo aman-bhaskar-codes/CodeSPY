@@ -1306,7 +1306,7 @@
     }
   ],
   "sql": {
-    "constant_sites": 80,
+    "constant_sites": 82,
     "non_constant_sites": [
       {
         "file": "app/repositories/accounting_repository.py",
@@ -1335,20 +1335,6 @@
         "kind": "expression",
         "snippet": "statement",
         "verdict": "the loop variable runs over a tuple of fixed statements"
-      },
-      {
-        "file": "app/services/publication.py",
-        "id": "738e2e09d69f",
-        "kind": "fstring",
-        "snippet": "f\"SET LOCAL statement_timeout='{self.statement_seconds}s'\"",
-        "verdict": "an integer from settings, checked to be 1 to 20 in the constructor and converted with int()"
-      },
-      {
-        "file": "app/services/publication.py",
-        "id": "7d89ad1bc88b",
-        "kind": "fstring",
-        "snippet": "f\"SET LOCAL idle_in_transaction_session_timeout='{self.idle_seconds}s'\"",
-        "verdict": "an integer from settings, checked to be 1 to 90 in the constructor and converted with int()"
       }
     ]
   }

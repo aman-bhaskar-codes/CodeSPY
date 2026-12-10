@@ -1,0 +1,71 @@
+name: Supply chain
+# Vulnerability audits and software bills of materials for the locked dependencies.
+# The audits report and upload their output but do not fail the run yet: the first audit found
+# critical and high findings that need a triage decision (see docs/acceptance/supply-chain.md).
+# Remove `continue-on-error` from the audit steps once those are resolved or accepted.
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  pull_request:
+    paths:
+      - uv.lock
+      - backend/uv.lock
+      - package-lock.json
+      - frontend/package-lock.json
+      - tools/*/package-lock.json
+      - .github/workflows/supply-chain.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          python-version: "3.12"
+      - name: Export the locked runtime requirements
+        run: uv export --frozen --no-dev --all-packages --format requirements-txt -o sbom-requirements.txt
+      - name: Audit known vulnerabilities
+        continue-on-error: true
+        run: uvx --from "pip-audit==2.10.1" pip-audit -r sbom-requirements.txt --require-hashes --disable-pip --format json -o pip-audit.json
+      - name: Software bill of materials
+        run: uvx --from "cyclonedx-bom==9.0.2" cyclonedx-py requirements sbom-requirements.txt --of JSON -o python-sbom.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: python-supply-chain
+          path: |
+            pip-audit.json
+            python-sbom.cdx.json
+          if-no-files-found: ignore
+
+  node:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        project: [frontend, tools/typescript-analyzer]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - run: npm ci --ignore-scripts --prefix ${{ matrix.project }}
+      - name: Audit known vulnerabilities (production dependencies)
+        continue-on-error: true
+        run: npm audit --omit=dev --prefix ${{ matrix.project }} --json > node-audit.json
+      - name: Software bill of materials
+        run: npm sbom --omit=dev --sbom-format cyclonedx --prefix ${{ matrix.project }} > node-sbom.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: node-supply-chain-${{ strategy.job-index }}
+          path: |
+            node-audit.json
+            node-sbom.cdx.json
+          if-no-files-found: ignore
