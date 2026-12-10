@@ -80,7 +80,10 @@ export function HexView({ repositoryId, snapshotId, fileId, size }: Props) {
             aria-label="Hex rows"
             style={{ overflow: "auto" }}
           >
-            <table aria-label="Hex dump" style={{ fontFamily: "monospace" }}>
+            <table
+              aria-label="Hex dump"
+              style={{ fontFamily: "monospace", whiteSpace: "nowrap" }}
+            >
               <tbody>
                 {rows.map((row, r) => (
                   <tr key={r}>

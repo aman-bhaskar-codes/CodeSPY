@@ -63,3 +63,20 @@ it("offers real section navigation without enabling unavailable destinations", (
     screen.getByRole("heading", { name: "Source inventory" }),
   );
 });
+
+it("opens every registered view from its link, including binary analysis", () => {
+  render(
+    <WorkspaceShell sessionState="available" destinations={[]}>
+      <WorkspacePane id="binary-title">
+        <h2>Binary view</h2>
+      </WorkspacePane>
+    </WorkspaceShell>,
+  );
+  expect(screen.getByText("Binary view")).not.toBeVisible();
+  act(() => {
+    window.history.replaceState({}, "", "/#binary-title");
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  });
+  expect(screen.getByText("Binary view")).toBeVisible();
+  window.history.replaceState({}, "", "/");
+});
