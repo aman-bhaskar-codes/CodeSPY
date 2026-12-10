@@ -22,3 +22,12 @@ Tried, no effect: `terminal.integrated.enablePersistentSessions: true` with `per
 (`lifecycleService.ts`), so the terminals are disposed and a new page still starts a new shell. Directions left: make the workbench report a
 browser unload as a reload (monaco-vscode-api lifecycle); or reattach orphaned shells with the server's session list.
 Decide before the hosted alpha: the acceptance line "same shell after reopening" depends on it.
+
+## Second fix attempt (2026-12-10): rewrite the unload reason to "reload"
+Idea: the workbench reports a page unload as QUIT, which disposes terminals and clears the saved layout; "Reload Window" reports RELOAD and
+works. A small module wrapped `lifecycleService._onWillShutdown.fire` so a connected dev environment reports RELOAD on every unload.
+Results over about ten runs: the lost-tab test never passed; the browser-reload test passed in 2 runs and failed in the rest (rewriting the
+before-shutdown event as well made it fail every time). Not reliable, and it reaches into a private field of the workbench, so it was
+reverted and both tests stay `test.fixme`. The shell itself survives on the server; the open problem is that the new page does not
+restore the terminal layout, so the surviving shell is never shown. A dependable fix probably needs the layout saved on every change
+(not only at shutdown) and restored by our own code, or a small patch to the workbench build; either is a design step, not a tweak.
