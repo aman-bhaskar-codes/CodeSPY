@@ -1,0 +1,38 @@
+[
+  {
+    "id": "esbenp.prettier-vscode",
+    "note": "pinned 12.4.0; publisher verified on the registry: True",
+    "version": "12.4.0",
+    "sha256": "fb730ea4306d09cdc0a3aaa9e9baae28058cc97a4fbfce8b056b377a0639a9fe"
+  },
+  {
+    "id": "dbaeumer.vscode-eslint",
+    "note": "pinned 3.0.34; publisher verified on the registry: True",
+    "version": "3.0.34",
+    "sha256": "ca5334d46f6a39079e751ef4601bfc9f86bc3a46483e87291ec609239d161308"
+  },
+  {
+    "id": "charliermarsh.ruff",
+    "note": "pinned 2026.98.0; publisher verified on the registry: True",
+    "version": "2026.98.0",
+    "sha256": "9d2ea66dd0d10936916f5417c3921d6d7d24b6135b50fe0cf9fa3228ca11e4f4"
+  },
+  {
+    "id": "redhat.vscode-yaml",
+    "note": "pinned 2.1.2026121008; publisher verified on the registry: True",
+    "version": "2.1.2026121008",
+    "sha256": "8a4ad4a78a51d51780a607542da801d3802c7a86147649fbb65610c38357802d"
+  },
+  {
+    "id": "tamasfe.even-better-toml",
+    "note": "pinned 0.21.2; publisher verified on the registry: True",
+    "version": "0.21.2",
+    "sha256": "f3dc44f1c551edef397a79f0f8c5db4066c6a547e210b5c3cec4400bf173b008"
+  },
+  {
+    "id": "vscode-icons-team.vscode-icons",
+    "note": "pinned 13.0.0; publisher verified on the registry: True",
+    "version": "13.0.0",
+    "sha256": "89aa767f87f09dc966efe2e70bed20321d5cb5b2f43fd413598fb6913a9f99c5"
+  }
+]

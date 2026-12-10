@@ -2,6 +2,7 @@
 # Runs the connected workbench specs against a fresh local stack: a disposable PostgreSQL, the local API with the scripted
 # demo agent (scripts/agent_local.py) and the workbench dev server, then stops what it started.
 #   scripts/vscode_connected_tests.sh [playwright args]      needs Docker, uv, node and Chrome
+#   GALLERY=1 REMOTE=1 ...                                 also serves the curated extension gallery (reaches open-vsx.org)
 #   REMOTE=1 scripts/vscode_connected_tests.sh [args]       the dev-environment specs (tests/vscode/remote): also starts a VS Code
 #                                                           server in a container (CODESPY_REH_DIR, default work/reh-built-dir;
 #                                                           CODESPY_REH_BIN, default code-server-oss) for every session
@@ -33,10 +34,28 @@ if [ "${REMOTE:-}" = "1" ]; then
   printf 'hello from the dev environment\n' > work/remote-ws/README.txt
   openssl rand -hex 16 > work/remote-token
   docker rm -f codespy-remote-test-server >/dev/null 2>&1 || true
+  GALLERY_ARGS=()
+  SERVER_CMD=("/opt/reh/bin/$REH_BIN" --host 0.0.0.0 --port 8000 --connection-token-file /run/tok --accept-server-license-terms --without-browser-ui)
+  if [ "${GALLERY:-}" = "1" ]; then
+    # the curated extension gallery: the API serves it (opt-in), the server installs from its keyed address, the workbench from its own origin
+    export CODESPY_GALLERY_ENABLED=1 CODESPY_GALLERY_KEY="$(openssl rand -hex 16)"
+    export CODESPY_GALLERY_FALLBACK_BASE="http://host.docker.internal:8011/api/v1/extensions/gallery-key/$CODESPY_GALLERY_KEY"
+    export CODESPY_GALLERY_DIR="$ROOT/work/gallery-store" VITE_CODESPY_GALLERY=1
+    uv run --frozen --all-packages --all-groups python - "$REH_DIR/product.json" "$ROOT/work/gallery-product.json" "$CODESPY_GALLERY_KEY" <<'PY'
+import json, sys
+product = json.load(open(sys.argv[1]))
+base = f"http://host.docker.internal:8011/api/v1/extensions/gallery-key/{sys.argv[3]}"
+product["extensionsGallery"] = {"serviceUrl": base, "itemUrl": base + "/item", "controlUrl": base + "/control",
+    "resourceUrlTemplate": base + "/r/{publisher}/{name}/{version}/{path}", "extensionUrlTemplate": base + "/e/{publisher}/{name}/{version}"}
+json.dump(product, open(sys.argv[2], "w"))
+PY
+    GALLERY_ARGS=(--add-host host.docker.internal:host-gateway -v "$ROOT/work/gallery-product.json":/opt/reh/product.json:ro)
+    # Microsoft signs extensions only for its own marketplace: the curated list and the package check replace it
+    SERVER_CMD=(sh -c 'mkdir -p /tmp/sd/data/User /tmp/sd/data/Machine && echo "{\"extensions.verifySignature\": false}" | tee /tmp/sd/data/User/settings.json > /tmp/sd/data/Machine/settings.json; exec "$@"' sh "${SERVER_CMD[@]}" --server-data-dir /tmp/sd)
+  fi
   docker run -d --name codespy-remote-test-server -p 127.0.0.1:18000:8000 -e HOME=/tmp/h --tmpfs /tmp:uid=1000 \
     -v "$REH_DIR":/opt/reh:ro -v "$ROOT/work/remote-token":/run/tok:ro -v "$ROOT/work/remote-ws":/workspace \
-    --user 1000:1000 "$DEV_IMAGE" "/opt/reh/bin/$REH_BIN" --host 0.0.0.0 --port 8000 \
-    --connection-token-file /run/tok --accept-server-license-terms --without-browser-ui >/dev/null
+    ${GALLERY_ARGS[@]+"${GALLERY_ARGS[@]}"} --user 1000:1000 "$DEV_IMAGE" "${SERVER_CMD[@]}" >/dev/null
   REMOTE_ARGS=(--remote-server 127.0.0.1:18000 --remote-token-file work/remote-token --preview-container codespy-remote-test-server --preview-port 8010)
   export REMOTE_TOKEN="$(cat work/remote-token)" REMOTE_WORKSPACE="$ROOT/work/remote-ws"
   CONFIG=playwright.vscode.remote.config.ts

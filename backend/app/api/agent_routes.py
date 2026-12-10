@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 from app.api.agent_admin_routes import register_agent_admin_routes
 from app.api.agent_fs_routes import register_fs_routes
+from app.api.gallery_routes import register_gallery_routes
 from app.api.home_routes import register_home_routes
 from app.api.network_routes import register_network_routes
 from app.api.preferences_routes import register_preferences_routes
@@ -38,6 +39,7 @@ from app.services.agent.network import NetworkService
 from app.services.agent.processes import ProcessService
 from app.services.agent.sessions import AgentSessionService
 from app.services.agent.terminal import TerminalService
+from app.services.extensions.wiring import gallery_from_environment
 from app.services.preview import PreviewLinks
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -237,6 +239,14 @@ def register_agent_routes(
             )
         if principal is not None:
             register_usage_routes(app, factory=factory, principal=principal)
+            built = gallery_from_environment()
+            if built is not None:
+                gallery, gallery_key = built
+
+                async def authorize_gallery(request: Request) -> None:
+                    await principal(request)
+
+                register_gallery_routes(app, gallery, authorize=authorize_gallery, key=gallery_key)
             register_preferences_routes(
                 app, factory=factory, principal=principal, json_body=json_body
             )

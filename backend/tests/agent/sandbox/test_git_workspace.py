@@ -253,3 +253,24 @@ async def test_without_the_feature_there_is_no_repository_and_a_remote_source_ne
 
 
 _ = MappingSnapshots
+
+
+async def test_a_new_session_repository_has_a_default_identity_so_the_first_commit_works():
+    fx = make_repository()
+    harness, spec, handle, ref = await open_session(
+        fx.files, GitSource(fx.head, local_path=fx.path)
+    )
+    try:
+        await harness.sandbox.materialize(handle, ref)
+        assert await run(harness.sandbox, handle, "git", "config", "user.name") == "CodeSPY"
+        out = await run(
+            harness.sandbox,
+            handle,
+            "sh",
+            "-c",
+            "echo change >> README.md && git commit -q -am x && echo committed",
+        )
+        assert out.endswith("committed")
+    finally:
+        await harness.sandbox.release(handle)
+        await harness.close()
