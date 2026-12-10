@@ -925,6 +925,312 @@
         "title": "AstSnapshotSummaryV1",
         "type": "object"
       },
+      "BinaryFileOverviewV1": {
+        "additionalProperties": false,
+        "description": "A file's facts without the long lists; those are read by part.",
+        "properties": {
+          "bits": {
+            "enum": [
+              32,
+              64
+            ],
+            "title": "Bits",
+            "type": "integer"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "little_endian": {
+            "title": "Little Endian",
+            "type": "boolean"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "size": {
+            "minimum": 0.0,
+            "title": "Size",
+            "type": "integer"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/BinaryFileSummaryV1"
+          },
+          "toolchain": {
+            "title": "Toolchain",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "summary",
+          "size",
+          "bits",
+          "little_endian",
+          "toolchain",
+          "counts"
+        ],
+        "title": "BinaryFileOverviewV1",
+        "type": "object"
+      },
+      "BinaryFilePageV1": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BinaryFileSummaryV1"
+            },
+            "maxItems": 200,
+            "title": "Items",
+            "type": "array"
+          },
+          "next_after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next After"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "items"
+        ],
+        "title": "BinaryFilePageV1",
+        "type": "object"
+      },
+      "BinaryFileSummaryV1": {
+        "additionalProperties": false,
+        "properties": {
+          "architecture": {
+            "enum": [
+              "x86",
+              "x86_64",
+              "arm",
+              "arm64",
+              "mips",
+              "riscv",
+              "other"
+            ],
+            "title": "Architecture",
+            "type": "string"
+          },
+          "exports": {
+            "minimum": 0.0,
+            "title": "Exports",
+            "type": "integer"
+          },
+          "facts_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Facts Sha256",
+            "type": "string"
+          },
+          "file_id": {
+            "format": "uuid",
+            "title": "File Id",
+            "type": "string"
+          },
+          "format": {
+            "enum": [
+              "elf",
+              "pe",
+              "macho"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "imports": {
+            "minimum": 0.0,
+            "title": "Imports",
+            "type": "integer"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "sections": {
+            "minimum": 0.0,
+            "title": "Sections",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "parsed",
+              "partial"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "strings": {
+            "minimum": 0.0,
+            "title": "Strings",
+            "type": "integer"
+          },
+          "symbols": {
+            "minimum": 0.0,
+            "title": "Symbols",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "file_id",
+          "path",
+          "format",
+          "architecture",
+          "status",
+          "facts_sha256",
+          "sections",
+          "symbols",
+          "imports",
+          "exports",
+          "strings"
+        ],
+        "title": "BinaryFileSummaryV1",
+        "type": "object"
+      },
+      "BinaryPartPageV1": {
+        "additionalProperties": false,
+        "properties": {
+          "file_id": {
+            "format": "uuid",
+            "title": "File Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "maxItems": 500,
+            "title": "Items",
+            "type": "array"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          },
+          "part": {
+            "enum": [
+              "sections",
+              "symbols",
+              "imports",
+              "exports",
+              "strings",
+              "entry_points",
+              "packer_indicators",
+              "disassembly",
+              "diagnostics"
+            ],
+            "title": "Part",
+            "type": "string"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "total": {
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run_id",
+          "file_id",
+          "part",
+          "total",
+          "items"
+        ],
+        "title": "BinaryPartPageV1",
+        "type": "object"
+      },
+      "BinarySnapshotSummaryV1": {
+        "additionalProperties": false,
+        "properties": {
+          "exports": {
+            "minimum": 0.0,
+            "title": "Exports",
+            "type": "integer"
+          },
+          "files": {
+            "minimum": 0.0,
+            "title": "Files",
+            "type": "integer"
+          },
+          "formats": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Formats",
+            "type": "object"
+          },
+          "imports": {
+            "minimum": 0.0,
+            "title": "Imports",
+            "type": "integer"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sections": {
+            "minimum": 0.0,
+            "title": "Sections",
+            "type": "integer"
+          },
+          "snapshot_id": {
+            "format": "uuid",
+            "title": "Snapshot Id",
+            "type": "string"
+          },
+          "strings": {
+            "minimum": 0.0,
+            "title": "Strings",
+            "type": "integer"
+          },
+          "symbols": {
+            "minimum": 0.0,
+            "title": "Symbols",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run_id",
+          "snapshot_id",
+          "files",
+          "formats",
+          "sections",
+          "symbols",
+          "imports",
+          "exports",
+          "strings"
+        ],
+        "title": "BinarySnapshotSummaryV1",
+        "type": "object"
+      },
       "BoundaryLinkV1": {
         "additionalProperties": false,
         "properties": {
@@ -13853,6 +14159,46 @@
         "summary": "Create Ast Facts"
       }
     },
+    "/api/v1/repositories/{repository_id}/binary-facts": {
+      "post": {
+        "operationId": "create_binary_facts_api_v1_repositories__repository_id__binary_facts_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "repository_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Repository Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisAcceptedV1"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Binary Facts"
+      }
+    },
     "/api/v1/repositories/{repository_id}/github-acquisitions": {
       "post": {
         "operationId": "acquire_github_api_v1_repositories__repository_id__github_acquisitions_post",
@@ -15931,6 +16277,293 @@
           }
         },
         "summary": "Ast Facts Routes"
+      }
+    },
+    "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts": {
+      "get": {
+        "operationId": "binary_facts_summary_api_v1_repositories__repository_id__snapshots__snapshot_id__binary_facts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "repository_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Repository Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "snapshot_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Snapshot Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BinarySnapshotSummaryV1"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Binary Facts Summary"
+      }
+    },
+    "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/files": {
+      "get": {
+        "operationId": "binary_facts_files_api_v1_repositories__repository_id__snapshots__snapshot_id__binary_facts_files_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "repository_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Repository Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "snapshot_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Snapshot Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 1024,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BinaryFilePageV1"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Binary Facts Files"
+      }
+    },
+    "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/files/{file_id}": {
+      "get": {
+        "operationId": "binary_facts_file_api_v1_repositories__repository_id__snapshots__snapshot_id__binary_facts_files__file_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "repository_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Repository Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "snapshot_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Snapshot Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "File Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BinaryFileOverviewV1"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Binary Facts File"
+      }
+    },
+    "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/files/{file_id}/{part}": {
+      "get": {
+        "operationId": "binary_facts_part_api_v1_repositories__repository_id__snapshots__snapshot_id__binary_facts_files__file_id___part__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "repository_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Repository Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "snapshot_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Snapshot Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "part",
+            "required": true,
+            "schema": {
+              "enum": [
+                "sections",
+                "symbols",
+                "imports",
+                "exports",
+                "strings",
+                "entry_points",
+                "packer_indicators",
+                "disassembly",
+                "diagnostics"
+              ],
+              "title": "Part",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BinaryPartPageV1"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Binary Facts Part"
       }
     },
     "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/context/assemble": {

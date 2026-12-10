@@ -38,6 +38,13 @@ from app.contracts.ast_facts import (
     AstSnapshotSummaryV1,
     FileFactsV1,
 )
+from app.contracts.binary_facts import (
+    BinaryFileOverviewV1,
+    BinaryFilePageV1,
+    BinaryPart,
+    BinaryPartPageV1,
+    BinarySnapshotSummaryV1,
+)
 from app.contracts.context import (
     ContextAssemblyRequestV1,
     ContextItemV1,
@@ -204,7 +211,7 @@ from app.security.authorization import require_repository, require_snapshot
 from app.security.cursors import CursorCodec
 from app.security.oauth import OAuthRejected, OAuthService
 from app.security.sessions import SessionService, token_digest
-from app.services import ast_reads
+from app.services import ast_reads, binary_reads
 from app.services.agent.audit import AuditLog
 from app.services.agent.commands import AgentCommands
 from app.services.agent.event_log import AgentEventLog, EventCipher, LocalWaiter, Waiter
@@ -1424,6 +1431,109 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
         if facts is None:
             raise HTTPException(404)
         return facts
+
+    @app.post("/api/v1/repositories/{repository_id}/binary-facts", status_code=202)
+    async def create_binary_facts(request: Request, repository_id: UUID) -> AnalysisAcceptedV1:
+        ctx = await repository_context(request, repository_id, write=True)
+        body = await json_body(request, StructuralAnalysisRequestV1)
+        if not settings.structural_enabled or settings.structural_toolchain_hash is None:
+            raise HTTPException(503, detail="analysis_unavailable")
+        if ports.readiness is None or not await ports.readiness():
+            raise HTTPException(503, detail="analysis_unavailable")
+        config = AnalysisConfigV1(
+            toolchain_hash=settings.structural_toolchain_hash,
+            include_prefixes=body.include_prefixes,
+            adapters=("binary_facts",),
+            limits=StructuralLimitsV1(),
+        )
+        spec, job = await structural.create_analysis_spec(
+            ctx, repository_id, body.snapshot_id, config, key(request)
+        )
+        return AnalysisAcceptedV1(
+            spec_id=spec.id,
+            job_id=job.id,
+            snapshot_id=body.snapshot_id,
+            status_url=f"/api/v1/jobs/{job.id}",
+        )
+
+    @app.get("/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts")
+    async def binary_facts_summary(
+        request: Request, repository_id: UUID, snapshot_id: UUID
+    ) -> BinarySnapshotSummaryV1:
+        ctx = await repository_context(request, repository_id, write=False)
+        async with transaction(ports.factory) as s:
+            found = await binary_reads.summary(
+                s, ctx.org_id, ctx.principal_id, repository_id, snapshot_id
+            )
+        if found is None:
+            raise HTTPException(404)
+        return found
+
+    @app.get("/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/files")
+    async def binary_facts_files(
+        request: Request,
+        repository_id: UUID,
+        snapshot_id: UUID,
+        after: str | None = Query(default=None, max_length=1024),
+        limit: int = 100,
+    ) -> BinaryFilePageV1:
+        if not 1 <= limit <= 200:
+            raise HTTPException(422, detail="invalid limit")
+        ctx = await repository_context(request, repository_id, write=False)
+        async with transaction(ports.factory) as s:
+            found = await binary_reads.files_page(
+                s, ctx.org_id, ctx.principal_id, repository_id, snapshot_id, after, limit
+            )
+        if found is None:
+            raise HTTPException(404)
+        return found
+
+    @app.get(
+        "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/files/{file_id}"
+    )
+    async def binary_facts_file(
+        request: Request, repository_id: UUID, snapshot_id: UUID, file_id: UUID
+    ) -> BinaryFileOverviewV1:
+        ctx = await repository_context(request, repository_id, write=False)
+        async with transaction(ports.factory) as s:
+            found = await binary_reads.overview(
+                s, ctx.org_id, ctx.principal_id, repository_id, snapshot_id, file_id
+            )
+        if found is None:
+            raise HTTPException(404)
+        return found
+
+    @app.get(
+        "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}"
+        "/binary-facts/files/{file_id}/{part}"
+    )
+    async def binary_facts_part(
+        request: Request,
+        repository_id: UUID,
+        snapshot_id: UUID,
+        file_id: UUID,
+        part: BinaryPart,
+        offset: int = 0,
+        limit: int = 100,
+    ) -> BinaryPartPageV1:
+        if offset < 0 or not 1 <= limit <= 500:
+            raise HTTPException(422, detail="invalid page")
+        ctx = await repository_context(request, repository_id, write=False)
+        async with transaction(ports.factory) as s:
+            found = await binary_reads.part_page(
+                s,
+                ctx.org_id,
+                ctx.principal_id,
+                repository_id,
+                snapshot_id,
+                file_id,
+                part,
+                offset,
+                limit,
+            )
+        if found is None:
+            raise HTTPException(404)
+        return found
 
     @app.get("/api/v1/repositories/{repository_id}/analyses/{run_id}/report")
     async def get_analysis_report(

@@ -11,7 +11,7 @@ from typing import Protocol
 from app.admission.zip_inventory import inspect_zip_bytes
 from app.analyzers.facts.manifests import is_manifest
 from app.analyzers.registry import FACT_DIALECTS, STRUCTURAL_DIALECTS
-from app.contracts.ingestion import BINARY_LANGUAGES, ArtifactManifestV1
+from app.contracts.ingestion import BINARY_LANGUAGES, AdmissionPolicyV5, ArtifactManifestV1
 from app.contracts.structure import (
     Language,
     SourceDescriptorV1,
@@ -103,6 +103,50 @@ class AdmittedSourceReader:
         self.omitted: list[tuple[str, str]] = []
         self.configs: list[dict[str, str]] = []
         self.requested = 0
+
+    def read_binaries(self) -> list[tuple[SourceFileV1, bytes]]:
+        """Every eligible native binary of the admitted archive, verified against its manifest hash.
+
+        Binaries are never decoded as text; ``read_selected`` skips them (ADR 0017).
+        """
+        expected = self.input
+        archive = authenticate_archive(expected, self.root)
+        files = {file.path: file for file in expected.files}
+        found: list[tuple[SourceFileV1, bytes]] = []
+        with zipfile.ZipFile(io.BytesIO(archive)) as source:
+            for info in source.infolist():
+                if info.is_dir():
+                    continue
+                path = (
+                    info.filename.split("/", 1)[1]
+                    if expected.policy.strip_single_root
+                    else info.filename
+                )
+                stored = files.get(path)
+                if stored is None or not stored.eligible or stored.language not in BINARY_LANGUAGES:
+                    continue
+                self.requested += 1
+                admission = expected.policy.admission
+                if (
+                    not isinstance(admission, AdmissionPolicyV5)
+                    or stored.size_bytes > admission.binary_file_bytes
+                ):
+                    raise SourceIntegrityError("source_integrity_error")
+                data = bytearray()
+                with source.open(info) as stream:
+                    while block := stream.read(65536):
+                        if len(data) + len(block) > stored.size_bytes:
+                            raise SourceIntegrityError("source_integrity_error")
+                        data.extend(block)
+                raw = bytes(data)
+                if (
+                    len(raw) != stored.size_bytes
+                    or hashlib.sha256(raw).hexdigest() != stored.sha256
+                ):
+                    raise SourceIntegrityError("source_integrity_error")
+                found.append((stored, raw))
+        found.sort(key=lambda item: item[0].path.encode())
+        return found
 
     def read_selected(self) -> tuple[SourceUnitV1, ...]:
         expected = self.input

@@ -183,3 +183,81 @@ class BinaryDraftV1(Contract):
         if len({f.file_id for f in self.files}) != len(self.files):
             raise ValueError("duplicate file facts")
         return self
+
+
+BinaryPart = Literal[
+    "sections",
+    "symbols",
+    "imports",
+    "exports",
+    "strings",
+    "entry_points",
+    "packer_indicators",
+    "disassembly",
+    "diagnostics",
+]
+BINARY_PARTS: tuple[str, ...] = (
+    "sections",
+    "symbols",
+    "imports",
+    "exports",
+    "strings",
+    "entry_points",
+    "packer_indicators",
+    "disassembly",
+    "diagnostics",
+)
+
+
+class BinaryFileSummaryV1(Contract):
+    file_id: UUID
+    path: str
+    format: BinaryFormat
+    architecture: Architecture
+    status: Literal["parsed", "partial"]
+    facts_sha256: Hash
+    sections: int = Field(ge=0)
+    symbols: int = Field(ge=0)
+    imports: int = Field(ge=0)
+    exports: int = Field(ge=0)
+    strings: int = Field(ge=0)
+
+
+class BinarySnapshotSummaryV1(Contract):
+    run_id: UUID
+    snapshot_id: UUID
+    files: int = Field(ge=0)
+    formats: dict[str, int]
+    sections: int = Field(ge=0)
+    symbols: int = Field(ge=0)
+    imports: int = Field(ge=0)
+    exports: int = Field(ge=0)
+    strings: int = Field(ge=0)
+
+
+class BinaryFilePageV1(Contract):
+    run_id: UUID
+    items: tuple[BinaryFileSummaryV1, ...] = Field(max_length=200)
+    next_after: str | None = None
+
+
+class BinaryFileOverviewV1(Contract):
+    """A file's facts without the long lists; those are read by part."""
+
+    run_id: UUID
+    summary: BinaryFileSummaryV1
+    size: int = Field(ge=0)
+    bits: Literal[32, 64]
+    little_endian: bool
+    toolchain: str
+    counts: dict[str, int]
+
+
+class BinaryPartPageV1(Contract):
+    run_id: UUID
+    file_id: UUID
+    part: BinaryPart
+    total: int = Field(ge=0)
+    #: Items exactly as stored in the facts for that part, in stored order.
+    items: tuple[dict[str, object], ...] = Field(max_length=500)
+    next_offset: int | None = None

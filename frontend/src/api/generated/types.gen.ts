@@ -541,6 +541,185 @@ export type AstSnapshotSummaryV1 = {
 };
 
 /**
+ * BinaryFileOverviewV1
+ *
+ * A file's facts without the long lists; those are read by part.
+ */
+export type BinaryFileOverviewV1 = {
+    /**
+     * Bits
+     */
+    bits: 32 | 64;
+    /**
+     * Counts
+     */
+    counts: {
+        [key: string]: number;
+    };
+    /**
+     * Little Endian
+     */
+    little_endian: boolean;
+    /**
+     * Run Id
+     */
+    run_id: string;
+    /**
+     * Size
+     */
+    size: number;
+    summary: BinaryFileSummaryV1;
+    /**
+     * Toolchain
+     */
+    toolchain: string;
+};
+
+/**
+ * BinaryFilePageV1
+ */
+export type BinaryFilePageV1 = {
+    /**
+     * Items
+     */
+    items: Array<BinaryFileSummaryV1>;
+    /**
+     * Next After
+     */
+    next_after?: string | null;
+    /**
+     * Run Id
+     */
+    run_id: string;
+};
+
+/**
+ * BinaryFileSummaryV1
+ */
+export type BinaryFileSummaryV1 = {
+    /**
+     * Architecture
+     */
+    architecture: 'x86' | 'x86_64' | 'arm' | 'arm64' | 'mips' | 'riscv' | 'other';
+    /**
+     * Exports
+     */
+    exports: number;
+    /**
+     * Facts Sha256
+     */
+    facts_sha256: string;
+    /**
+     * File Id
+     */
+    file_id: string;
+    /**
+     * Format
+     */
+    format: 'elf' | 'pe' | 'macho';
+    /**
+     * Imports
+     */
+    imports: number;
+    /**
+     * Path
+     */
+    path: string;
+    /**
+     * Sections
+     */
+    sections: number;
+    /**
+     * Status
+     */
+    status: 'parsed' | 'partial';
+    /**
+     * Strings
+     */
+    strings: number;
+    /**
+     * Symbols
+     */
+    symbols: number;
+};
+
+/**
+ * BinaryPartPageV1
+ */
+export type BinaryPartPageV1 = {
+    /**
+     * File Id
+     */
+    file_id: string;
+    /**
+     * Items
+     */
+    items: Array<{
+        [key: string]: unknown;
+    }>;
+    /**
+     * Next Offset
+     */
+    next_offset?: number | null;
+    /**
+     * Part
+     */
+    part: 'sections' | 'symbols' | 'imports' | 'exports' | 'strings' | 'entry_points' | 'packer_indicators' | 'disassembly' | 'diagnostics';
+    /**
+     * Run Id
+     */
+    run_id: string;
+    /**
+     * Total
+     */
+    total: number;
+};
+
+/**
+ * BinarySnapshotSummaryV1
+ */
+export type BinarySnapshotSummaryV1 = {
+    /**
+     * Exports
+     */
+    exports: number;
+    /**
+     * Files
+     */
+    files: number;
+    /**
+     * Formats
+     */
+    formats: {
+        [key: string]: number;
+    };
+    /**
+     * Imports
+     */
+    imports: number;
+    /**
+     * Run Id
+     */
+    run_id: string;
+    /**
+     * Sections
+     */
+    sections: number;
+    /**
+     * Snapshot Id
+     */
+    snapshot_id: string;
+    /**
+     * Strings
+     */
+    strings: number;
+    /**
+     * Symbols
+     */
+    symbols: number;
+};
+
+/**
  * BoundaryLinkV1
  */
 export type BoundaryLinkV1 = {
@@ -7310,6 +7489,36 @@ export type CreateAstFactsApiV1RepositoriesRepositoryIdAstFactsPostResponses = {
 
 export type CreateAstFactsApiV1RepositoriesRepositoryIdAstFactsPostResponse = CreateAstFactsApiV1RepositoriesRepositoryIdAstFactsPostResponses[keyof CreateAstFactsApiV1RepositoriesRepositoryIdAstFactsPostResponses];
 
+export type CreateBinaryFactsApiV1RepositoriesRepositoryIdBinaryFactsPostData = {
+    body?: never;
+    path: {
+        /**
+         * Repository Id
+         */
+        repository_id: string;
+    };
+    query?: never;
+    url: '/api/v1/repositories/{repository_id}/binary-facts';
+};
+
+export type CreateBinaryFactsApiV1RepositoriesRepositoryIdBinaryFactsPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type CreateBinaryFactsApiV1RepositoriesRepositoryIdBinaryFactsPostError = CreateBinaryFactsApiV1RepositoriesRepositoryIdBinaryFactsPostErrors[keyof CreateBinaryFactsApiV1RepositoriesRepositoryIdBinaryFactsPostErrors];
+
+export type CreateBinaryFactsApiV1RepositoriesRepositoryIdBinaryFactsPostResponses = {
+    /**
+     * Successful Response
+     */
+    202: AnalysisAcceptedV1;
+};
+
+export type CreateBinaryFactsApiV1RepositoriesRepositoryIdBinaryFactsPostResponse = CreateBinaryFactsApiV1RepositoriesRepositoryIdBinaryFactsPostResponses[keyof CreateBinaryFactsApiV1RepositoriesRepositoryIdBinaryFactsPostResponses];
+
 export type AcquireGithubApiV1RepositoriesRepositoryIdGithubAcquisitionsPostData = {
     body: GitHubAcquisitionV1;
     path: {
@@ -8554,6 +8763,172 @@ export type AstFactsRoutesApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdAstFac
 };
 
 export type AstFactsRoutesApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdAstFactsRoutesGetResponse = AstFactsRoutesApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdAstFactsRoutesGetResponses[keyof AstFactsRoutesApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdAstFactsRoutesGetResponses];
+
+export type BinaryFactsSummaryApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsGetData = {
+    body?: never;
+    path: {
+        /**
+         * Repository Id
+         */
+        repository_id: string;
+        /**
+         * Snapshot Id
+         */
+        snapshot_id: string;
+    };
+    query?: never;
+    url: '/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts';
+};
+
+export type BinaryFactsSummaryApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type BinaryFactsSummaryApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsGetError = BinaryFactsSummaryApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsGetErrors[keyof BinaryFactsSummaryApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsGetErrors];
+
+export type BinaryFactsSummaryApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: BinarySnapshotSummaryV1;
+};
+
+export type BinaryFactsSummaryApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsGetResponse = BinaryFactsSummaryApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsGetResponses[keyof BinaryFactsSummaryApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsGetResponses];
+
+export type BinaryFactsFilesApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesGetData = {
+    body?: never;
+    path: {
+        /**
+         * Repository Id
+         */
+        repository_id: string;
+        /**
+         * Snapshot Id
+         */
+        snapshot_id: string;
+    };
+    query?: {
+        /**
+         * After
+         */
+        after?: string | null;
+        /**
+         * Limit
+         */
+        limit?: number;
+    };
+    url: '/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/files';
+};
+
+export type BinaryFactsFilesApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type BinaryFactsFilesApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesGetError = BinaryFactsFilesApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesGetErrors[keyof BinaryFactsFilesApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesGetErrors];
+
+export type BinaryFactsFilesApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: BinaryFilePageV1;
+};
+
+export type BinaryFactsFilesApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesGetResponse = BinaryFactsFilesApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesGetResponses[keyof BinaryFactsFilesApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesGetResponses];
+
+export type BinaryFactsFileApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdGetData = {
+    body?: never;
+    path: {
+        /**
+         * Repository Id
+         */
+        repository_id: string;
+        /**
+         * Snapshot Id
+         */
+        snapshot_id: string;
+        /**
+         * File Id
+         */
+        file_id: string;
+    };
+    query?: never;
+    url: '/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/files/{file_id}';
+};
+
+export type BinaryFactsFileApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type BinaryFactsFileApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdGetError = BinaryFactsFileApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdGetErrors[keyof BinaryFactsFileApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdGetErrors];
+
+export type BinaryFactsFileApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: BinaryFileOverviewV1;
+};
+
+export type BinaryFactsFileApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdGetResponse = BinaryFactsFileApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdGetResponses[keyof BinaryFactsFileApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdGetResponses];
+
+export type BinaryFactsPartApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdPartGetData = {
+    body?: never;
+    path: {
+        /**
+         * Repository Id
+         */
+        repository_id: string;
+        /**
+         * Snapshot Id
+         */
+        snapshot_id: string;
+        /**
+         * File Id
+         */
+        file_id: string;
+        /**
+         * Part
+         */
+        part: 'sections' | 'symbols' | 'imports' | 'exports' | 'strings' | 'entry_points' | 'packer_indicators' | 'disassembly' | 'diagnostics';
+    };
+    query?: {
+        /**
+         * Offset
+         */
+        offset?: number;
+        /**
+         * Limit
+         */
+        limit?: number;
+    };
+    url: '/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/files/{file_id}/{part}';
+};
+
+export type BinaryFactsPartApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdPartGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type BinaryFactsPartApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdPartGetError = BinaryFactsPartApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdPartGetErrors[keyof BinaryFactsPartApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdPartGetErrors];
+
+export type BinaryFactsPartApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdPartGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: BinaryPartPageV1;
+};
+
+export type BinaryFactsPartApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdPartGetResponse = BinaryFactsPartApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdPartGetResponses[keyof BinaryFactsPartApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdPartGetResponses];
 
 export type AssembleContextEndpointApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdContextAssemblePostData = {
     body: ContextAssemblyRequestV1;

@@ -11,11 +11,12 @@
     "app/admission/process.py": 8,
     "app/admission/zip_inventory.py": 1,
     "app/agents/prompts/__init__.py": 1,
+    "app/analyzers/binary_pipeline.py": 2,
     "app/analyzers/binary_process.py": 1,
     "app/analyzers/entrypoint.py": 5,
     "app/analyzers/runner.py": 8,
     "app/analyzers/scip_index.py": 3,
-    "app/analyzers/source.py": 2,
+    "app/analyzers/source.py": 3,
     "app/api/terminal_route.py": 1,
     "app/indexing/adapter.py": 6,
     "app/indexing/staging.py": 1,
@@ -674,6 +675,13 @@
       "path": "/api/v1/repositories/{repository_id}/ast-facts"
     },
     {
+      "capability": "analysis_run",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/binary-facts"
+    },
+    {
       "capability": "repo_write",
       "method": "POST",
       "mutation": true,
@@ -910,6 +918,34 @@
       "mutation": false,
       "mutation_guard": null,
       "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/ast-facts/routes"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/files"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/files/{file_id}"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/files/{file_id}/{part}"
     },
     {
       "capability": "repo_read",
@@ -1242,7 +1278,7 @@
     }
   ],
   "sql": {
-    "constant_sites": 78,
+    "constant_sites": 80,
     "non_constant_sites": [
       {
         "file": "app/repositories/accounting_repository.py",

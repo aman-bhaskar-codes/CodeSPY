@@ -193,6 +193,7 @@ ROUTE_CAPABILITIES: Mapping[tuple[str, str], Capability | Access] = {
         "/api/v1/repositories/{repository_id}/analyses/{run_id}/traversal",
     ): Capability.REPO_READ,
     ("POST", "/api/v1/repositories/{repository_id}/ast-facts"): Capability.ANALYSIS_RUN,
+    ("POST", "/api/v1/repositories/{repository_id}/binary-facts"): Capability.ANALYSIS_RUN,
     ("POST", "/api/v1/repositories/{repository_id}/github-acquisitions"): Capability.REPO_WRITE,
     ("POST", "/api/v1/repositories/{repository_id}/github-binding"): Capability.REPO_WRITE,
     ("GET", "/api/v1/repositories/{repository_id}/investigations"): Capability.REPO_READ,
@@ -304,6 +305,22 @@ ROUTE_CAPABILITIES: Mapping[tuple[str, str], Capability | Access] = {
     (
         "GET",
         "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/ast-facts/routes",
+    ): Capability.REPO_READ,
+    (
+        "GET",
+        "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts",
+    ): Capability.REPO_READ,
+    (
+        "GET",
+        "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/files",
+    ): Capability.REPO_READ,
+    (
+        "GET",
+        "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/files/{file_id}",
+    ): Capability.REPO_READ,
+    (
+        "GET",
+        "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/files/{file_id}/{part}",
     ): Capability.REPO_READ,
     (
         "POST",

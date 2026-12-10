@@ -118,7 +118,10 @@ class AnalysisConfigV1(Contract):
     profile: Literal["structural-small-v1"] = "structural-small-v1"
     include_prefixes: tuple[str, ...] = ()
     adapters: tuple[
-        Literal["python", "js_ts", "fastapi", "express", "http_client", "ast_facts"], ...
+        Literal[
+            "python", "js_ts", "fastapi", "express", "http_client", "ast_facts", "binary_facts"
+        ],
+        ...,
     ] = (
         "python",
         "js_ts",
