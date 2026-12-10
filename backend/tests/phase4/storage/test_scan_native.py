@@ -1,6 +1,7 @@
 """Real Linux native tools through admitted source, queue and durable database reads."""
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -69,7 +70,8 @@ async def test_real_queue_native_dependencies_publication_and_authorized_read(
         located = await locate_source(session, ctx.org_id, repo, snapshot)
     profiles = tuple(t.profile() for t in manifest.tools)
     catalog = reviewed_catalog(profiles)
-    bundle = matched_bundle()
+    # The job evaluates answers against the real database clock, so the answer must be fresh now.
+    bundle = matched_bundle(fetched_at=datetime.now(UTC))
     selections = tuple(
         NativeSelectionV1(
             profile=p,
