@@ -1,4 +1,4 @@
-# Production entrypoint (Track P, step P1)
+# Production entrypoint (Track P, steps P1 and P2)
 
 Status 2026-12-10. Local commit only; no AWS calls were made.
 
@@ -9,9 +9,15 @@ Status 2026-12-10. Local commit only; no AWS calls were made.
 - `infra/api/Dockerfile`: hash-locked install, non-root user, health check that sends the origin's Host header (the API refuses other hosts). Requirements come from `uv export` (the command is in the file).
 - Tests: `backend/tests/unit/test_service_settings.py` (14).
 
+## P2: AWS-capable adapters
+- `S3ObjectStore(..., aws=True)` and `SQSQueue(..., aws=True)` accept Amazon only: the client's endpoint must be `*.amazonaws.com` over https, the bucket name must be valid, and the queue URL must be `https://sqs.<region>.amazonaws.com/<12-digit account>/<name>`. Without `aws=True` the old rule stands (owned loopback emulator only), so a test cannot reach a real bucket.
+- `adapters/aws_clients.py` builds clients from the standard credential chain (task or instance role); it takes no keys, and ignores `AWS_ENDPOINT_URL*` overrides.
+- `app.main.build_object_store` qualifies an S3 bucket once at startup (versioning enabled, conditional creation supported, stable version ids), so a wrong bucket stops the process before it serves. `build_queue` builds the worker's SQS queue.
+- Verified with fake clients in `backend/tests/unit/test_aws_adapters.py` (5): accepts real endpoints, refuses emulator or foreign endpoints and bad names, ignores endpoint overrides, stops startup on an unversioned or non-conditional bucket. The unit, ports and security suites pass (159). **Not run:** the emulator tests (`tests/phase2/emulator`, which need the Docker emulator) and any call to real AWS; no AWS call has been made.
+
 ## Not done, and why
 - **Not built or run:** the Docker image was not built (it needs a base-image download) and no container was started.
-- **S3 and SQS:** the object store accepts only `local`; `s3` stops with an error. The AWS adapters still refuse anything but the owned test emulator on purpose, so a hosted deployment cannot start yet. That is step P2.
+- **Real AWS:** nothing has been exercised against a real bucket or queue; bucket and queue creation, IAM roles, KMS and lifecycle are the owner's.
 - **Authentication:** `github_app` is refused by the entrypoint; the OAuth service is not wired from settings. Needs the GitHub App's id, secret and callback, which are the owner's.
 - **Worker:** there is no worker entrypoint or Dockerfile; it needs the queue adapter from P2.
 - **Other services' cursors:** findings, investigation and triage services still draw their own per-process keys when created elsewhere; only the main codec is shared.

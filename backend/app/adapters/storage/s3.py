@@ -1,4 +1,4 @@
-"""Versioned, conditional object storage for the explicitly owned loopback emulator."""
+"""Versioned, conditional object storage: the owned emulator (tests) or Amazon S3 (hosted)."""
 
 import base64
 import hashlib
@@ -15,10 +15,20 @@ from app.contracts.ingestion import ObjectDescriptor
 from app.domain.errors import DuplicateConflict, ProviderCapacityUnsupported
 from botocore.exceptions import ClientError
 
+_AWS_ENDPOINT = re.compile(r"https://([a-z0-9.-]+\.)?s3[a-z0-9.-]*\.amazonaws\.com(\.cn)?/?")
+_BUCKET = re.compile(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]")
+
 
 class S3ObjectStore:
-    def __init__(self, client: Any, bucket: str, spool: LocalObjectStore):
-        if client.meta.endpoint_url != "http://127.0.0.1:4567" or not re.fullmatch(
+    def __init__(self, client: Any, bucket: str, spool: LocalObjectStore, *, aws: bool = False):
+        """``aws`` selects Amazon S3 itself; otherwise only the owned test emulator is accepted, so
+        a test can never reach a real bucket."""
+        if aws:
+            if not _AWS_ENDPOINT.fullmatch(client.meta.endpoint_url or "") or not _BUCKET.fullmatch(
+                bucket
+            ):
+                raise ValueError("an Amazon S3 client without a custom endpoint is required")
+        elif client.meta.endpoint_url != "http://127.0.0.1:4567" or not re.fullmatch(
             r"codespy-p2-test-[a-f0-9]{32}", bucket
         ):
             raise ValueError("owned emulator bucket required")
@@ -27,8 +37,10 @@ class S3ObjectStore:
         self.spool = spool
 
     @classmethod
-    async def qualified(cls, client: Any, bucket: str, spool: LocalObjectStore) -> "S3ObjectStore":
-        store = cls(client, bucket, spool)
+    async def qualified(
+        cls, client: Any, bucket: str, spool: LocalObjectStore, *, aws: bool = False
+    ) -> "S3ObjectStore":
+        store = cls(client, bucket, spool, aws=aws)
         if (await blocking_call(lambda: client.get_bucket_versioning(Bucket=bucket))).get(
             "Status"
         ) != "Enabled":

@@ -1,18 +1,22 @@
 """The API process: ``uvicorn --factory app.main:create_app_from_env``.
 
 Reads ``CODESPY_*`` settings and the database settings from the environment, builds the ports
-and returns the application. Nothing is read from files, and no credential is logged. The
-object store is local until the AWS adapters exist; a hosted setup that asks for S3 stops here
-with a clear error rather than falling back.
+and returns the application. Nothing is read from files, and no credential is logged. AWS clients
+use the standard credential chain (a task or instance role); a bucket that is not versioned or does
+not support conditional writes stops startup rather than failing on the first upload.
 """
 
+import asyncio
 from typing import Any
 
 from fastapi import FastAPI
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.adapters.aws_clients import aws_client
+from app.adapters.queue.sqs import SQSQueue
 from app.adapters.storage.local import LocalObjectStore
+from app.adapters.storage.s3 import S3ObjectStore
 from app.api.application import ApiSettings, ApplicationPorts, create_app
 from app.core.database_config import DatabaseSettings
 from app.db.session import build_engine, build_session_factory
@@ -20,10 +24,23 @@ from app.ports.object_store import ObjectStore
 from app.settings import ServiceSettings, SettingsError
 
 
-def build_object_store(settings: ServiceSettings) -> ObjectStore:
+def build_object_store(settings: ServiceSettings, client: Any = None) -> ObjectStore:
+    """The configured store. For S3 the bucket is checked once (versioning, conditional writes)
+    before the process serves, so a misconfigured bucket stops startup, not the first upload."""
     if settings.object_store == "local":
         return LocalObjectStore(settings.object_root)
-    raise SettingsError("the s3 object store is not available in this build")
+    assert settings.s3_bucket and settings.aws_region  # ServiceSettings guarantees both
+    s3 = client or aws_client("s3", settings.aws_region)
+    spool = LocalObjectStore(settings.object_root)
+    return asyncio.run(S3ObjectStore.qualified(s3, settings.s3_bucket, spool, aws=True))
+
+
+def build_queue(settings: ServiceSettings, client: Any = None) -> SQSQueue:
+    """The worker's job queue (Amazon SQS)."""
+    if not (settings.sqs_queue_url and settings.aws_region):
+        raise SettingsError("CODESPY_SQS_QUEUE_URL and CODESPY_AWS_REGION are required")
+    sqs = client or aws_client("sqs", settings.aws_region)
+    return SQSQueue(sqs, settings.sqs_queue_url, aws=True)
 
 
 def readiness(factory: async_sessionmaker[AsyncSession]) -> Any:

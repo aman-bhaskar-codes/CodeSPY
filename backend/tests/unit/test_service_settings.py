@@ -3,7 +3,7 @@
 import base64
 
 import pytest
-from app.main import build_app, build_object_store
+from app.main import build_app
 from app.settings import ServiceSettings, SettingsError
 from pydantic import ValidationError
 
@@ -53,9 +53,7 @@ def test_the_environment_is_read_with_the_codespy_prefix(monkeypatch):
     assert s.origin == "http://localhost:9999" and not s.rate_limit
 
 
-def test_the_s3_store_and_github_auth_stop_with_a_clear_error():
-    with pytest.raises(SettingsError, match="s3 object store"):
-        build_object_store(ServiceSettings(**HOSTED))
+def test_github_auth_stops_with_a_clear_error():
     with pytest.raises(SettingsError, match="github_app"):
         build_app(ServiceSettings(**HOSTED), None)  # type: ignore[arg-type]
 
