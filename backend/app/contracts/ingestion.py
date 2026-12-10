@@ -52,8 +52,28 @@ class AdmissionPolicyV4(_AdmissionLimits):
     metadata_file_bytes: int = Field(default=262144, gt=0, le=262144)
 
 
+#: Language hints given to recognised native binaries by ``AdmissionPolicyV5``.
+BINARY_LANGUAGES = frozenset({"elf", "pe", "macho"})
+
+
+class AdmissionPolicyV5(_AdmissionLimits):
+    """V4 plus native binaries (ELF, PE, Mach-O), recognised by their magic bytes (ADR 0017).
+
+    A binary is only recognised, never trusted: it is analysed statically and never executed. Text
+    files keep V4's rules and limits.
+    """
+
+    version: Literal["source-zip-v5"] = "source-zip-v5"
+    metadata_file_bytes: int = Field(default=262144, gt=0, le=262144)
+    binary_file_bytes: int = Field(default=52428800, gt=0, le=52428800)
+
+
 AdmissionPolicy = Annotated[
-    AdmissionPolicyV1 | AdmissionPolicyV2 | AdmissionPolicyV3 | AdmissionPolicyV4,
+    AdmissionPolicyV1
+    | AdmissionPolicyV2
+    | AdmissionPolicyV3
+    | AdmissionPolicyV4
+    | AdmissionPolicyV5,
     Field(discriminator="version"),
 ]
 _POLICY_ADAPTER: TypeAdapter[AdmissionPolicy] = TypeAdapter(AdmissionPolicy)
@@ -78,6 +98,7 @@ def resolve_admission_policy(digest: str, *, github_strip_root: bool) -> Admissi
         AdmissionPolicyV2(github_strip_root=github_strip_root),
         AdmissionPolicyV3(github_strip_root=github_strip_root),
         AdmissionPolicyV4(github_strip_root=github_strip_root),
+        AdmissionPolicyV5(github_strip_root=github_strip_root),
     ):
         if policy.digest() == digest:
             return policy
@@ -128,7 +149,9 @@ class ManifestEntryV1(Contract):
 
 class ArtifactManifestV1(Contract):
     schema_version: Literal[1] = 1
-    policy_version: Literal["source-zip-v1", "source-zip-v2", "source-zip-v3", "source-zip-v4"]
+    policy_version: Literal[
+        "source-zip-v1", "source-zip-v2", "source-zip-v3", "source-zip-v4", "source-zip-v5"
+    ]
     policy_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
     archive_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     archive_size: int = Field(ge=22, le=104857600)
