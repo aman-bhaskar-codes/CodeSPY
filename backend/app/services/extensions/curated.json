@@ -1,0 +1,8 @@
+[
+  {"id": "esbenp.prettier-vscode", "note": "formatter; on Open VSX, not yet smoke-tested here"},
+  {"id": "dbaeumer.vscode-eslint", "note": "linter; not yet smoke-tested here"},
+  {"id": "charliermarsh.ruff", "note": "Python linter and formatter; not yet smoke-tested here"},
+  {"id": "redhat.vscode-yaml", "note": "YAML language support; not yet smoke-tested here"},
+  {"id": "tamasfe.even-better-toml", "note": "TOML language support; not yet smoke-tested here"},
+  {"id": "vscode-icons-team.vscode-icons", "note": "icon theme (web extension); not yet smoke-tested here"}
+]
