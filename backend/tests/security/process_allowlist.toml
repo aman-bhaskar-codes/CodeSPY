@@ -57,6 +57,12 @@ what_runs = "pinned analysis tool in no-network container"
 executes_uploaded_code = false
 reason = "Per-file native deadline for fact extraction inside the resource-limited analyzer; reads file text, never executes it."
 
+["app/analyzers/binary_process.py"]
+allows = "process"
+what_runs = "pinned analysis tool in no-network container"
+executes_uploaded_code = false
+reason = "Per-file native deadline for binary extraction in the analyzer: LIEF parses and Capstone decodes the sample's bytes, never loads or runs it."
+
 ["app/analyzers/scip_index.py"]
 allows = "process"
 what_runs = "pinned analysis tool in no-network container"

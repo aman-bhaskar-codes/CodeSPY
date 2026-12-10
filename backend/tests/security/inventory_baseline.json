@@ -11,6 +11,7 @@
     "app/admission/process.py": 8,
     "app/admission/zip_inventory.py": 1,
     "app/agents/prompts/__init__.py": 1,
+    "app/analyzers/binary_process.py": 1,
     "app/analyzers/entrypoint.py": 5,
     "app/analyzers/runner.py": 8,
     "app/analyzers/scip_index.py": 3,
@@ -124,6 +125,14 @@
     {
       "file": "app/admission/process.py",
       "what": "calls asyncio.create_subprocess_exec"
+    },
+    {
+      "file": "app/analyzers/binary_process.py",
+      "what": "calls subprocess.run"
+    },
+    {
+      "file": "app/analyzers/binary_process.py",
+      "what": "imports subprocess"
     },
     {
       "file": "app/analyzers/facts/__init__.py",
