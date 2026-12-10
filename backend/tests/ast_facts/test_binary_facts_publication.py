@@ -188,3 +188,18 @@ async def test_migration_downgrade_refused_with_history(factory, db_values, tmp_
             "0062_user_preferences",
             downgrade=True,
         )
+
+
+async def test_the_report_is_built_from_published_facts(factory, tmp_path, monkeypatch):
+    from app.analyzers.binary.report import render_markdown
+
+    ctx, spec, _, lease, store = await binary_job(factory, tmp_path, monkeypatch)
+    await operation(factory, store).execute(lease)
+    async with factory() as s:
+        built = await binary_reads.report(
+            s, ctx.org_id, ctx.principal_id, spec.repository_id, spec.snapshot_id
+        )
+    assert built and built.coverage.files == 2
+    markdown = render_markdown(built)
+    assert "2 binary files were analyzed: 1 ELF, 1 PE, 0 Mach-O" in markdown
+    assert "AKIAIOSFODNN7EXAMPLE" not in markdown

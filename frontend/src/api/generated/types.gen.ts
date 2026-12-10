@@ -541,6 +541,25 @@ export type AstSnapshotSummaryV1 = {
 };
 
 /**
+ * BinaryEvidenceV1
+ */
+export type BinaryEvidenceV1 = {
+    /**
+     * Fact
+     */
+    fact: 'file' | 'section' | 'symbol' | 'import' | 'export' | 'string' | 'entry_point' | 'packer' | 'diagnostic';
+    /**
+     * File Id
+     */
+    file_id: string;
+    /**
+     * Path
+     */
+    path: string;
+    region?: ByteRegionV1 | null;
+};
+
+/**
  * BinaryFileOverviewV1
  *
  * A file's facts without the long lists; those are read by part.
@@ -676,6 +695,71 @@ export type BinaryPartPageV1 = {
 };
 
 /**
+ * BinaryReportCoverageV1
+ */
+export type BinaryReportCoverageV1 = {
+    /**
+     * Files
+     */
+    files: number;
+    /**
+     * Partial Files
+     */
+    partial_files: number;
+};
+
+/**
+ * BinaryReportMarkdownV1
+ */
+export type BinaryReportMarkdownV1 = {
+    /**
+     * Digest
+     */
+    digest: string;
+    /**
+     * Markdown
+     */
+    markdown: string;
+};
+
+/**
+ * BinaryReportSectionV1
+ */
+export type BinaryReportSectionV1 = {
+    /**
+     * Name
+     */
+    name: 'overview' | 'layout' | 'imports_exports' | 'strings' | 'protections' | 'unknowns' | 'coverage';
+    /**
+     * Statements
+     */
+    statements?: Array<BinaryStatementV1>;
+    /**
+     * Tables
+     */
+    tables?: Array<BinaryTableV1>;
+};
+
+/**
+ * BinaryReportV1
+ */
+export type BinaryReportV1 = {
+    coverage: BinaryReportCoverageV1;
+    /**
+     * Inputs Digest
+     */
+    inputs_digest: string;
+    /**
+     * Schema Version
+     */
+    schema_version?: 1;
+    /**
+     * Sections
+     */
+    sections: Array<BinaryReportSectionV1>;
+};
+
+/**
  * BinarySnapshotSummaryV1
  */
 export type BinarySnapshotSummaryV1 = {
@@ -720,6 +804,56 @@ export type BinarySnapshotSummaryV1 = {
 };
 
 /**
+ * BinaryStatementV1
+ */
+export type BinaryStatementV1 = {
+    /**
+     * Code
+     */
+    code: string;
+    /**
+     * Evidence
+     */
+    evidence?: Array<BinaryEvidenceV1>;
+    /**
+     * Evidence Total
+     */
+    evidence_total?: number;
+    /**
+     * Kind
+     */
+    kind: 'observation' | 'derivation' | 'inference' | 'unknown';
+    /**
+     * Params
+     */
+    params?: {
+        [key: string]: string | number | number | boolean;
+    };
+};
+
+/**
+ * BinaryTableV1
+ */
+export type BinaryTableV1 = {
+    /**
+     * Columns
+     */
+    columns: Array<string>;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Rows
+     */
+    rows?: Array<Array<string | number | number | boolean>>;
+    /**
+     * Rows Total
+     */
+    rows_total?: number;
+};
+
+/**
  * BoundaryLinkV1
  */
 export type BoundaryLinkV1 = {
@@ -761,6 +895,30 @@ export type ByteRangeV1 = {
      * Start Byte
      */
     start_byte?: number;
+};
+
+/**
+ * ByteRegionV1
+ *
+ * A span of the file: ``file_offset`` to ``file_offset + length``, in bytes.
+ */
+export type ByteRegionV1 = {
+    /**
+     * File Offset
+     */
+    file_offset: number;
+    /**
+     * Length
+     */
+    length: number;
+    /**
+     * Section
+     */
+    section?: number | null;
+    /**
+     * Virtual Address
+     */
+    virtual_address?: number | null;
 };
 
 /**
@@ -8929,6 +9087,74 @@ export type BinaryFactsPartApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinar
 };
 
 export type BinaryFactsPartApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdPartGetResponse = BinaryFactsPartApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdPartGetResponses[keyof BinaryFactsPartApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdPartGetResponses];
+
+export type BinaryFactsReportApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsReportGetData = {
+    body?: never;
+    path: {
+        /**
+         * Repository Id
+         */
+        repository_id: string;
+        /**
+         * Snapshot Id
+         */
+        snapshot_id: string;
+    };
+    query?: never;
+    url: '/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/report';
+};
+
+export type BinaryFactsReportApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsReportGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type BinaryFactsReportApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsReportGetError = BinaryFactsReportApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsReportGetErrors[keyof BinaryFactsReportApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsReportGetErrors];
+
+export type BinaryFactsReportApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsReportGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: BinaryReportV1;
+};
+
+export type BinaryFactsReportApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsReportGetResponse = BinaryFactsReportApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsReportGetResponses[keyof BinaryFactsReportApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsReportGetResponses];
+
+export type BinaryFactsReportMarkdownApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsReportMarkdownGetData = {
+    body?: never;
+    path: {
+        /**
+         * Repository Id
+         */
+        repository_id: string;
+        /**
+         * Snapshot Id
+         */
+        snapshot_id: string;
+    };
+    query?: never;
+    url: '/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/report/markdown';
+};
+
+export type BinaryFactsReportMarkdownApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsReportMarkdownGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type BinaryFactsReportMarkdownApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsReportMarkdownGetError = BinaryFactsReportMarkdownApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsReportMarkdownGetErrors[keyof BinaryFactsReportMarkdownApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsReportMarkdownGetErrors];
+
+export type BinaryFactsReportMarkdownApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsReportMarkdownGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: BinaryReportMarkdownV1;
+};
+
+export type BinaryFactsReportMarkdownApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsReportMarkdownGetResponse = BinaryFactsReportMarkdownApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsReportMarkdownGetResponses[keyof BinaryFactsReportMarkdownApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsReportMarkdownGetResponses];
 
 export type AssembleContextEndpointApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdContextAssemblePostData = {
     body: ContextAssemblyRequestV1;

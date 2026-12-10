@@ -1,13 +1,16 @@
 """Tenant-scoped reads of published binary facts (latest completed run per snapshot)."""
 
+import json
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.analyzers.binary.report import build_binary_report
 from app.contracts.binary_facts import (
     BINARY_PARTS,
+    BinaryFileFactsV1,
     BinaryFileOverviewV1,
     BinaryFilePageV1,
     BinaryFileSummaryV1,
@@ -15,6 +18,7 @@ from app.contracts.binary_facts import (
     BinaryPartPageV1,
     BinarySnapshotSummaryV1,
 )
+from app.contracts.binary_report import BinaryReportV1
 from app.models.phase3_tables import binary_file_facts
 from app.models.tables import analysis_runs, source_files
 from app.security.authorization import require_repository
@@ -222,3 +226,22 @@ async def part_page(
         items=tuple(chunk),
         next_offset=offset + limit if more else None,
     )
+
+
+async def report(
+    s: AsyncSession, org_id: UUID, principal: UUID, repository_id: UUID, snapshot_id: UUID
+) -> BinaryReportV1 | None:
+    """The deterministic report over the latest published run (bounded to 100 files)."""
+    await require_repository(s, org_id, principal, repository_id)
+    run_id = await _latest_run(s, org_id, repository_id, snapshot_id)
+    if run_id is None:
+        return None
+    rows = (
+        await s.scalars(
+            select(t.c.facts_json)
+            .where(t.c.org_id == org_id, t.c.snapshot_id == snapshot_id, t.c.run_id == run_id)
+            .order_by(t.c.file_id)
+            .limit(101)
+        )
+    ).all()
+    return build_binary_report([BinaryFileFactsV1.model_validate_json(json.dumps(r)) for r in rows])

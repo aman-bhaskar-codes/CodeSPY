@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from app.adapters.model.http_transport import ProviderTransportError
+from app.analyzers.binary.report import render_markdown as render_binary_markdown
 from app.analyzers.graph.render import TEXT as REPORT_TEMPLATES
 from app.analyzers.graph.render import graph_page
 from app.analyzers.graph.render import render_markdown as render_repository_markdown
@@ -45,6 +46,7 @@ from app.contracts.binary_facts import (
     BinaryPartPageV1,
     BinarySnapshotSummaryV1,
 )
+from app.contracts.binary_report import BinaryReportMarkdownV1, BinaryReportV1
 from app.contracts.context import (
     ContextAssemblyRequestV1,
     ContextItemV1,
@@ -1468,6 +1470,40 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
         if found is None:
             raise HTTPException(404)
         return found
+
+    @app.get("/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/report")
+    async def binary_facts_report(
+        request: Request, repository_id: UUID, snapshot_id: UUID
+    ) -> BinaryReportV1:
+        ctx = await repository_context(request, repository_id, write=False)
+        try:
+            async with transaction(ports.factory) as s:
+                found = await binary_reads.report(
+                    s, ctx.org_id, ctx.principal_id, repository_id, snapshot_id
+                )
+        except ValueError:
+            raise HTTPException(413, detail="report_too_large") from None
+        if found is None:
+            raise HTTPException(404)
+        return found
+
+    @app.get(
+        "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/report/markdown"
+    )
+    async def binary_facts_report_markdown(
+        request: Request, repository_id: UUID, snapshot_id: UUID
+    ) -> BinaryReportMarkdownV1:
+        ctx = await repository_context(request, repository_id, write=False)
+        try:
+            async with transaction(ports.factory) as s:
+                found = await binary_reads.report(
+                    s, ctx.org_id, ctx.principal_id, repository_id, snapshot_id
+                )
+        except ValueError:
+            raise HTTPException(413, detail="report_too_large") from None
+        if found is None:
+            raise HTTPException(404)
+        return BinaryReportMarkdownV1(digest=found.digest(), markdown=render_binary_markdown(found))
 
     @app.get("/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/files")
     async def binary_facts_files(

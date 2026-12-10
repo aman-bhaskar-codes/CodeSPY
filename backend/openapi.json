@@ -925,6 +925,54 @@
         "title": "AstSnapshotSummaryV1",
         "type": "object"
       },
+      "BinaryEvidenceV1": {
+        "additionalProperties": false,
+        "properties": {
+          "fact": {
+            "enum": [
+              "file",
+              "section",
+              "symbol",
+              "import",
+              "export",
+              "string",
+              "entry_point",
+              "packer",
+              "diagnostic"
+            ],
+            "title": "Fact",
+            "type": "string"
+          },
+          "file_id": {
+            "format": "uuid",
+            "title": "File Id",
+            "type": "string"
+          },
+          "path": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ByteRegionV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "file_id",
+          "path",
+          "fact"
+        ],
+        "title": "BinaryEvidenceV1",
+        "type": "object"
+      },
       "BinaryFileOverviewV1": {
         "additionalProperties": false,
         "description": "A file's facts without the long lists; those are read by part.",
@@ -1166,6 +1214,123 @@
         "title": "BinaryPartPageV1",
         "type": "object"
       },
+      "BinaryReportCoverageV1": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "minimum": 0.0,
+            "title": "Files",
+            "type": "integer"
+          },
+          "partial_files": {
+            "minimum": 0.0,
+            "title": "Partial Files",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "files",
+          "partial_files"
+        ],
+        "title": "BinaryReportCoverageV1",
+        "type": "object"
+      },
+      "BinaryReportMarkdownV1": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "markdown": {
+            "maxLength": 2000000,
+            "title": "Markdown",
+            "type": "string"
+          }
+        },
+        "required": [
+          "digest",
+          "markdown"
+        ],
+        "title": "BinaryReportMarkdownV1",
+        "type": "object"
+      },
+      "BinaryReportSectionV1": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "enum": [
+              "overview",
+              "layout",
+              "imports_exports",
+              "strings",
+              "protections",
+              "unknowns",
+              "coverage"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "statements": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/BinaryStatementV1"
+            },
+            "maxItems": 300,
+            "title": "Statements",
+            "type": "array"
+          },
+          "tables": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/BinaryTableV1"
+            },
+            "maxItems": 8,
+            "title": "Tables",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "BinaryReportSectionV1",
+        "type": "object"
+      },
+      "BinaryReportV1": {
+        "additionalProperties": false,
+        "properties": {
+          "coverage": {
+            "$ref": "#/components/schemas/BinaryReportCoverageV1"
+          },
+          "inputs_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Inputs Digest",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/BinaryReportSectionV1"
+            },
+            "maxItems": 16,
+            "title": "Sections",
+            "type": "array"
+          }
+        },
+        "required": [
+          "inputs_digest",
+          "coverage",
+          "sections"
+        ],
+        "title": "BinaryReportV1",
+        "type": "object"
+      },
       "BinarySnapshotSummaryV1": {
         "additionalProperties": false,
         "properties": {
@@ -1229,6 +1394,128 @@
           "strings"
         ],
         "title": "BinarySnapshotSummaryV1",
+        "type": "object"
+      },
+      "BinaryStatementV1": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 96,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_.]*$",
+            "title": "Code",
+            "type": "string"
+          },
+          "evidence": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/BinaryEvidenceV1"
+            },
+            "maxItems": 8,
+            "title": "Evidence",
+            "type": "array"
+          },
+          "evidence_total": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Evidence Total",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "observation",
+              "derivation",
+              "inference",
+              "unknown"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "maxProperties": 16,
+            "title": "Params",
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "code"
+        ],
+        "title": "BinaryStatementV1",
+        "type": "object"
+      },
+      "BinaryTableV1": {
+        "additionalProperties": false,
+        "properties": {
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Columns",
+            "type": "array"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "title": "Name",
+            "type": "string"
+          },
+          "rows": {
+            "default": [],
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "maxItems": 200,
+            "title": "Rows",
+            "type": "array"
+          },
+          "rows_total": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Rows Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "columns"
+        ],
+        "title": "BinaryTableV1",
         "type": "object"
       },
       "BoundaryLinkV1": {
@@ -1307,6 +1594,56 @@
           }
         },
         "title": "ByteRangeV1",
+        "type": "object"
+      },
+      "ByteRegionV1": {
+        "additionalProperties": false,
+        "description": "A span of the file: ``file_offset`` to ``file_offset + length``, in bytes.",
+        "properties": {
+          "file_offset": {
+            "maximum": 1099511627776.0,
+            "minimum": 0.0,
+            "title": "File Offset",
+            "type": "integer"
+          },
+          "length": {
+            "maximum": 4294967296.0,
+            "minimum": 0.0,
+            "title": "Length",
+            "type": "integer"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "maximum": 65535.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section"
+          },
+          "virtual_address": {
+            "anyOf": [
+              {
+                "maximum": 1.8446744073709552e+19,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Virtual Address"
+          }
+        },
+        "required": [
+          "file_offset",
+          "length"
+        ],
+        "title": "ByteRegionV1",
         "type": "object"
       },
       "CallSiteFactV1": {
@@ -16564,6 +16901,106 @@
           }
         },
         "summary": "Binary Facts Part"
+      }
+    },
+    "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/report": {
+      "get": {
+        "operationId": "binary_facts_report_api_v1_repositories__repository_id__snapshots__snapshot_id__binary_facts_report_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "repository_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Repository Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "snapshot_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Snapshot Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BinaryReportV1"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Binary Facts Report"
+      }
+    },
+    "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/report/markdown": {
+      "get": {
+        "operationId": "binary_facts_report_markdown_api_v1_repositories__repository_id__snapshots__snapshot_id__binary_facts_report_markdown_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "repository_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Repository Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "snapshot_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Snapshot Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BinaryReportMarkdownV1"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Binary Facts Report Markdown"
       }
     },
     "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/context/assemble": {

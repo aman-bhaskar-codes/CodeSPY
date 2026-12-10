@@ -949,6 +949,20 @@
     },
     {
       "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/report"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/report/markdown"
+    },
+    {
+      "capability": "repo_read",
       "method": "POST",
       "mutation": true,
       "mutation_guard": "session+origin+csrf",
