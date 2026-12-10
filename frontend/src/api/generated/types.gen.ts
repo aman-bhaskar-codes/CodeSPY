@@ -547,7 +547,7 @@ export type BinaryEvidenceV1 = {
     /**
      * Fact
      */
-    fact: 'file' | 'section' | 'symbol' | 'import' | 'export' | 'string' | 'entry_point' | 'packer' | 'diagnostic';
+    fact: 'file' | 'section' | 'symbol' | 'import' | 'export' | 'string' | 'entry_point' | 'packer' | 'diagnostic' | 'bundle';
     /**
      * File Id
      */
@@ -699,6 +699,10 @@ export type BinaryPartPageV1 = {
  */
 export type BinaryReportCoverageV1 = {
     /**
+     * Bundles
+     */
+    bundles?: number;
+    /**
      * Files
      */
     files: number;
@@ -729,7 +733,7 @@ export type BinaryReportSectionV1 = {
     /**
      * Name
      */
-    name: 'overview' | 'layout' | 'imports_exports' | 'strings' | 'protections' | 'unknowns' | 'coverage';
+    name: 'overview' | 'layout' | 'imports_exports' | 'strings' | 'bundles' | 'protections' | 'unknowns' | 'coverage';
     /**
      * Statements
      */

@@ -10,6 +10,7 @@ reads the sample; it is a pure function of the facts.
 from typing import Annotated, Literal
 
 from app.contracts.binary_facts import BinaryFileFactsV1, ByteRegionV1
+from app.contracts.bundle_facts import BundleFactsV1
 from app.domain.scope import Contract
 from pydantic import Field
 
@@ -133,4 +134,59 @@ def verify_claim(claim: BinaryClaimV1, files: dict[str, BinaryFileFactsV1]) -> B
         reason="the string list is capped, so absence proves nothing"
         if len(facts.strings) >= 1000
         else "no string with that hash was extracted",
+    )
+
+
+class BundleClaimV1(Contract):
+    kind: Literal["host", "capability", "source", "bundler"]
+    file_id: str
+    value: str = Field(min_length=1, max_length=512)
+
+
+def verify_bundle_claim(claim: BundleClaimV1, bundles: dict[str, BundleFactsV1]) -> BinaryVerdictV1:
+    """A claim about a bundle is confirmed by its facts; absence is unknown when a list was capped
+    or the map was not read, and refuted otherwise."""
+    b = bundles.get(claim.file_id)
+    if b is None:
+        return BinaryVerdictV1(verdict="refuted", reason="there is no such bundle in this snapshot")
+    value = claim.value
+    if claim.kind == "bundler":
+        if b.bundler == "unknown":
+            return BinaryVerdictV1(verdict="unknown", reason="no bundler signature matched")
+        ok = b.bundler == value
+        return BinaryVerdictV1(
+            verdict="confirmed" if ok else "refuted",
+            reason=f"the bundler signature is {b.bundler}",
+            region=b.bundler_region if ok else None,
+        )
+    if claim.kind == "host":
+        for h in b.hosts:
+            if h.host == value.lower():
+                return BinaryVerdictV1(
+                    verdict="confirmed", reason="the bundle names that host", region=h.region
+                )
+        return BinaryVerdictV1(
+            verdict="unknown" if b.truncated else "refuted",
+            reason="the host list was capped" if b.truncated else "the bundle does not name it",
+        )
+    if claim.kind == "capability":
+        for c in b.capabilities:
+            if c.name == value:
+                return BinaryVerdictV1(
+                    verdict="confirmed",
+                    reason=f"{c.count} token(s) associated with it (a hint, not proof)",
+                    region=c.region,
+                )
+        return BinaryVerdictV1(verdict="refuted", reason="no token associated with it was found")
+    if value in b.source_map.sources:
+        return BinaryVerdictV1(
+            verdict="confirmed", reason="the inline source map lists it", region=b.source_map.region
+        )
+    if b.source_map.kind != "inline":
+        return BinaryVerdictV1(
+            verdict="unknown", reason="the source map is absent or external, so sources are unknown"
+        )
+    return BinaryVerdictV1(
+        verdict="unknown" if len(b.source_map.sources) >= 2000 else "refuted",
+        reason="the inline source map does not list it",
     )

@@ -17,10 +17,26 @@ from app.domain.canonical_json import semantic_digest
 from app.domain.scope import Contract
 
 BinaryFactKind = Literal[
-    "file", "section", "symbol", "import", "export", "string", "entry_point", "packer", "diagnostic"
+    "file",
+    "section",
+    "symbol",
+    "import",
+    "export",
+    "string",
+    "entry_point",
+    "packer",
+    "diagnostic",
+    "bundle",
 ]
 BinarySectionName = Literal[
-    "overview", "layout", "imports_exports", "strings", "protections", "unknowns", "coverage"
+    "overview",
+    "layout",
+    "imports_exports",
+    "strings",
+    "bundles",
+    "protections",
+    "unknowns",
+    "coverage",
 ]
 MAX_BINARY_REPORT_FILES = 100
 
@@ -74,6 +90,7 @@ class BinaryReportSectionV1(Contract):
 class BinaryReportCoverageV1(Contract):
     files: int = Field(ge=0)
     partial_files: int = Field(ge=0)
+    bundles: int = Field(default=0, ge=0)
 
 
 class BinaryReportV1(Contract):

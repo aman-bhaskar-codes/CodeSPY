@@ -7,6 +7,7 @@ A pure function of the facts: no model, no clock, no randomness. The same facts 
 import hashlib
 import re
 from collections import Counter
+from collections.abc import Sequence
 
 from app.contracts.architecture_report import Scalar
 from app.contracts.binary_facts import BinaryFileFactsV1, ByteRegionV1
@@ -19,6 +20,7 @@ from app.contracts.binary_report import (
     BinaryStatementV1,
     BinaryTableV1,
 )
+from app.contracts.bundle_facts import BundleFactsV1
 
 #: Imported names grouped by what they let a program do. Matching is by exact, case-folded name
 #: (a trailing ``A``/``W`` of Windows APIs is ignored); a hit is a derivation, never a verdict.
@@ -131,6 +133,7 @@ TITLE = {
     "layout": "Layout",
     "imports_exports": "Imports and exports",
     "strings": "Strings",
+    "bundles": "JavaScript bundles",
     "protections": "Protections and packing",
     "unknowns": "What is not known",
     "coverage": "Coverage",
@@ -152,6 +155,17 @@ TEXT = {
     "unknown.packed_contents": "{path} shows packer indicators; what its packed contents do is unknown.",
     "unknown.no_symbols": "{path} is stripped; function names and boundaries are unknown beyond imports, exports and the entry point.",
     "unknown.disassembly_is_partial": "Only the entry point and up to {limit} exports are disassembled in {path}; the rest of the code is unknown.",
+    "bundles.summary": "{bundles} JavaScript bundles were analyzed: {minified} minified, {mapped} with a source map reference.",
+    "bundles.bundler": "{path} looks like a {bundler} bundle.",
+    "bundles.source_map": "{path} has a {kind} source map reference ({sources} original sources listed).",
+    "bundles.capability": "{path} contains tokens associated with {capability} ({count}).",
+    "bundles.hosts": "{path} names {count} host names.",
+    "unknown.bundler": "The bundler of {path} is unknown; no known signature matched.",
+    "unknown.no_source_map": "{path} has no source map reference; its original source structure is unknown.",
+    "unknown.external_map": "{path} points to an external source map that was not fetched; its original sources are unknown.",
+    "unknown.bundle_lists_capped": "Lists of {path} were capped; names beyond the cap are unknown.",
+    "limitation.bundle_hints": "Bundle capability lines are hints from tokens in minified code, not proof the code can reach them.",
+    "coverage.bundles": "Coverage: {bundles} JavaScript bundles analyzed.",
     "coverage.files": "Coverage: {files} files analyzed ({partial} partially).",
     "limitation.static_only": "Samples are analyzed statically and never executed; behavior at run time is not observed.",
     "limitation.strings_redacted": "Strings are redacted and truncated before storage; original bytes are not part of the report.",
@@ -193,8 +207,10 @@ def _folded(name: str) -> str:
 _ALL = frozenset().union(*CAPABILITIES.values())
 
 
-def build_binary_report(files: list[BinaryFileFactsV1]) -> BinaryReportV1:
-    if len(files) > MAX_BINARY_REPORT_FILES:
+def build_binary_report(
+    files: list[BinaryFileFactsV1], bundles: Sequence[BundleFactsV1] = ()
+) -> BinaryReportV1:
+    if len(files) > MAX_BINARY_REPORT_FILES or len(bundles) > MAX_BINARY_REPORT_FILES:
         raise ValueError("too many binary files for one report")
     ordered = sorted(files, key=lambda f: f.path.encode())
     overview: list[BinaryStatementV1] = []
@@ -373,6 +389,11 @@ def build_binary_report(files: list[BinaryFileFactsV1]) -> BinaryReportV1:
     ]
     partial = sum(1 for f in ordered if f.status == "partial")
     coverage = [_stmt("derivation", "coverage.files", {"files": len(ordered), "partial": partial})]
+    ordered_bundles = sorted(bundles, key=lambda b: b.path.encode())
+    bundle_section, bundle_unknowns = _bundle_section(ordered_bundles)
+    if ordered_bundles:
+        unknowns += bundle_unknowns
+        coverage.append(_stmt("derivation", "coverage.bundles", {"bundles": len(ordered_bundles)}))
     sections = (
         BinaryReportSectionV1(name="overview", statements=tuple(overview)),
         BinaryReportSectionV1(
@@ -412,16 +433,117 @@ def build_binary_report(files: list[BinaryFileFactsV1]) -> BinaryReportV1:
             else (),
         ),
         BinaryReportSectionV1(name="strings", statements=tuple(strings)),
+        *((bundle_section,) if ordered_bundles else ()),
         BinaryReportSectionV1(name="protections", statements=tuple(protections)),
         BinaryReportSectionV1(name="unknowns", statements=tuple(unknowns)),
         BinaryReportSectionV1(name="coverage", statements=tuple(coverage)),
     )
-    inputs = hashlib.sha256("\n".join(f.facts_sha256() for f in ordered).encode()).hexdigest()
+    inputs = hashlib.sha256(
+        "\n".join(
+            [f.facts_sha256() for f in ordered] + [b.facts_sha256() for b in ordered_bundles]
+        ).encode()
+    ).hexdigest()
     return BinaryReportV1(
         inputs_digest=inputs,
-        coverage=BinaryReportCoverageV1(files=len(ordered), partial_files=partial),
+        coverage=BinaryReportCoverageV1(
+            files=len(ordered), partial_files=partial, bundles=len(ordered_bundles)
+        ),
         sections=sections,
     )
+
+
+def _bevidence(b: BundleFactsV1, region: ByteRegionV1 | None) -> tuple[BinaryEvidenceV1, ...]:
+    return (BinaryEvidenceV1(file_id=b.file_id, path=b.path, fact="bundle", region=region),)
+
+
+def _bundle_section(
+    bundles: list[BundleFactsV1],
+) -> tuple[BinaryReportSectionV1, list[BinaryStatementV1]]:
+    statements: list[BinaryStatementV1] = [
+        _stmt(
+            "derivation",
+            "bundles.summary",
+            {
+                "bundles": len(bundles),
+                "minified": sum(1 for b in bundles if b.minified),
+                "mapped": sum(1 for b in bundles if b.source_map.kind != "none"),
+            },
+        )
+    ]
+    unknowns: list[BinaryStatementV1] = []
+    host_rows: list[tuple[Scalar, ...]] = []
+    for b in bundles:
+        if b.bundler == "unknown":
+            unknowns.append(_stmt("unknown", "unknown.bundler", {"path": b.path}))
+        else:
+            statements.append(
+                _stmt(
+                    "observation",
+                    "bundles.bundler",
+                    {"path": b.path, "bundler": b.bundler},
+                    _bevidence(b, b.bundler_region),
+                )
+            )
+        if b.source_map.kind == "none":
+            unknowns.append(_stmt("unknown", "unknown.no_source_map", {"path": b.path}))
+        else:
+            statements.append(
+                _stmt(
+                    "observation",
+                    "bundles.source_map",
+                    {
+                        "path": b.path,
+                        "kind": b.source_map.kind,
+                        "sources": len(b.source_map.sources),
+                    },
+                    _bevidence(b, b.source_map.region),
+                )
+            )
+            if b.source_map.kind == "external":
+                unknowns.append(_stmt("unknown", "unknown.external_map", {"path": b.path}))
+        statements += [
+            _stmt(
+                "observation",
+                "bundles.capability",
+                {"path": b.path, "capability": c.name.replace("_", " "), "count": c.count},
+                _bevidence(b, c.region),
+            )
+            for c in b.capabilities
+        ]
+        if b.hosts:
+            statements.append(
+                _stmt(
+                    "observation",
+                    "bundles.hosts",
+                    {"path": b.path, "count": len(b.hosts)},
+                    tuple(
+                        BinaryEvidenceV1(
+                            file_id=b.file_id, path=b.path, fact="bundle", region=h.region
+                        )
+                        for h in b.hosts[:8]
+                    ),
+                    len(b.hosts),
+                )
+            )
+        host_rows += [(b.path, h.host, h.count) for h in b.hosts]
+        if b.truncated:
+            unknowns.append(_stmt("unknown", "unknown.bundle_lists_capped", {"path": b.path}))
+    unknowns.append(_stmt("unknown", "limitation.bundle_hints", {}))
+    section = BinaryReportSectionV1(
+        name="bundles",
+        statements=tuple(statements),
+        tables=(
+            BinaryTableV1(
+                name="hosts",
+                columns=("file", "host", "count"),
+                rows=tuple(host_rows[:200]),
+                rows_total=len(host_rows),
+            ),
+        )
+        if host_rows
+        else (),
+    )
+    return section, unknowns
 
 
 def render_markdown(report: BinaryReportV1) -> str:

@@ -8,10 +8,16 @@ from typing import Annotated
 
 from pydantic import Field
 
-from app.analyzers.binary.verify import BinaryClaimV1, verify_claim
+from app.analyzers.binary.verify import (
+    BinaryClaimV1,
+    BundleClaimV1,
+    verify_bundle_claim,
+    verify_claim,
+)
 from app.contracts.agent_events import ByteRangeProvenance, EvidenceRef
 from app.contracts.agent_tools import AgentToolArgs, AgentToolResultV1
 from app.contracts.binary_facts import BinaryFileFactsV1, ByteRegionV1
+from app.contracts.bundle_facts import BundleFactsV1
 from app.services.agent.tools.base import Tool, ToolContext, fail, succeed
 from app.services.agent.tools.text import evidence_id
 
@@ -305,6 +311,148 @@ class BinaryVerify(Tool):
         )
 
 
+async def _bundles(ctx: ToolContext) -> list[BundleFactsV1] | AgentToolResultV1:
+    if ctx.binary is None:
+        return fail("unavailable", "no_binary_facts", "Bundle analysis is not available here.")
+    found = list(await ctx.binary.bundles())
+    if not found:
+        return fail("unavailable", "no_bundle_facts", "No JavaScript bundle analysis is published.")
+    return found
+
+
+def _bundle_evidence(b: BundleFactsV1, regions: Sequence[ByteRegionV1 | None]) -> list[EvidenceRef]:
+    out: dict[str, EvidenceRef] = {}
+    for r in regions:
+        if r is None:
+            continue
+        ident = evidence_id("bundle", b.file_id, r.file_offset, r.length)
+        out.setdefault(
+            ident,
+            EvidenceRef(
+                evidence_id=ident,
+                provenance=ByteRangeProvenance(
+                    artifact_id=str(b.file_id),
+                    start_offset=format(r.file_offset, "x"),
+                    end_offset=format(r.file_offset + r.length, "x"),
+                ),
+            ),
+        )
+    return list(out.values())[:50]
+
+
+class BundleFiles(Tool):
+    name = "bundle_files"
+    description = (
+        "List the JavaScript bundles (dist/ and build/ scripts) analysed in this snapshot: id, bundler, "
+        "minified, source map kind and counts. Every other bundle tool takes a file_id from here."
+    )
+    args_model = NoArgs
+
+    async def run(self, ctx: ToolContext, args: NoArgs) -> AgentToolResultV1:
+        found = await _bundles(ctx)
+        if isinstance(found, AgentToolResultV1):
+            return found
+        lines = [
+            f"{b.file_id}  {b.path}  bundler={b.bundler}  minified={b.minified}  "
+            f"map={b.source_map.kind}  sources={len(b.source_map.sources)}  hosts={len(b.hosts)}  "
+            f"capabilities={len(b.capabilities)}"
+            for b in found
+        ]
+        body, cut = _capped(lines, "Use the ids above.")
+        return succeed(body, summary=f"{len(found)} bundles", partial=cut)
+
+
+class BundleDetails(Tool):
+    name = "bundle_details"
+    description = (
+        "One bundle's bundler signature, source map (with the original source files when the map is inline), "
+        "and capability hints (eval, fetch, WebSocket, storage, Electron IPC, Node process, crypto, WebAssembly). "
+        "Capability lines are hints from tokens, not proof the code can reach them."
+    )
+    args_model = FileArgs
+
+    async def run(self, ctx: ToolContext, args: FileArgs) -> AgentToolResultV1:
+        found = await _bundles(ctx)
+        if isinstance(found, AgentToolResultV1):
+            return found
+        b = next((x for x in found if str(x.file_id) == args.file_id), None)
+        if b is None:
+            return fail("invalid", "unknown_file", "No such bundle. List ids with bundle_files.")
+        lines = [
+            f"{b.path}  bundler={b.bundler}  {_region(b.bundler_region)}  minified={b.minified}",
+            f"source map: {b.source_map.kind} {b.source_map.reference or ''} {_region(b.source_map.region)}",
+        ]
+        lines += [f"source {n}" for n in b.source_map.sources]
+        lines += [f"capability {c.name} x{c.count}  {_region(c.region)}" for c in b.capabilities]
+        body, cut = _capped(lines, "The source list is long; ask bundle_verify about one file.")
+        return succeed(
+            body,
+            summary=f"details of {b.path}",
+            partial=cut or b.truncated,
+            evidence=_bundle_evidence(
+                b, [b.bundler_region, b.source_map.region, *(c.region for c in b.capabilities)]
+            ),
+        )
+
+
+class BundleHosts(Tool):
+    name = "bundle_hosts"
+    description = (
+        "Host names a bundle refers to in its URLs (no paths or queries), optionally filtered by a "
+        "case-insensitive substring. A host appearing in a bundle does not mean it is contacted."
+    )
+    args_model = SearchArgs
+
+    async def run(self, ctx: ToolContext, args: SearchArgs) -> AgentToolResultV1:
+        found = await _bundles(ctx)
+        if isinstance(found, AgentToolResultV1):
+            return found
+        b = next((x for x in found if str(x.file_id) == args.file_id), None)
+        if b is None:
+            return fail("invalid", "unknown_file", "No such bundle. List ids with bundle_files.")
+        q = args.query.lower()
+        hits = [h for h in b.hosts if q in h.host][: args.limit]
+        body, cut = _capped(
+            [f"{h.host}  x{h.count}  {_region(h.region)}" for h in hits] or ["no host matches"],
+            "Narrow the query.",
+        )
+        return succeed(
+            body,
+            summary=f"{len(hits)} hosts",
+            partial=cut or b.truncated,
+            evidence=_bundle_evidence(b, [h.region for h in hits]),
+        )
+
+
+class BundleVerifyArgs(AgentToolArgs):
+    claim: BundleClaimV1
+
+
+class BundleVerify(Tool):
+    name = "bundle_verify"
+    description = (
+        "Check one claim about a bundle against the facts. kind is host (value: a host name), capability "
+        "(value: dynamic_eval, network_fetch, websocket, browser_storage, electron_ipc, node_process, crypto "
+        "or webassembly), source (value: an original source path from an inline map) or bundler (value: webpack, "
+        "vite, parcel, browserify, esbuild or rollup). The verdict is confirmed, refuted or unknown."
+    )
+    args_model = BundleVerifyArgs
+
+    async def run(self, ctx: ToolContext, args: BundleVerifyArgs) -> AgentToolResultV1:
+        found = await _bundles(ctx)
+        if isinstance(found, AgentToolResultV1):
+            return found
+        by_id = {str(b.file_id): b for b in found}
+        v = verify_bundle_claim(args.claim, by_id)
+        b = by_id.get(args.claim.file_id)
+        return succeed(
+            f"{v.verdict}: {v.reason}",
+            summary=v.verdict,
+            evidence=_bundle_evidence(b, [v.region]) if b else [],
+            data={"verdict": v.verdict},
+        )
+
+
 def binary_tools() -> list[Tool]:
     return [
         BinaryFiles(),
@@ -314,4 +462,8 @@ def binary_tools() -> list[Tool]:
         BinaryStrings(),
         BinaryDisassemble(),
         BinaryVerify(),
+        BundleFiles(),
+        BundleDetails(),
+        BundleHosts(),
+        BundleVerify(),
     ]

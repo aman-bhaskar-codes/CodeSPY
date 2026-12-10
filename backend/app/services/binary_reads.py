@@ -22,6 +22,7 @@ from app.contracts.binary_report import BinaryReportV1
 from app.models.phase3_tables import binary_file_facts
 from app.models.tables import analysis_runs, source_files
 from app.security.authorization import require_repository
+from app.services import bundle_reads
 
 t = binary_file_facts
 
@@ -252,4 +253,5 @@ async def report(
 ) -> BinaryReportV1 | None:
     """The deterministic report over the latest published run (bounded to 100 files)."""
     found = await facts(s, org_id, principal, repository_id, snapshot_id)
-    return build_binary_report(found) if found else None
+    bundles = await bundle_reads.facts(s, org_id, principal, repository_id, snapshot_id)
+    return build_binary_report(found, bundles) if found or bundles else None

@@ -938,7 +938,8 @@
               "string",
               "entry_point",
               "packer",
-              "diagnostic"
+              "diagnostic",
+              "bundle"
             ],
             "title": "Fact",
             "type": "string"
@@ -1217,6 +1218,12 @@
       "BinaryReportCoverageV1": {
         "additionalProperties": false,
         "properties": {
+          "bundles": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Bundles",
+            "type": "integer"
+          },
           "files": {
             "minimum": 0.0,
             "title": "Files",
@@ -1265,6 +1272,7 @@
               "layout",
               "imports_exports",
               "strings",
+              "bundles",
               "protections",
               "unknowns",
               "coverage"

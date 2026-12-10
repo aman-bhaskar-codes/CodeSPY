@@ -23,6 +23,9 @@ class FakeBinary:
     async def files(self):
         return self._files
 
+    async def bundles(self):
+        return []
+
 
 def ctx(files=(FACTS,)):
     return ToolContext(sandbox=None, handle=None, binary=FakeBinary(list(files)))  # type: ignore[arg-type]

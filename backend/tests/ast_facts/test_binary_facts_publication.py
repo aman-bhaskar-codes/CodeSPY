@@ -189,7 +189,7 @@ async def test_migration_downgrade_refused_with_history(factory, db_values, tmp_
     _, _, _, lease, store = await binary_job(factory, tmp_path, monkeypatch)
     await operation(factory, store).execute(lease)
     await clear_usage_ledger(factory)  # the ledger's own guard would refuse first
-    with pytest.raises(Exception, match="(bundle|binary) facts history must be preserved"):
+    with pytest.raises(Exception, match=r"(bundle|binary) facts history must be preserved"):
         harness.migrate(
             db_values,
             db_values["CODESPY_TEST_DATABASE"],
@@ -257,6 +257,11 @@ async def test_js_bundles_publish_with_the_binaries_and_read_back(factory, tmp_p
         )
         assert full and full.hosts[0].host == "api.example.com"
         assert full.source_map.reference == "app.js.map"
+        rep = await binary_reads.report(
+            s, ctx.org_id, ctx.principal_id, spec.repository_id, spec.snapshot_id
+        )
+        assert rep and rep.coverage.bundles == 1
+        assert any(sec.name == "bundles" for sec in rep.sections)
         with pytest.raises(DBAPIError):
             await s.execute(text("UPDATE bundle_file_facts SET minified = NOT minified"))
         await s.rollback()
