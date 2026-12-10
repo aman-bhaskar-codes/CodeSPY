@@ -221,7 +221,7 @@ async def run(args: argparse.Namespace) -> None:
         runner = DockerAdmissionRunner(
             args.image_file.read_text().strip(), root / "admission"
         )
-        await runner.qualify_analysis()
+        await runner.qualify()
 
         analysis_runner = None
         toolchain = None

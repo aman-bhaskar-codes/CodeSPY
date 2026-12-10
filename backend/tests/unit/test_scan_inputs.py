@@ -164,3 +164,23 @@ def test_a_restart_restores_scan_directories_a_crash_left(tmp_path):
     ScannerOwnership.create(tmp_path / "sandbox" / "scan" / "crashed", IMAGE)
     p = parts(cfg, Controller())
     assert p.runtime.consumer.scan_operation.capabilities._pending  # recovered owner is queued
+
+
+# --- API ---------------------------------------------------------------------------------------
+
+
+def test_the_api_loads_scan_inputs_at_startup_and_refuses_a_bad_file(tmp_path):
+    from app.core.database_config import DatabaseSettings
+    from app.main import build_app
+
+    db = DatabaseSettings(DATABASE_URL="postgresql://u:p@127.0.0.1:1/none")  # type: ignore[arg-type]
+    good = ServiceSettings(
+        _env_file=None, object_root=tmp_path / "o", scan_inputs_file=inputs_file(tmp_path)
+    )
+    assert build_app(good, db) is not None
+    bad = tmp_path / "bad.json"
+    bad.write_text("{}")
+    with pytest.raises(ScanInputsError):
+        build_app(
+            ServiceSettings(_env_file=None, object_root=tmp_path / "o2", scan_inputs_file=bad), db
+        )
