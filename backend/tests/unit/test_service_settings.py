@@ -79,3 +79,15 @@ def test_the_container_probe_works_with_the_origin_host_header(tmp_path):
         assert client.get("/health/live").status_code == 400  # a wrong Host is refused
         ok = client.get("/health/live", headers={"Host": "app.test"})
         assert ok.status_code == 200
+
+
+def test_the_admission_policy_is_chosen_explicitly_and_defaults_to_v1():
+    from app.contracts.ingestion import AdmissionPolicyV1, AdmissionPolicyV5
+    from app.main import ADMISSION_POLICIES
+
+    assert ServiceSettings(_env_file=None).admission_policy == "v1"
+    chosen = ServiceSettings(_env_file=None, admission_policy="v5").admission_policy
+    assert ADMISSION_POLICIES[chosen]().digest() == AdmissionPolicyV5().digest()
+    assert ADMISSION_POLICIES["v1"]().digest() == AdmissionPolicyV1().digest()
+    with pytest.raises(ValueError):
+        ServiceSettings(_env_file=None, admission_policy="v9")

@@ -18,11 +18,26 @@ from app.adapters.queue.sqs import SQSQueue
 from app.adapters.storage.local import LocalObjectStore
 from app.adapters.storage.s3 import S3ObjectStore
 from app.api.application import ApiSettings, ApplicationPorts, create_app
+from app.contracts.ingestion import (
+    AdmissionPolicyV1,
+    AdmissionPolicyV2,
+    AdmissionPolicyV3,
+    AdmissionPolicyV4,
+    AdmissionPolicyV5,
+)
 from app.core.database_config import DatabaseSettings
 from app.db.session import build_engine, build_session_factory
 from app.observability import configure_logging
 from app.ports.object_store import ObjectStore
 from app.settings import ServiceSettings, SettingsError
+
+ADMISSION_POLICIES = {
+    "v1": AdmissionPolicyV1,
+    "v2": AdmissionPolicyV2,
+    "v3": AdmissionPolicyV3,
+    "v4": AdmissionPolicyV4,
+    "v5": AdmissionPolicyV5,
+}
 
 
 def build_object_store(settings: ServiceSettings, client: Any = None) -> ObjectStore:
@@ -71,6 +86,7 @@ def build_app(settings: ServiceSettings, database: DatabaseSettings) -> FastAPI:
         store=build_object_store(settings),
         readiness=readiness(factory),
         cursor_secret=settings.cursor_secret(),
+        admission_policy=ADMISSION_POLICIES[settings.admission_policy](),
     )
     return create_app(api, ports)
 

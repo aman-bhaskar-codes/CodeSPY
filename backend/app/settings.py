@@ -39,6 +39,9 @@ class ServiceSettings(BaseSettings):
     #: Worker only: the pinned admission image ID (``sha256:...``) and its scratch directory.
     admission_image: str | None = None
     sandbox_root: Path = Path("work/sandbox")
+    #: Admission policy new uploads are checked under; ``v5`` also admits ELF/PE/Mach-O binaries
+    #: and bundles under ``dist/`` or ``build/``. Stored snapshots keep their own policy.
+    admission_policy: Literal["v1", "v2", "v3", "v4", "v5"] = "v1"
     #: Worker only: which job kinds it consumes, comma separated: ``admission``, ``analysis``.
     worker_operations: str = "admission"
     #: Worker only: the pinned analysis image ID and the toolchain hash its label must carry.
