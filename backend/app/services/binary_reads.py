@@ -228,14 +228,14 @@ async def part_page(
     )
 
 
-async def report(
+async def facts(
     s: AsyncSession, org_id: UUID, principal: UUID, repository_id: UUID, snapshot_id: UUID
-) -> BinaryReportV1 | None:
-    """The deterministic report over the latest published run (bounded to 100 files)."""
+) -> list[BinaryFileFactsV1]:
+    """The full facts of the latest published run, at most 100 files; empty when none."""
     await require_repository(s, org_id, principal, repository_id)
     run_id = await _latest_run(s, org_id, repository_id, snapshot_id)
     if run_id is None:
-        return None
+        return []
     rows = (
         await s.scalars(
             select(t.c.facts_json)
@@ -244,4 +244,12 @@ async def report(
             .limit(101)
         )
     ).all()
-    return build_binary_report([BinaryFileFactsV1.model_validate_json(json.dumps(r)) for r in rows])
+    return [BinaryFileFactsV1.model_validate_json(json.dumps(r)) for r in rows]
+
+
+async def report(
+    s: AsyncSession, org_id: UUID, principal: UUID, repository_id: UUID, snapshot_id: UUID
+) -> BinaryReportV1 | None:
+    """The deterministic report over the latest published run (bounded to 100 files)."""
+    found = await facts(s, org_id, principal, repository_id, snapshot_id)
+    return build_binary_report(found) if found else None

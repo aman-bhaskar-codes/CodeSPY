@@ -73,7 +73,7 @@ from app.services.agent.tools.exec_tools import (
 )
 from app.services.agent.tools.output import OutputBatch, OutputCoalescer
 from app.services.agent.tools.plan_tools import ProposePlan, ProposePlanArgs
-from app.services.agent.tools.ports import BaseFilesPort, KnowledgeGraphPort
+from app.services.agent.tools.ports import BaseFilesPort, BinaryFactsPort, KnowledgeGraphPort
 from app.services.agent.tools.registry import ToolRegistry, guarded
 from app.services.agent.tools.runners import event_payload
 from app.services.agent.tools.text import redact
@@ -118,6 +118,8 @@ class AgentDeps:
     #: The repository knowledge graph for a session (optional). When it gives one, the graph tools and the
     #: coding prompt that explains them are offered; otherwise the session is as it was.
     knowledge_graph: Callable[[TenantContext, SessionRow], KnowledgeGraphPort | None] | None = None
+    #: Published binary facts for a session (optional). When it gives one, the binary tools are offered.
+    binary_facts: Callable[[TenantContext, SessionRow], BinaryFactsPort | None] | None = None
 
 
 @dataclass
@@ -130,6 +132,7 @@ class _Run:
     registry: ToolRegistry
     policy: PolicyV1
     graph: bool = False
+    binary: bool = False
 
 
 class _Parked(Exception):  # noqa: N818 -- control flow, not an error
@@ -186,7 +189,8 @@ class SessionRunner:
             ctx, session_id, row.repository_id, row.snapshot_id
         )
         graph = self.d.knowledge_graph(ctx, row) if self.d.knowledge_graph else None
-        registry = tools_for_mode(row.mode, graph=graph is not None)
+        binary = self.d.binary_facts(ctx, row) if self.d.binary_facts else None
+        registry = tools_for_mode(row.mode, graph=graph is not None, binary=binary is not None)
         base = await self.d.base_files(row) if self.d.base_files else None
         attach = getattr(graph, "with_workspace", None)
         if attach is not None:  # the graph then shows this session's own edits
@@ -197,6 +201,7 @@ class SessionRunner:
             base=base,
             workspace=self.d.workspaces.bind(workspace),
             graph=graph,
+            binary=binary,
         )
         explorer = Explorer(self.d.model, read_tools(), plain)
         run = _Run(
@@ -208,6 +213,7 @@ class SessionRunner:
             registry=registry,
             policy=self.d.policy.with_rules(await self.d.approvals.session_rules(org, session_id)),
             graph=graph is not None,
+            binary=binary is not None,
         )
         try:
             await self._close_earlier_turns(run)
@@ -994,7 +1000,7 @@ class SessionRunner:
                 event_key=f"session.mode.changed.plan:{plan_id}",
             )
         run.row = dataclasses.replace(run.row, mode="act")
-        run.registry = tools_for_mode("act")
+        run.registry = tools_for_mode("act", graph=run.graph, binary=run.binary)
         await self._finish_tool(
             run,
             call,

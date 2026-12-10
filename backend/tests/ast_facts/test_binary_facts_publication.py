@@ -203,3 +203,28 @@ async def test_the_report_is_built_from_published_facts(factory, tmp_path, monke
     markdown = render_markdown(built)
     assert "2 binary files were analyzed: 1 ELF, 1 PE, 0 Mach-O" in markdown
     assert "AKIAIOSFODNN7EXAMPLE" not in markdown
+
+
+async def test_a_session_reads_the_published_facts_through_the_agent_tools(
+    factory, tmp_path, monkeypatch
+):
+    import json
+    from uuid import UUID
+
+    from app.services.agent.tools.base import ToolContext
+    from app.services.agent.tools.binary_tools import binary_tools
+    from app.services.binary_agent_port import BoundBinaryFacts
+
+    ctx, spec, _, lease, store = await binary_job(factory, tmp_path, monkeypatch)
+    port = BoundBinaryFacts(factory, ctx, spec.repository_id, spec.snapshot_id)
+    assert await port.files() == []  # nothing is published yet
+    await operation(factory, store).execute(lease)
+    fresh = BoundBinaryFacts(factory, ctx, spec.repository_id, spec.snapshot_id)
+    tool = next(t for t in binary_tools() if t.name == "binary_files")
+    out = await tool.run(
+        ToolContext(sandbox=None, handle=None, binary=fresh),  # type: ignore[arg-type]
+        tool.args_model.model_validate_json(json.dumps({})),
+    )
+    assert out.status == "ok" and "elf/x86_64" in out.content and "pe/x86_64" in out.content
+    other = BoundBinaryFacts(factory, ctx, spec.repository_id, UUID(int=99))
+    assert await other.files() == []  # another snapshot sees nothing

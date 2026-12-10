@@ -42,6 +42,7 @@ from app.services.agent.retention import AgentRetention, RetentionService
 from app.services.agent.runner import AgentDeps, SessionRunner
 from app.services.agent.snapshot_files import AdmittedBaseFiles, AdmittedSnapshotFiles
 from app.services.agent.tools.ports import BaseFilesPort
+from app.services.binary_agent_port import BoundBinaryFacts
 from app.services.knowledge_graph.agent_port import BoundGraph
 from app.services.usage import UsageRecorder
 from app.services.workspace.service import WorkspaceService
@@ -63,6 +64,7 @@ class AgentRuntimeSettings:
     retention: AgentRetention = field(default_factory=AgentRetention)
     #: Offer the graph tools and their prompt (``AGENT_KNOWLEDGE_GRAPH=1``); off until measured.
     knowledge_graph: bool = False
+    binary_facts: bool = False
     #: ``per_command`` starts a container for each command; ``dev_container`` keeps one per session
     #: (``AGENT_SANDBOX_MODE=dev_container``, DE-1) so a person's processes outlive a command.
     sandbox_mode: Literal["per_command", "dev_container"] = "per_command"
@@ -139,6 +141,7 @@ class AgentRuntimeSettings:
             limits=limits,
             retention=retention,
             knowledge_graph=env.get("AGENT_KNOWLEDGE_GRAPH") == "1",
+            binary_facts=env.get("AGENT_BINARY_FACTS") == "1",
             sandbox_mode=mode,  # type: ignore[arg-type]
             sandbox_git=env.get("AGENT_SANDBOX_GIT") == "1",
             vscode_server_dir=Path(server_dir) if server_dir else None,
@@ -242,6 +245,15 @@ def build_agent_runtime(
         knowledge_graph=(
             (lambda ctx, row: BoundGraph(api_factory, ctx, row.repository_id, row.snapshot_id))
             if settings.knowledge_graph
+            else None
+        ),
+        binary_facts=(
+            (
+                lambda ctx, row: BoundBinaryFacts(
+                    api_factory, ctx, row.repository_id, row.snapshot_id
+                )
+            )
+            if settings.binary_facts
             else None
         ),
     )
