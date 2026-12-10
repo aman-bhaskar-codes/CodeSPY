@@ -186,3 +186,18 @@ describe("BinaryWorkbench", () => {
     expect(regionText(null)).toBe("");
   });
 });
+
+describe("BinaryWorkbench with many rows", () => {
+  it("renders a window of a long table, not every row", async () => {
+    vi.spyOn(api, "binarySummary").mockResolvedValue(summary);
+    vi.spyOn(api, "binaryFiles").mockResolvedValue(page);
+    vi.spyOn(api, "binaryOverview").mockResolvedValue(overview);
+    vi.spyOn(api, "binaryPart").mockResolvedValue(
+      part(Array.from({ length: 100 }, (_, i) => ({ name: `s${i}` }))),
+    );
+    renderIt();
+    expect(await screen.findByText("s0")).toBeInTheDocument();
+    expect(screen.queryByText("s99")).not.toBeInTheDocument();
+    expect(screen.getByRole("table")).toHaveAttribute("aria-rowcount", "101");
+  });
+});

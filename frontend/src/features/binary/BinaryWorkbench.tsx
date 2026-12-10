@@ -9,6 +9,7 @@ import { api, ApiError, type BinaryPart } from "../../api/client";
 import { Button } from "../../ui/Button";
 import { InlineNotice } from "../../ui/InlineNotice";
 import { Panel } from "../../ui/Panel";
+import { useWindowedRows } from "../../ui/useWindowedRows";
 
 interface Props {
   repositoryId: string;
@@ -122,6 +123,7 @@ function BinaryWorkbenchState({ repositoryId, snapshotId, csrfToken }: Props) {
   });
   const columns = PARTS.find((p) => p.part === part)!.columns;
   const items = rows.data?.pages.flatMap((p) => p.items) ?? [];
+  const windowed = useWindowedRows(items.length);
   return (
     <Panel id="binary-analysis" title="Binary facts">
       <p className="muted">
@@ -194,24 +196,46 @@ function BinaryWorkbenchState({ repositoryId, snapshotId, csrfToken }: Props) {
               </button>
             ))}
           </div>
-          <table aria-label={`${part} of the selected binary`}>
-            <thead>
-              <tr>
-                {columns.map((c) => (
-                  <th key={c}>{c.replaceAll("_", " ")}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((item, i) => (
-                <tr key={i}>
+          <div
+            role="region"
+            tabIndex={0}
+            aria-label={`${part} rows`}
+            {...windowed.scroll}
+          >
+            <table
+              aria-label={`${part} of the selected binary`}
+              aria-rowcount={items.length + 1}
+            >
+              <thead>
+                <tr>
                   {columns.map((c) => (
-                    <td key={c}>{cell(c, item[c])}</td>
+                    <th key={c}>{c.replaceAll("_", " ")}</th>
                   ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {windowed.padTop > 0 && (
+                  <tr aria-hidden style={{ height: windowed.padTop }} />
+                )}
+                {items.slice(windowed.start, windowed.end).map((item, i) => (
+                  <tr
+                    key={windowed.start + i}
+                    aria-rowindex={windowed.start + i + 2}
+                    style={{ height: 28 }}
+                  >
+                    {columns.map((c) => (
+                      <td key={c} style={{ whiteSpace: "nowrap" }}>
+                        {cell(c, item[c])}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+                {windowed.padBottom > 0 && (
+                  <tr aria-hidden style={{ height: windowed.padBottom }} />
+                )}
+              </tbody>
+            </table>
+          </div>
           {items.length === 0 && !rows.isPending && (
             <p className="muted">Nothing was found for this view.</p>
           )}
