@@ -22,6 +22,13 @@ Status 2026-12-10. Local commit only; no AWS calls were made.
 - Verified by `backend/tests/unit/test_observability.py` (5); unit, ports and security suites pass (164).
 - **Not done:** the request id is not yet passed to the worker or into job events, and not every service logs through the JSON formatter with extra fields; metrics hooks are not added; `RetentionWorker` (event retention) is not wired into any process because there is still no worker entrypoint; a retention-period setting and a shared (database or gateway) rate limit are not built.
 
+## Worker entrypoint (after P3)
+- `python -m app.worker_main` (`backend/app/worker_main.py`, image `infra/worker/Dockerfile`, same hashed-requirements recipe as the API with `infra/worker/requirements.txt`): builds the queue consumer, outbox dispatcher, recovery, cleanup and, now, **event retention** (`RetentionWorker`, run with memory maintenance) from the environment; stops cleanly on SIGTERM or SIGINT and disposes the engine. Use a separate database role for it in `DATABASE_URL`.
+- New settings: `CODESPY_ADMISSION_IMAGE` (required, a pinned `sha256:` image ID; startup fails without it) and `CODESPY_SANDBOX_ROOT`.
+- Tested (`tests/unit/test_worker_main.py`, 2): refuses without the image; composes with injected ports and stops on the event. Not tested: a real consumer loop against SQS or PostgreSQL, signal handling in a real process, the image build.
+- **Not composed here, so those jobs are not run:** structural analysis, scans, indexing, embeddings and investigations (they need the analysis images and a model runtime with budgets, keys and qualified models). The worker logs this at startup. The admission sandbox shells out to `docker`, so the image needs the CLI and a daemon or socket; that is a deployment choice (a stronger sandbox tier is already an owner-together item), so the Dockerfile only notes it.
+- Request ids still do not reach the worker or job events.
+
 ## Not done, and why
 - **Not built or run:** the Docker image was not built (it needs a base-image download) and no container was started.
 - **Real AWS:** nothing has been exercised against a real bucket or queue; bucket and queue creation, IAM roles, KMS and lifecycle are the owner's.

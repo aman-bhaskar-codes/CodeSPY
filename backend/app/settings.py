@@ -36,6 +36,9 @@ class ServiceSettings(BaseSettings):
     s3_bucket: str | None = None
     sqs_queue_url: str | None = None
     aws_region: str | None = None
+    #: Worker only: the pinned admission image ID (``sha256:...``) and its scratch directory.
+    admission_image: str | None = None
+    sandbox_root: Path = Path("work/sandbox")
     log_level: Literal["debug", "info", "warning", "error"] = "info"
     #: Requests allowed per route class and caller; off only for local development.
     rate_limit: bool = True

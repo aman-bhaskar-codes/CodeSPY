@@ -1,0 +1,12 @@
+output "origin" { value = local.origin }
+output "github_callback_url" { value = "${local.origin}/api/v1/auth/github/callback" }
+output "ecr_repository_url" { value = aws_ecr_repository.api.repository_url }
+output "ecs_cluster" { value = aws_ecs_cluster.main.name }
+output "private_subnets" { value = aws_subnet.private[*].id }
+output "api_security_group" { value = aws_security_group.api.id }
+output "data_bucket" { value = aws_s3_bucket.data.bucket }
+output "web_bucket" { value = aws_s3_bucket.web.bucket }
+output "cloudfront_distribution_id" { value = aws_cloudfront_distribution.main.id }
+output "db_endpoint" { value = aws_db_instance.main.address }
+output "alb_dns_name" { value = aws_lb.api.dns_name }
+output "log_group" { value = aws_cloudwatch_log_group.api.name }
