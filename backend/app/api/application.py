@@ -1,6 +1,7 @@
 """Application factory: importing API contracts opens no clients or connections."""
 
 import hashlib
+import hmac
 import json
 import secrets
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -202,7 +203,7 @@ from app.domain.scope import TenantContext
 from app.models.investigation_tables import investigations
 from app.models.phase2_tables import PHASE2_TABLES
 from app.models.tables import memberships, repositories, source_files, source_snapshots
-from app.observability import RequestIdMiddleware
+from app.observability import RequestIdMiddleware, RequestMetrics
 from app.ports.embedding import EmbeddingPort
 from app.ports.model import ModelGatewayPort, ModelPort
 from app.ports.object_store import ObjectStore
@@ -294,7 +295,7 @@ from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
-from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy import and_, literal, select, tuple_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import NoResultFound
@@ -327,6 +328,8 @@ class ApiSettings(BaseModel):
     #: Limit requests per route class and caller (``rate_limit.py``); on unless a test turns it off.
     rate_limit: bool = True
     structural_toolchain_hash: str | None = None
+    #: Bearer token that opens ``GET /metrics``; without one the route does not exist.
+    metrics_token: str | None = Field(default=None, repr=False)
 
     @model_validator(mode="after")
     def qualified_structure(self) -> "ApiSettings":
@@ -435,7 +438,10 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
         allow_headers=["Content-Type", "X-CSRF-Token", "Idempotency-Key", "X-Request-ID"],
         expose_headers=["X-Request-ID"],
     )
-    app.add_middleware(RequestIdMiddleware)  # outermost: even refused hosts get an id
+    metrics = RequestMetrics()
+    app.add_middleware(
+        RequestIdMiddleware, metrics=metrics
+    )  # outermost: even refused hosts get an id
     sessions = SessionService(ports.factory)
     jobs = JobService(ports.factory)
     indexes = IndexJobService(
@@ -777,6 +783,16 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
         response.delete_cookie("codespy_oauth_browser", path="/api/v1/auth/github")
         response.headers["Cache-Control"] = "no-store"
         return response
+
+    if settings.metrics_token is not None:
+        expected = f"Bearer {settings.metrics_token}".encode()
+
+        @app.get("/metrics", include_in_schema=False)
+        async def metrics_endpoint(request: Request) -> Response:
+            given = request.headers.get("authorization", "").encode()
+            if not hmac.compare_digest(given, expected):
+                return Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})
+            return Response(metrics.render(), media_type="text/plain; version=0.0.4")
 
     @app.get("/health/live")
     async def health_live() -> dict[str, str]:

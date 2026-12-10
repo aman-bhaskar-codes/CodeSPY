@@ -72,3 +72,30 @@ def test_configure_logging_replaces_handlers_with_json_and_silences_uvicorn_acce
     assert root.level == logging.WARNING and logging.getLogger("uvicorn.access").disabled
     logging.getLogger("uvicorn.access").disabled = False
     root.handlers[:] = []
+
+
+TOKEN = "metrics-" + "test-token"
+
+
+def test_metrics_exist_only_with_a_token_and_count_by_route_template(tmp_path):
+    from app.core.database_config import DatabaseSettings
+    from fastapi.testclient import TestClient
+
+    db = DatabaseSettings(DATABASE_URL="postgresql://u:p@127.0.0.1:1/none")  # type: ignore[arg-type]
+    off = build_app(ServiceSettings(_env_file=None, object_root=tmp_path / "a"), db)
+    with TestClient(off, base_url="http://localhost:5173") as client:
+        assert client.get("/metrics").status_code == 404
+    on = build_app(
+        ServiceSettings(_env_file=None, object_root=tmp_path / "b", metrics_token=TOKEN), db
+    )
+    with TestClient(on, base_url="http://localhost:5173") as client:
+        client.get("/health/live")
+        client.get("/health/live")
+        client.get("/api/v1/repositories/0000/anything-unknown")
+        assert client.get("/metrics").status_code == 401
+        assert client.get("/metrics", headers={"Authorization": "Bearer wrong"}).status_code == 401
+        body = client.get("/metrics", headers={"Authorization": "Bearer " + TOKEN}).text
+    assert 'codespy_http_requests_total{method="GET",route="/health/live",status="2xx"} 2' in body
+    assert "0000" not in body  # raw paths never become labels
+    assert 'route="unmatched"' in body
+    assert 'codespy_http_request_seconds_count{method="GET",route="/health/live"} 2' in body

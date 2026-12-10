@@ -46,6 +46,8 @@ class ServiceSettings(BaseSettings):
     #: Worker only: job kinds it consumes, comma separated: ``admission``, ``analysis``,
     #: ``investigation``.
     worker_operations: str = "admission"
+    #: API only: bearer token that opens ``GET /metrics`` (request counts and latency per route).
+    metrics_token: SecretStr | None = Field(default=None, repr=False)
     #: Worker only, for ``index``: the pinned indexer and source-reader image IDs (``sha256:...``),
     #: the runtime source hash the indexer must report, and the Docker CLI and daemon socket.
     index_image: str | None = None

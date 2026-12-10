@@ -82,6 +82,9 @@ def build_app(settings: ServiceSettings, database: DatabaseSettings) -> FastAPI:
         auth_mode=settings.auth_mode,
         origin=settings.origin,
         rate_limit=settings.rate_limit,
+        metrics_token=(
+            settings.metrics_token.get_secret_value() if settings.metrics_token else None
+        ),
     )
     scan_capabilities = scan_defaults = None
     if settings.scan_inputs_file is not None:
