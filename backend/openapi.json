@@ -1578,6 +1578,237 @@
         "title": "BoundaryLinkV1",
         "type": "object"
       },
+      "BundleFactsV1": {
+        "additionalProperties": false,
+        "properties": {
+          "bundler": {
+            "enum": [
+              "webpack",
+              "vite",
+              "parcel",
+              "browserify",
+              "esbuild",
+              "rollup",
+              "unknown"
+            ],
+            "title": "Bundler",
+            "type": "string"
+          },
+          "bundler_region": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ByteRegionV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "capabilities": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CapabilityHintV1"
+            },
+            "maxItems": 16,
+            "title": "Capabilities",
+            "type": "array"
+          },
+          "file_id": {
+            "format": "uuid",
+            "title": "File Id",
+            "type": "string"
+          },
+          "hosts": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/BundleHostV1"
+            },
+            "maxItems": 200,
+            "title": "Hosts",
+            "type": "array"
+          },
+          "line_count": {
+            "minimum": 0.0,
+            "title": "Line Count",
+            "type": "integer"
+          },
+          "minified": {
+            "title": "Minified",
+            "type": "boolean"
+          },
+          "path": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size": {
+            "minimum": 0.0,
+            "title": "Size",
+            "type": "integer"
+          },
+          "source_map": {
+            "$ref": "#/components/schemas/SourceMapV1"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "file_id",
+          "path",
+          "sha256",
+          "size",
+          "line_count",
+          "minified",
+          "bundler",
+          "source_map"
+        ],
+        "title": "BundleFactsV1",
+        "type": "object"
+      },
+      "BundleHostV1": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "host": {
+            "maxLength": 253,
+            "minLength": 1,
+            "pattern": "^[a-z0-9.-]+$",
+            "title": "Host",
+            "type": "string"
+          },
+          "region": {
+            "$ref": "#/components/schemas/ByteRegionV1"
+          }
+        },
+        "required": [
+          "host",
+          "count",
+          "region"
+        ],
+        "title": "BundleHostV1",
+        "type": "object"
+      },
+      "BundleListV1": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BundleSummaryV1"
+            },
+            "maxItems": 100,
+            "title": "Items",
+            "type": "array"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "items"
+        ],
+        "title": "BundleListV1",
+        "type": "object"
+      },
+      "BundleSummaryV1": {
+        "additionalProperties": false,
+        "properties": {
+          "bundler": {
+            "enum": [
+              "webpack",
+              "vite",
+              "parcel",
+              "browserify",
+              "esbuild",
+              "rollup",
+              "unknown"
+            ],
+            "title": "Bundler",
+            "type": "string"
+          },
+          "capabilities": {
+            "minimum": 0.0,
+            "title": "Capabilities",
+            "type": "integer"
+          },
+          "facts_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Facts Sha256",
+            "type": "string"
+          },
+          "file_id": {
+            "format": "uuid",
+            "title": "File Id",
+            "type": "string"
+          },
+          "hosts": {
+            "minimum": 0.0,
+            "title": "Hosts",
+            "type": "integer"
+          },
+          "minified": {
+            "title": "Minified",
+            "type": "boolean"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "source_map_kind": {
+            "enum": [
+              "none",
+              "external",
+              "inline"
+            ],
+            "title": "Source Map Kind",
+            "type": "string"
+          },
+          "sources": {
+            "minimum": 0.0,
+            "title": "Sources",
+            "type": "integer"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "file_id",
+          "path",
+          "bundler",
+          "source_map_kind",
+          "minified",
+          "truncated",
+          "facts_sha256",
+          "sources",
+          "hosts",
+          "capabilities"
+        ],
+        "title": "BundleSummaryV1",
+        "type": "object"
+      },
       "ByteRangeV1": {
         "properties": {
           "end_byte": {
@@ -1705,6 +1936,41 @@
           "range"
         ],
         "title": "CallSiteFactV1",
+        "type": "object"
+      },
+      "CapabilityHintV1": {
+        "additionalProperties": false,
+        "description": "A hint from a token in the code, not proof the capability is reachable.",
+        "properties": {
+          "count": {
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "name": {
+            "enum": [
+              "dynamic_eval",
+              "network_fetch",
+              "websocket",
+              "browser_storage",
+              "electron_ipc",
+              "node_process",
+              "crypto",
+              "webassembly"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "region": {
+            "$ref": "#/components/schemas/ByteRegionV1"
+          }
+        },
+        "required": [
+          "name",
+          "count",
+          "region"
+        ],
+        "title": "CapabilityHintV1",
         "type": "object"
       },
       "ChatMessageV1": {
@@ -11579,6 +11845,75 @@
         "title": "SourceLocationV1",
         "type": "object"
       },
+      "SourceMapV1": {
+        "additionalProperties": false,
+        "description": "Where the map is. An external map is only named, never fetched.",
+        "properties": {
+          "has_sources_content": {
+            "default": false,
+            "title": "Has Sources Content",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "none",
+              "external",
+              "inline"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ByteRegionV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sources": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2000,
+            "title": "Sources",
+            "type": "array"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "SourceMapV1",
+        "type": "object"
+      },
       "SourceRangeV1": {
         "additionalProperties": false,
         "description": "Half-open UTF-8 bytes; one-based lines, zero-based byte columns.",
@@ -17001,6 +17336,116 @@
           }
         },
         "summary": "Binary Facts Report Markdown"
+      }
+    },
+    "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/bundle-facts": {
+      "get": {
+        "operationId": "bundle_facts_list_api_v1_repositories__repository_id__snapshots__snapshot_id__bundle_facts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "repository_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Repository Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "snapshot_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Snapshot Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BundleListV1"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Bundle Facts List"
+      }
+    },
+    "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/bundle-facts/files/{file_id}": {
+      "get": {
+        "operationId": "bundle_facts_file_api_v1_repositories__repository_id__snapshots__snapshot_id__bundle_facts_files__file_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "repository_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Repository Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "snapshot_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Snapshot Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "File Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BundleFactsV1"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Bundle Facts File"
       }
     },
     "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/context/assemble": {

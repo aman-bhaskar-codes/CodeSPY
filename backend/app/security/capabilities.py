@@ -331,6 +331,14 @@ ROUTE_CAPABILITIES: Mapping[tuple[str, str], Capability | Access] = {
         "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/report/markdown",
     ): Capability.REPO_READ,
     (
+        "GET",
+        "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/bundle-facts",
+    ): Capability.REPO_READ,
+    (
+        "GET",
+        "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/bundle-facts/files/{file_id}",
+    ): Capability.REPO_READ,
+    (
         "POST",
         "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/context/assemble",
     ): Capability.REPO_READ,

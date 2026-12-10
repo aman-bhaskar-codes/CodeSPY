@@ -10,6 +10,8 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from app.contracts.bundle_facts import BundleFactsV1
+from app.contracts.byte_region import ByteRegionV1 as ByteRegionV1
 from app.contracts.structure import Hash, StructuralCoverageV1
 from app.domain.canonical_json import semantic_digest
 from app.domain.scope import Contract
@@ -20,16 +22,6 @@ MAX_DISASSEMBLY_WINDOWS = 64
 MAX_STRING_CHARS = 256
 BinaryFormat = Literal["elf", "pe", "macho"]
 Architecture = Literal["x86", "x86_64", "arm", "arm64", "mips", "riscv", "other"]
-
-
-class ByteRegionV1(Contract):
-    """A span of the file: ``file_offset`` to ``file_offset + length``, in bytes."""
-
-    file_offset: int = Field(ge=0, le=2**40)
-    length: int = Field(ge=0, le=2**32)
-    virtual_address: int | None = Field(default=None, ge=0, le=2**64 - 1)
-    #: Index into ``BinaryFileFactsV1.sections`` of the section it lies in; none for headers.
-    section: int | None = Field(default=None, ge=0, le=65535)
 
 
 class SectionFactV1(Contract):
@@ -176,11 +168,14 @@ class BinaryDraftV1(Contract):
     archive_sha256: Hash
     policy_hash: Hash
     files: tuple[BinaryFileFactsV1, ...] = Field(default=(), max_length=100)
+    #: JavaScript bundles analysed by the same adapter (``dist/`` and ``build/`` scripts).
+    bundles: tuple[BundleFactsV1, ...] = Field(default=(), max_length=100)
     coverage: StructuralCoverageV1
 
     @model_validator(mode="after")
     def unique_files(self) -> Self:
-        if len({f.file_id for f in self.files}) != len(self.files):
+        ids = [f.file_id for f in self.files] + [b.file_id for b in self.bundles]
+        if len(set(ids)) != len(ids):
             raise ValueError("duplicate file facts")
         return self
 

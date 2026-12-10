@@ -6,6 +6,7 @@ bundler ``unknown`` and empty lists, which means "not seen", not "absent".
 """
 
 import base64
+import hashlib
 import json
 import re
 from typing import Any
@@ -145,6 +146,7 @@ def extract_bundle_facts(file_id: UUID, path: str, data: bytes) -> BundleFactsV1
     return BundleFactsV1(
         file_id=file_id,
         path=path,
+        sha256=hashlib.sha256(data).hexdigest(),
         size=len(data),
         line_count=lines,
         minified=bool(data) and len(data) / max(lines, 1) > 300,

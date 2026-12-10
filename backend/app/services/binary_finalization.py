@@ -11,7 +11,7 @@ from app.contracts.binary_facts import BinaryFileFactsV1
 from app.contracts.jobs import AttemptLeaseV2
 from app.contracts.structure import stored_config
 from app.domain.errors import DuplicateConflict, FinalizationOutcomeUnknown, StaleAttempt
-from app.models.phase3_tables import analysis_specs, binary_file_facts
+from app.models.phase3_tables import analysis_specs, binary_file_facts, bundle_file_facts
 from app.models.tables import analysis_runs
 from app.repositories.event_repository import append_event
 from app.repositories.job_repository import attempts, jobs, load_job
@@ -22,18 +22,21 @@ from app.services.structural_finalization import StructuralFinalizer
 
 class BinaryFactsFinalizer(StructuralFinalizer):
     async def _stored_count(self, s: AsyncSession, org_id: Any, job: dict[str, Any]) -> int:
-        return int(
-            await s.scalar(
-                select(func.count())
-                .select_from(binary_file_facts)
-                .where(
-                    binary_file_facts.c.org_id == org_id,
-                    binary_file_facts.c.snapshot_id == job["snapshot_id"],
-                    binary_file_facts.c.run_id == job["result_run_id"],
+        total = 0
+        for table in (binary_file_facts, bundle_file_facts):
+            total += int(
+                await s.scalar(
+                    select(func.count())
+                    .select_from(table)
+                    .where(
+                        table.c.org_id == org_id,
+                        table.c.snapshot_id == job["snapshot_id"],
+                        table.c.run_id == job["result_run_id"],
+                    )
                 )
+                or 0
             )
-            or 0
-        )
+        return total
 
     async def _run_hash(self, s: AsyncSession, org_id: Any, job: dict[str, Any]) -> str | None:
         return await s.scalar(
@@ -83,6 +86,8 @@ class BinaryFactsFinalizer(StructuralFinalizer):
             raise DuplicateConflict("result run differs")
         batch_hash = result.batch.semantic_hash()
         files = result.draft.files
+        bundles = result.draft.bundles
+        total = len(files) + len(bundles)
 
         async def work(s: AsyncSession, budget: FinalizationBudget) -> list[BinaryFileFactsV1]:
             assert lease.run_ref is not None
@@ -93,7 +98,7 @@ class BinaryFactsFinalizer(StructuralFinalizer):
                 if job["fence"] != lease.fence or job["current_attempt_id"] != lease.attempt_id:
                     raise StaleAttempt("job already finished by another attempt")
                 stored = await self._stored_count(s, lease.org_id, job)
-                if stored != len(files) or await self._run_hash(s, lease.org_id, job) != batch_hash:
+                if stored != total or await self._run_hash(s, lease.org_id, job) != batch_hash:
                     raise DuplicateConflict("terminal binary publication mismatch")
                 return list(files)
             if job["operation"] != "analyze_structure":
@@ -151,6 +156,27 @@ class BinaryFactsFinalizer(StructuralFinalizer):
                         string_count=len(facts.strings),
                     )
                 )
+            for bundle in bundles:
+                await s.execute(
+                    insert(bundle_file_facts).values(
+                        org_id=lease.org_id,
+                        snapshot_id=job["snapshot_id"],
+                        run_id=run_ref.run_id,
+                        file_id=bundle.file_id,
+                        repository_id=job["repository_id"],
+                        spec_id=job["analysis_spec_id"],
+                        config_hash=job["config_hash"],
+                        bundler=bundle.bundler,
+                        source_map_kind=bundle.source_map.kind,
+                        minified=bundle.minified,
+                        truncated=bundle.truncated,
+                        facts_json=bundle.model_dump(mode="json"),
+                        facts_sha256=result.digests[str(bundle.file_id)],
+                        source_count=len(bundle.source_map.sources),
+                        host_count=len(bundle.hosts),
+                        capability_count=len(bundle.capabilities),
+                    )
+                )
             persisted = await self.jobs.persistence._persist_result_in_session(
                 s, ctx, run_ref, result.batch, version
             )
@@ -184,13 +210,11 @@ class BinaryFactsFinalizer(StructuralFinalizer):
                 s,
                 updated,
                 "report_partial" if state == "partial" else "report_completed",
-                {"file_count": len(files), "stage": "binary_facts"},
+                {"file_count": total, "stage": "binary_facts"},
             )
             return list(files)
 
         if before_lock is not None:
             await before_lock()
-        await self.executor.execute(
-            work, lambda: self._durable_facts(lease, batch_hash, len(files))
-        )
+        await self.executor.execute(work, lambda: self._durable_facts(lease, batch_hash, total))
         return list(files)

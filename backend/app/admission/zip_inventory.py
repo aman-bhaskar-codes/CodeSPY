@@ -277,6 +277,15 @@ def inspect_zip_bytes(
                 )
                 if binary_format:
                     language = binary_format
+                bundle = (
+                    isinstance(policy, AdmissionPolicyV5)
+                    and binary_format is None
+                    and path.suffix.casefold() in {".js", ".mjs", ".cjs"}
+                    and bool(parts & {"build", "dist"})
+                    and not parts & {".git", "node_modules", "vendor", "__pycache__"}
+                )
+                if bundle:
+                    language = "js_bundle"
                 if lock_metadata:
                     language = "toml"
                 if (
@@ -292,13 +301,20 @@ def inspect_zip_bytes(
                     "credentials",
                 } or path.suffix.casefold() in {".pem", ".key"}:
                     reason = "sensitive_path"
-                elif parts & {".git", "node_modules", "vendor", "build", "dist", "__pycache__"}:
+                elif not bundle and parts & {
+                    ".git",
+                    "node_modules",
+                    "vendor",
+                    "build",
+                    "dist",
+                    "__pycache__",
+                }:
                     reason = "generated_dependency"
                 elif path.suffix.casefold() in {".zip", ".tar", ".gz", ".asar", ".jar"}:
                     reason = "nested_archive"
                 elif size > (
                     policy.binary_file_bytes
-                    if binary_format and isinstance(policy, AdmissionPolicyV5)
+                    if (binary_format or bundle) and isinstance(policy, AdmissionPolicyV5)
                     else policy.eligible_file_bytes
                 ) or (
                     isinstance(

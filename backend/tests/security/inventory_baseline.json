@@ -963,6 +963,20 @@
     },
     {
       "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/bundle-facts"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/bundle-facts/files/{file_id}"
+    },
+    {
+      "capability": "repo_read",
       "method": "POST",
       "mutation": true,
       "mutation_guard": "session+origin+csrf",

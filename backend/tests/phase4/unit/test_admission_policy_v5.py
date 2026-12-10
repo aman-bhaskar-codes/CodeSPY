@@ -119,3 +119,18 @@ def test_the_sniffer_needs_enough_bytes_and_never_raises():
     assert sniff_binary_format(b"\x7fELF") is None
     for blob in (ELF, PE, MACHO, FAT):
         assert sniff_binary_format(blob)
+
+
+def test_v5_admits_javascript_under_dist_as_a_bundle_and_older_policies_do_not():
+    js = b"(function(){var a=1;})();\n"
+    v5 = ingestion.AdmissionPolicyV5()
+    for name in ("dist/app.js", "build/static/main.mjs"):
+        got = entry(v5, name, js)
+        assert got.eligible and got.language_hint == "js_bundle", name
+    old = entry(ingestion.AdmissionPolicyV4(), "dist/app.js", js)
+    assert not old.eligible and old.reason == "generated_dependency"
+    # ordinary source keeps its language, and dependency trees stay excluded
+    assert entry(v5, "src/app.js", js).language_hint == "javascript"
+    nested = entry(v5, "dist/node_modules/x/index.js", js)
+    assert not nested.eligible and nested.reason == "generated_dependency"
+    assert not entry(v5, "dist/app.py", b"x = 1\n").eligible

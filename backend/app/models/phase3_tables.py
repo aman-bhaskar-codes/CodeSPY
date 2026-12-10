@@ -185,6 +185,57 @@ binary_file_facts = sa.Table(
 )
 
 
+bundle_file_facts = sa.Table(
+    "bundle_file_facts",
+    md,
+    orgid(),
+    col("snapshot_id", "uuid"),
+    col("run_id", "uuid"),
+    col("file_id", "uuid"),
+    col("repository_id", "uuid"),
+    col("spec_id", "uuid"),
+    col("config_hash"),
+    col("bundler"),
+    col("source_map_kind"),
+    col("minified", "bool"),
+    col("truncated", "bool"),
+    col("facts_json", "json"),
+    col("facts_sha256"),
+    col("source_count", "int"),
+    col("host_count", "int"),
+    col("capability_count", "int"),
+    created(),
+    pk("org_id", "snapshot_id", "run_id", "file_id"),
+    fk(
+        "fk_bundle_facts_run",
+        ["org_id", "snapshot_id", "run_id"],
+        "analysis_runs",
+        ["org_id", "snapshot_id", "id"],
+    ),
+    fk(
+        "fk_bundle_facts_file",
+        ["org_id", "snapshot_id", "file_id"],
+        "source_files",
+        ["org_id", "snapshot_id", "id"],
+    ),
+    fk(
+        "fk_bundle_facts_spec",
+        ["org_id", "repository_id", "snapshot_id", "spec_id", "config_hash"],
+        "analysis_specs",
+        ["org_id", "repository_id", "snapshot_id", "id", "config_hash"],
+    ),
+    ck(
+        "ck_bundle_facts_json",
+        "jsonb_typeof(facts_json)='object' AND octet_length(facts_json::text)<=16777216",
+    ),
+    ck(
+        "ck_bundle_facts_bundler",
+        "bundler IN ('webpack','vite','parcel','browserify','esbuild','rollup','unknown')",
+    ),
+    ck("ck_bundle_facts_map", "source_map_kind IN ('none','external','inline')"),
+)
+
+
 precise_edges = sa.Table(
     "precise_edges",
     md,

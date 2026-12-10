@@ -4,6 +4,7 @@ import io
 import os
 import zipfile
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 from app.admission.zip_inventory import inspect_zip_bytes
@@ -12,7 +13,7 @@ from app.contracts.ingestion import AdmissionPolicyV5
 from app.contracts.jobs import AttemptLeaseV2
 from app.contracts.structure import AnalysisConfigV1
 from app.domain.errors import DuplicateConflict, ScopeViolation
-from app.models.phase3_tables import binary_file_facts
+from app.models.phase3_tables import binary_file_facts, bundle_file_facts
 from app.services import binary_reads
 from app.services.binary_finalization import BinaryFactsFinalizer
 from app.services.job_finalization import JobFinalizer
@@ -35,12 +36,19 @@ pytestmark = pytest.mark.skipif(
 )
 
 
+BUNDLE = (
+    b"(()=>{var __webpack_require__={};fetch('https://api.example.com/v1');eval(x);})();\n"
+    b"//# sourceMappingURL=app.js.map\n"
+)
+
+
 def archive() -> bytes:
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as z:
         z.writestr("bin/tool", binaries.elf64())
         z.writestr("bin/tool.exe", binaries.pe64())
         z.writestr("README.md", b"# hi\n")
+        z.writestr("dist/app.js", BUNDLE)
     return out.getvalue()
 
 
@@ -181,7 +189,7 @@ async def test_migration_downgrade_refused_with_history(factory, db_values, tmp_
     _, _, _, lease, store = await binary_job(factory, tmp_path, monkeypatch)
     await operation(factory, store).execute(lease)
     await clear_usage_ledger(factory)  # the ledger's own guard would refuse first
-    with pytest.raises(Exception, match="binary facts history must be preserved"):
+    with pytest.raises(Exception, match="(bundle|binary) facts history must be preserved"):
         harness.migrate(
             db_values,
             db_values["CODESPY_TEST_DATABASE"],
@@ -228,3 +236,31 @@ async def test_a_session_reads_the_published_facts_through_the_agent_tools(
     assert out.status == "ok" and "elf/x86_64" in out.content and "pe/x86_64" in out.content
     other = BoundBinaryFacts(factory, ctx, spec.repository_id, UUID(int=99))
     assert await other.files() == []  # another snapshot sees nothing
+
+
+async def test_js_bundles_publish_with_the_binaries_and_read_back(factory, tmp_path, monkeypatch):
+    from app.services import bundle_reads
+
+    ctx, spec, _, lease, store = await binary_job(factory, tmp_path, monkeypatch)
+    await operation(factory, store).execute(lease)
+    async with factory() as s:
+        assert await s.scalar(select(func.count()).select_from(bundle_file_facts)) == 1
+        listing = await bundle_reads.bundles(
+            s, ctx.org_id, ctx.principal_id, spec.repository_id, spec.snapshot_id
+        )
+        assert listing and [i.path for i in listing.items] == ["dist/app.js"]
+        item = listing.items[0]
+        assert item.bundler == "webpack" and item.source_map_kind == "external"
+        assert item.hosts == 1 and item.capabilities == 2
+        full = await bundle_reads.bundle(
+            s, ctx.org_id, ctx.principal_id, spec.repository_id, spec.snapshot_id, item.file_id
+        )
+        assert full and full.hosts[0].host == "api.example.com"
+        assert full.source_map.reference == "app.js.map"
+        with pytest.raises(DBAPIError):
+            await s.execute(text("UPDATE bundle_file_facts SET minified = NOT minified"))
+        await s.rollback()
+        other = await bundle_reads.bundles(
+            s, ctx.org_id, ctx.principal_id, spec.repository_id, UUID(int=9)
+        )
+        assert other is None

@@ -54,6 +54,8 @@ class AdmissionPolicyV4(_AdmissionLimits):
 
 #: Language hints given to recognised native binaries by ``AdmissionPolicyV5``.
 BINARY_LANGUAGES = frozenset({"elf", "pe", "macho"})
+#: Hint of JavaScript under ``dist/`` or ``build/``, which V5 admits as a bundle to analyse.
+BUNDLE_LANGUAGES = frozenset({"js_bundle"})
 
 
 class AdmissionPolicyV5(_AdmissionLimits):

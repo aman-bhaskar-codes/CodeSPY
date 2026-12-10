@@ -47,6 +47,7 @@ from app.contracts.binary_facts import (
     BinarySnapshotSummaryV1,
 )
 from app.contracts.binary_report import BinaryReportMarkdownV1, BinaryReportV1
+from app.contracts.bundle_facts import BundleFactsV1, BundleListV1
 from app.contracts.context import (
     ContextAssemblyRequestV1,
     ContextItemV1,
@@ -213,7 +214,7 @@ from app.security.authorization import require_repository, require_snapshot
 from app.security.cursors import CursorCodec
 from app.security.oauth import OAuthRejected, OAuthService
 from app.security.sessions import SessionService, token_digest
-from app.services import ast_reads, binary_reads
+from app.services import ast_reads, binary_reads, bundle_reads
 from app.services.agent.audit import AuditLog
 from app.services.agent.commands import AgentCommands
 from app.services.agent.event_log import AgentEventLog, EventCipher, LocalWaiter, Waiter
@@ -1466,6 +1467,34 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
         async with transaction(ports.factory) as s:
             found = await binary_reads.summary(
                 s, ctx.org_id, ctx.principal_id, repository_id, snapshot_id
+            )
+        if found is None:
+            raise HTTPException(404)
+        return found
+
+    @app.get("/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/bundle-facts")
+    async def bundle_facts_list(
+        request: Request, repository_id: UUID, snapshot_id: UUID
+    ) -> BundleListV1:
+        ctx = await repository_context(request, repository_id, write=False)
+        async with transaction(ports.factory) as s:
+            found = await bundle_reads.bundles(
+                s, ctx.org_id, ctx.principal_id, repository_id, snapshot_id
+            )
+        if found is None:
+            raise HTTPException(404)
+        return found
+
+    @app.get(
+        "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/bundle-facts/files/{file_id}"
+    )
+    async def bundle_facts_file(
+        request: Request, repository_id: UUID, snapshot_id: UUID, file_id: UUID
+    ) -> BundleFactsV1:
+        ctx = await repository_context(request, repository_id, write=False)
+        async with transaction(ports.factory) as s:
+            found = await bundle_reads.bundle(
+                s, ctx.org_id, ctx.principal_id, repository_id, snapshot_id, file_id
             )
         if found is None:
             raise HTTPException(404)

@@ -884,6 +884,133 @@ export type BoundaryLinkV1 = {
 };
 
 /**
+ * BundleFactsV1
+ */
+export type BundleFactsV1 = {
+    /**
+     * Bundler
+     */
+    bundler: 'webpack' | 'vite' | 'parcel' | 'browserify' | 'esbuild' | 'rollup' | 'unknown';
+    bundler_region?: ByteRegionV1 | null;
+    /**
+     * Capabilities
+     */
+    capabilities?: Array<CapabilityHintV1>;
+    /**
+     * File Id
+     */
+    file_id: string;
+    /**
+     * Hosts
+     */
+    hosts?: Array<BundleHostV1>;
+    /**
+     * Line Count
+     */
+    line_count: number;
+    /**
+     * Minified
+     */
+    minified: boolean;
+    /**
+     * Path
+     */
+    path: string;
+    /**
+     * Schema Version
+     */
+    schema_version?: 1;
+    /**
+     * Sha256
+     */
+    sha256: string;
+    /**
+     * Size
+     */
+    size: number;
+    source_map: SourceMapV1;
+    /**
+     * Truncated
+     */
+    truncated?: boolean;
+};
+
+/**
+ * BundleHostV1
+ */
+export type BundleHostV1 = {
+    /**
+     * Count
+     */
+    count: number;
+    /**
+     * Host
+     */
+    host: string;
+    region: ByteRegionV1;
+};
+
+/**
+ * BundleListV1
+ */
+export type BundleListV1 = {
+    /**
+     * Items
+     */
+    items: Array<BundleSummaryV1>;
+    /**
+     * Run Id
+     */
+    run_id: string;
+};
+
+/**
+ * BundleSummaryV1
+ */
+export type BundleSummaryV1 = {
+    /**
+     * Bundler
+     */
+    bundler: 'webpack' | 'vite' | 'parcel' | 'browserify' | 'esbuild' | 'rollup' | 'unknown';
+    /**
+     * Capabilities
+     */
+    capabilities: number;
+    /**
+     * Facts Sha256
+     */
+    facts_sha256: string;
+    /**
+     * File Id
+     */
+    file_id: string;
+    /**
+     * Hosts
+     */
+    hosts: number;
+    /**
+     * Minified
+     */
+    minified: boolean;
+    /**
+     * Path
+     */
+    path: string;
+    /**
+     * Source Map Kind
+     */
+    source_map_kind: 'none' | 'external' | 'inline';
+    /**
+     * Sources
+     */
+    sources: number;
+    /**
+     * Truncated
+     */
+    truncated: boolean;
+};
+
+/**
  * ByteRangeV1
  */
 export type ByteRangeV1 = {
@@ -948,6 +1075,23 @@ export type CallSiteFactV1 = {
      * Receiver
      */
     receiver?: string | null;
+};
+
+/**
+ * CapabilityHintV1
+ *
+ * A hint from a token in the code, not proof the capability is reachable.
+ */
+export type CapabilityHintV1 = {
+    /**
+     * Count
+     */
+    count: number;
+    /**
+     * Name
+     */
+    name: 'dynamic_eval' | 'network_fetch' | 'websocket' | 'browser_storage' | 'electron_ipc' | 'node_process' | 'crypto' | 'webassembly';
+    region: ByteRegionV1;
 };
 
 /**
@@ -5991,6 +6135,35 @@ export type SourceLocationV1 = {
 };
 
 /**
+ * SourceMapV1
+ *
+ * Where the map is. An external map is only named, never fetched.
+ */
+export type SourceMapV1 = {
+    /**
+     * Has Sources Content
+     */
+    has_sources_content?: boolean;
+    /**
+     * Kind
+     */
+    kind: 'none' | 'external' | 'inline';
+    /**
+     * Reference
+     */
+    reference?: string | null;
+    region?: ByteRegionV1 | null;
+    /**
+     * Sources
+     */
+    sources?: Array<string>;
+    /**
+     * Version
+     */
+    version?: number | null;
+};
+
+/**
  * SourceRangeV1
  *
  * Half-open UTF-8 bytes; one-based lines, zero-based byte columns.
@@ -9155,6 +9328,78 @@ export type BinaryFactsReportMarkdownApiV1RepositoriesRepositoryIdSnapshotsSnaps
 };
 
 export type BinaryFactsReportMarkdownApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsReportMarkdownGetResponse = BinaryFactsReportMarkdownApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsReportMarkdownGetResponses[keyof BinaryFactsReportMarkdownApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsReportMarkdownGetResponses];
+
+export type BundleFactsListApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBundleFactsGetData = {
+    body?: never;
+    path: {
+        /**
+         * Repository Id
+         */
+        repository_id: string;
+        /**
+         * Snapshot Id
+         */
+        snapshot_id: string;
+    };
+    query?: never;
+    url: '/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/bundle-facts';
+};
+
+export type BundleFactsListApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBundleFactsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type BundleFactsListApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBundleFactsGetError = BundleFactsListApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBundleFactsGetErrors[keyof BundleFactsListApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBundleFactsGetErrors];
+
+export type BundleFactsListApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBundleFactsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: BundleListV1;
+};
+
+export type BundleFactsListApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBundleFactsGetResponse = BundleFactsListApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBundleFactsGetResponses[keyof BundleFactsListApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBundleFactsGetResponses];
+
+export type BundleFactsFileApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBundleFactsFilesFileIdGetData = {
+    body?: never;
+    path: {
+        /**
+         * Repository Id
+         */
+        repository_id: string;
+        /**
+         * Snapshot Id
+         */
+        snapshot_id: string;
+        /**
+         * File Id
+         */
+        file_id: string;
+    };
+    query?: never;
+    url: '/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/bundle-facts/files/{file_id}';
+};
+
+export type BundleFactsFileApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBundleFactsFilesFileIdGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type BundleFactsFileApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBundleFactsFilesFileIdGetError = BundleFactsFileApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBundleFactsFilesFileIdGetErrors[keyof BundleFactsFileApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBundleFactsFilesFileIdGetErrors];
+
+export type BundleFactsFileApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBundleFactsFilesFileIdGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: BundleFactsV1;
+};
+
+export type BundleFactsFileApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBundleFactsFilesFileIdGetResponse = BundleFactsFileApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBundleFactsFilesFileIdGetResponses[keyof BundleFactsFileApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBundleFactsFilesFileIdGetResponses];
 
 export type AssembleContextEndpointApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdContextAssemblePostData = {
     body: ContextAssemblyRequestV1;

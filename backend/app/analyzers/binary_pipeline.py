@@ -35,6 +35,12 @@ def analyze_binaries(source_input: SourceInputV1, root: Path) -> BinaryDraftV1:
                 omitted.append((stored.path, "binary_unparseable", stored.file_id))
             finally:
                 sample.unlink(missing_ok=True)
+    from app.analyzers.bundle.extract import extract_bundle_facts
+
+    bundles = tuple(
+        extract_bundle_facts(stored.file_id, stored.path, data)
+        for stored, data in reader.read_bundles()
+    )
     omissions = tuple(
         FileOmissionV1(file_id=file_id, path=path, reason=reason)  # type: ignore[arg-type]
         for path, reason, file_id in omitted
@@ -42,7 +48,7 @@ def analyze_binaries(source_input: SourceInputV1, root: Path) -> BinaryDraftV1:
     eligible = sum(1 for f in source_input.files if f.eligible)
     coverage = StructuralCoverageV1(
         requested_files=reader.requested,
-        processed_files=len(results),
+        processed_files=len(results) + len(bundles),
         omitted_files=len(omissions),
         inventoried_files=len(source_input.files),
         eligible_files=eligible,
@@ -62,5 +68,6 @@ def analyze_binaries(source_input: SourceInputV1, root: Path) -> BinaryDraftV1:
         archive_sha256=source_input.archive.sha256,
         policy_hash=source_input.policy.policy_hash,
         files=tuple(results),
+        bundles=bundles,
         coverage=coverage,
     )

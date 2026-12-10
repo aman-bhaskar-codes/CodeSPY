@@ -11,6 +11,7 @@ from pathlib import Path
 
 from app.analyzers.source import AdmittedSourceReader
 from app.contracts.binary_facts import BinaryDraftV1, BinaryFileFactsV1, ByteRegionV1
+from app.contracts.bundle_facts import BundleFactsV1
 from app.contracts.persistence import CoverageV1, ResultBatchV1
 from app.contracts.structure import SourceInputV1
 from app.domain.errors import DuplicateConflict
@@ -42,6 +43,28 @@ def validate_binary_facts(facts: BinaryFileFactsV1, data: bytes) -> None:
             raise BinaryFactsError(
                 f"disassembly window {window.label!r} decodes more bytes than its region"
             )
+
+
+def validate_bundle_facts(facts: BundleFactsV1, data: bytes) -> None:
+    if facts.size != len(data) or facts.sha256 != sha256(data).hexdigest():
+        raise BinaryFactsError("facts describe a different file")
+    regions = [
+        ("bundler", facts.bundler_region),
+        ("source map", facts.source_map.region),
+        *((f"capability {c.name}", c.region) for c in facts.capabilities),
+        *((f"host {h.host}", h.region) for h in facts.hosts),
+    ]
+    for label, region in regions:
+        if region is not None:
+            _inside_file(region, len(data), label)
+            if data[region.file_offset : region.file_offset + region.length] == b"":
+                raise BinaryFactsError(f"{label} names an empty region")
+    for host in facts.hosts:
+        r = host.region
+        if data[r.file_offset : r.file_offset + r.length].decode("ascii", "replace").lower() != (
+            host.host
+        ):
+            raise BinaryFactsError(f"host {host.host} does not match the bytes it cites")
 
 
 def _unique_nonempty(names: list[str]) -> None:
@@ -95,7 +118,7 @@ class BinaryResult:
     run_ref: RunRef
     draft: BinaryDraftV1
     batch: ResultBatchV1
-    digests: dict[str, str]  # file_id -> facts_sha256
+    digests: dict[str, str]  # file_id -> facts_sha256 (binaries and bundles)
 
 
 def materialize_binary_facts(
@@ -124,14 +147,29 @@ def materialize_binary_facts(
         except BinaryFactsError as problem:
             raise DuplicateConflict(f"binary facts rejected: {problem}") from None
         digests[str(facts.file_id)] = facts.facts_sha256()
+    bundle_admitted = {stored.path: (stored, data) for stored, data in reader.read_bundles()}
+    for bundle in draft.bundles:
+        entry = bundle_admitted.get(bundle.path)
+        if entry is None or bundle.path in seen or bundle.file_id != entry[0].file_id:
+            raise DuplicateConflict("bundle facts cite a file outside the admitted source")
+        seen.add(bundle.path)
+        try:
+            validate_bundle_facts(bundle, entry[1])
+        except BinaryFactsError as problem:
+            raise DuplicateConflict(f"bundle facts rejected: {problem}") from None
+        digests[str(bundle.file_id)] = bundle.facts_sha256()
     coverage = draft.coverage
     if (
-        coverage.processed_files != len(draft.files)
+        coverage.processed_files != len(draft.files) + len(draft.bundles)
         or coverage.requested_files != reader.requested
         or coverage.inventoried_files != len(source.files)
     ):
         raise DuplicateConflict("binary coverage differs from the admitted source")
-    partial = coverage.omitted_files > 0 or any(f.status == "partial" for f in draft.files)
+    partial = (
+        coverage.omitted_files > 0
+        or any(f.status == "partial" for f in draft.files)
+        or any(b.truncated for b in draft.bundles)
+    )
     batch = ResultBatchV1(
         scope=ref,
         disposition="partial" if partial else "completed",
@@ -144,7 +182,7 @@ def materialize_binary_facts(
             truncated=coverage.omitted_files > 0,
         ),
         limitations=[
-            "Samples are analysed statically and never executed.",
+            "Samples and bundles are analysed statically and never executed.",
             "Strings are redacted and truncated; original bytes are not stored in the facts.",
         ],
     )

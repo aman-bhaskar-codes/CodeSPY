@@ -11,7 +11,12 @@ from typing import Protocol
 from app.admission.zip_inventory import inspect_zip_bytes
 from app.analyzers.facts.manifests import is_manifest
 from app.analyzers.registry import FACT_DIALECTS, STRUCTURAL_DIALECTS
-from app.contracts.ingestion import BINARY_LANGUAGES, AdmissionPolicyV5, ArtifactManifestV1
+from app.contracts.ingestion import (
+    BINARY_LANGUAGES,
+    BUNDLE_LANGUAGES,
+    AdmissionPolicyV5,
+    ArtifactManifestV1,
+)
 from app.contracts.structure import (
     Language,
     SourceDescriptorV1,
@@ -109,6 +114,16 @@ class AdmittedSourceReader:
 
         Binaries are never decoded as text; ``read_selected`` skips them (ADR 0017).
         """
+        return self._read_typed(BINARY_LANGUAGES)
+
+    def read_bundles(self) -> list[tuple[SourceFileV1, bytes]]:
+        """Every eligible JavaScript bundle (``dist/``, ``build/``), as verified bytes.
+
+        Bundles are analysed as bytes by their own analyzer; ``read_selected`` skips them.
+        """
+        return self._read_typed(BUNDLE_LANGUAGES)
+
+    def _read_typed(self, languages: frozenset[str]) -> list[tuple[SourceFileV1, bytes]]:
         expected = self.input
         archive = authenticate_archive(expected, self.root)
         files = {file.path: file for file in expected.files}
@@ -123,7 +138,7 @@ class AdmittedSourceReader:
                     else info.filename
                 )
                 stored = files.get(path)
-                if stored is None or not stored.eligible or stored.language not in BINARY_LANGUAGES:
+                if stored is None or not stored.eligible or stored.language not in languages:
                     continue
                 self.requested += 1
                 admission = expected.policy.admission
@@ -171,7 +186,11 @@ class AdmittedSourceReader:
                 in_scope = not expected.config.include_prefixes or any(
                     path == p or path.startswith(p + "/") for p in expected.config.include_prefixes
                 )
-                if not stored.eligible or not in_scope or stored.language in BINARY_LANGUAGES:
+                if (
+                    not stored.eligible
+                    or not in_scope
+                    or stored.language in BINARY_LANGUAGES | BUNDLE_LANGUAGES
+                ):
                     continue  # binaries have their own analyzer (ADR 0017); never read them as text
                 language: UnitLanguage | None = dialects.get(Path(path).suffix.casefold())
                 if dialects is FACT_DIALECTS and is_manifest(path):

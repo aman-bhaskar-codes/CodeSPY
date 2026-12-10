@@ -9,7 +9,8 @@ from uuid import UUID
 
 from pydantic import Field
 
-from app.contracts.binary_facts import ByteRegionV1
+from app.contracts.byte_region import ByteRegionV1
+from app.contracts.structure import Hash
 from app.domain.canonical_json import semantic_digest
 from app.domain.scope import Contract
 
@@ -57,6 +58,7 @@ class BundleFactsV1(Contract):
     schema_version: Literal[1] = 1
     file_id: UUID
     path: str = Field(min_length=1, max_length=1024)
+    sha256: Hash
     size: int = Field(ge=0)
     line_count: int = Field(ge=0)
     minified: bool
@@ -70,3 +72,21 @@ class BundleFactsV1(Contract):
 
     def facts_sha256(self) -> str:
         return semantic_digest(self.model_dump(mode="json"))
+
+
+class BundleSummaryV1(Contract):
+    file_id: UUID
+    path: str
+    bundler: Bundler
+    source_map_kind: Literal["none", "external", "inline"]
+    minified: bool
+    truncated: bool
+    facts_sha256: Hash
+    sources: int = Field(ge=0)
+    hosts: int = Field(ge=0)
+    capabilities: int = Field(ge=0)
+
+
+class BundleListV1(Contract):
+    run_id: UUID
+    items: tuple[BundleSummaryV1, ...] = Field(max_length=100)
