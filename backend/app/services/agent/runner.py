@@ -118,7 +118,7 @@ class AgentDeps:
     #: The repository knowledge graph for a session (optional). When it gives one, the graph tools and the
     #: coding prompt that explains them are offered; otherwise the session is as it was.
     knowledge_graph: Callable[[TenantContext, SessionRow], KnowledgeGraphPort | None] | None = None
-    #: Published binary facts for a session (optional). When it gives one, the binary tools are offered.
+    #: Published binary facts for a session (optional). When it gives one, the binary tools and the prompt that explains them are offered.
     binary_facts: Callable[[TenantContext, SessionRow], BinaryFactsPort | None] | None = None
 
 
@@ -140,6 +140,12 @@ class _Parked(Exception):  # noqa: N818 -- control flow, not an error
 
 
 class SessionRunner:
+    def _system_prompt(self, run: "_Run") -> Any:
+        """The binary guidance when binary tools are offered, else the graph or plain prompt."""
+        if run.binary:
+            return self._prompt_binary
+        return self._prompt_graph if run.graph else self._prompt
+
     def __init__(self, deps: AgentDeps) -> None:
         self.d = deps
         self.checkpoints = CheckpointService(
@@ -147,6 +153,7 @@ class SessionRunner:
         )
         self._prompt = load_prompt("coding_agent", "v2")
         self._prompt_graph = load_prompt("coding_agent", "v3")
+        self._prompt_binary = load_prompt("coding_agent", "v4")
 
     # --- entry points ----------------------------------------------------------------------------
 
@@ -555,7 +562,7 @@ class SessionRunner:
                 compaction.condensed_exchanges,
             )
         return ModelRequest(
-            system=(self._prompt_graph if run.graph else self._prompt).text("system.md"),
+            system=self._system_prompt(run).text("system.md"),
             messages=trimmed,
             tools=specs,
             profile=run.row.model_profile,
