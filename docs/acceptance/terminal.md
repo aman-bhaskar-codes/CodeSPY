@@ -17,7 +17,8 @@ fresh shell with none of the old variables. VS Code reattaches processes only wh
 (`terminalService.ts`: `_onWillShutdown`, `_shouldReviveProcesses`); a browser unload counts as a quit, so the terminal
 layout the server holds is cleared and the old shell is orphaned until the server's grace time ends.
 
-Directions, cheapest first (not tried): set `terminal.integrated.persistentSessionReviveProcess` to
-`onExitAndWindowClose` so the layout survives and test whether the process reattaches; make the workbench report a
+Tried, no effect: `terminal.integrated.enablePersistentSessions: true` with `persistentSessionReviveProcess:
+"onExitAndWindowClose"` in the remote configuration defaults. The browser's unload is reported as `ShutdownReason.QUIT`
+(`lifecycleService.ts`), so the terminals are disposed and a new page still starts a new shell. Directions left: make the workbench report a
 browser unload as a reload (monaco-vscode-api lifecycle); or reattach orphaned shells with the server's session list.
 Decide before the hosted alpha: the acceptance line "same shell after reopening" depends on it.
