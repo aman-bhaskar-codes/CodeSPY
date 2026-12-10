@@ -70,9 +70,15 @@ decisions. Everything below is proven offline; **no live model call has been mad
   that says 3), it matches a number or name anywhere in the cited statements rather than the thing it counts, it does
   not understand negation ("a does not import b" can be confirmed by "a imports b"), and capitalised proper nouns
   without backticks are not checked. It does not judge that a sentence is complete or relevant.
-- The full executor on PostgreSQL with the encrypted SQL journal and real fencing is not exercised end to end. The
-  executor is tested in memory with a scripted model, the tool, migration, guard, read route and finalizer insertion
-  are tested on PostgreSQL or SQLite separately.
+- The narrative run is now exercised end to end on PostgreSQL 16 (`backend/tests/memory/storage/test_narrative_end_to_end.py`):
+  a real report is built from admitted facts, a narrative investigation is created and started through the job service,
+  the composed worker (encrypted SQL journal, fenced attempt, dispatch authority, spend accounting, finalizer and the
+  database guards) runs it, and the immutable narrative row is read back. Two cases: a stub Bedrock client that quotes the
+  pages it is shown (every sentence confirmed, digest and report ids match), and one that invents citations (nothing
+  confirmed, not grounded, verdict still `indeterminate`). Only the model's reply is scripted; no real model, no network,
+  and the stub's prose is the page text, so this proves plumbing and safety, not prose quality.
+  Not covered: crash and resume mid-run on PostgreSQL, a second concurrent worker racing for the lease, and expiry of the
+  lease during a run.
 - At most 50 sentences are kept, at most 200 evidence references are listed in the report, and a run covers 8
   sections at 40 statements per page within 25 steps.
 - Delimiters reduce harm from hostile report text but are not a defence by themselves; the real controls are: no
