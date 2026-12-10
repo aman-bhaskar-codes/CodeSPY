@@ -925,6 +925,133 @@
         "title": "AstSnapshotSummaryV1",
         "type": "object"
       },
+      "BinaryBytesSegmentV1": {
+        "additionalProperties": false,
+        "description": "A run of bytes in a window: shown as hex, or masked because it is not structural.",
+        "properties": {
+          "hex": {
+            "anyOf": [
+              {
+                "maxLength": 8192,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hex"
+          },
+          "kind": {
+            "enum": [
+              "header",
+              "code",
+              "masked"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "length": {
+            "maximum": 4096.0,
+            "minimum": 1.0,
+            "title": "Length",
+            "type": "integer"
+          },
+          "offset": {
+            "maximum": 1099511627776.0,
+            "minimum": 0.0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section"
+          }
+        },
+        "required": [
+          "offset",
+          "length",
+          "kind"
+        ],
+        "title": "BinaryBytesSegmentV1",
+        "type": "object"
+      },
+      "BinaryBytesWindowV1": {
+        "additionalProperties": false,
+        "description": "A window of a binary's bytes under the structure-only rule (ADR 0017).\n\nOnly headers (the bytes before the first section) and executable sections are shown; all other\nbytes are masked so that secrets in data sections never leave the server.",
+        "properties": {
+          "file_id": {
+            "format": "uuid",
+            "title": "File Id",
+            "type": "string"
+          },
+          "length": {
+            "maximum": 4096.0,
+            "minimum": 0.0,
+            "title": "Length",
+            "type": "integer"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          },
+          "offset": {
+            "maximum": 1099511627776.0,
+            "minimum": 0.0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "path": {
+            "maxLength": 1024,
+            "title": "Path",
+            "type": "string"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/BinaryBytesSegmentV1"
+            },
+            "maxItems": 4096,
+            "title": "Segments",
+            "type": "array"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "total_size": {
+            "maximum": 1099511627776.0,
+            "minimum": 0.0,
+            "title": "Total Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "file_id",
+          "path",
+          "sha256",
+          "total_size",
+          "offset",
+          "length",
+          "segments"
+        ],
+        "title": "BinaryBytesWindowV1",
+        "type": "object"
+      },
       "BinaryEvidenceV1": {
         "additionalProperties": false,
         "properties": {
@@ -17144,6 +17271,87 @@
           }
         },
         "summary": "Binary Facts File"
+      }
+    },
+    "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/files/{file_id}/bytes": {
+      "get": {
+        "description": "Headers and code as hex, every other byte masked; never the original data sections.",
+        "operationId": "binary_facts_bytes_api_v1_repositories__repository_id__snapshots__snapshot_id__binary_facts_files__file_id__bytes_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "repository_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Repository Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "snapshot_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Snapshot Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "length",
+            "required": false,
+            "schema": {
+              "default": 4096,
+              "title": "Length",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BinaryBytesWindowV1"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Binary Facts Bytes"
       }
     },
     "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/files/{file_id}/{part}": {

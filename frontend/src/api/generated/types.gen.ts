@@ -541,6 +541,77 @@ export type AstSnapshotSummaryV1 = {
 };
 
 /**
+ * BinaryBytesSegmentV1
+ *
+ * A run of bytes in a window: shown as hex, or masked because it is not structural.
+ */
+export type BinaryBytesSegmentV1 = {
+    /**
+     * Hex
+     */
+    hex?: string | null;
+    /**
+     * Kind
+     */
+    kind: 'header' | 'code' | 'masked';
+    /**
+     * Length
+     */
+    length: number;
+    /**
+     * Offset
+     */
+    offset: number;
+    /**
+     * Section
+     */
+    section?: string | null;
+};
+
+/**
+ * BinaryBytesWindowV1
+ *
+ * A window of a binary's bytes under the structure-only rule (ADR 0017).
+ *
+ * Only headers (the bytes before the first section) and executable sections are shown; all other
+ * bytes are masked so that secrets in data sections never leave the server.
+ */
+export type BinaryBytesWindowV1 = {
+    /**
+     * File Id
+     */
+    file_id: string;
+    /**
+     * Length
+     */
+    length: number;
+    /**
+     * Next Offset
+     */
+    next_offset?: number | null;
+    /**
+     * Offset
+     */
+    offset: number;
+    /**
+     * Path
+     */
+    path: string;
+    /**
+     * Segments
+     */
+    segments: Array<BinaryBytesSegmentV1>;
+    /**
+     * Sha256
+     */
+    sha256: string;
+    /**
+     * Total Size
+     */
+    total_size: number;
+};
+
+/**
  * BinaryEvidenceV1
  */
 export type BinaryEvidenceV1 = {
@@ -9213,6 +9284,53 @@ export type BinaryFactsFileApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinar
 };
 
 export type BinaryFactsFileApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdGetResponse = BinaryFactsFileApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdGetResponses[keyof BinaryFactsFileApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdGetResponses];
+
+export type BinaryFactsBytesApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdBytesGetData = {
+    body?: never;
+    path: {
+        /**
+         * Repository Id
+         */
+        repository_id: string;
+        /**
+         * Snapshot Id
+         */
+        snapshot_id: string;
+        /**
+         * File Id
+         */
+        file_id: string;
+    };
+    query?: {
+        /**
+         * Offset
+         */
+        offset?: number;
+        /**
+         * Length
+         */
+        length?: number;
+    };
+    url: '/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/files/{file_id}/bytes';
+};
+
+export type BinaryFactsBytesApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdBytesGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type BinaryFactsBytesApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdBytesGetError = BinaryFactsBytesApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdBytesGetErrors[keyof BinaryFactsBytesApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdBytesGetErrors];
+
+export type BinaryFactsBytesApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdBytesGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: BinaryBytesWindowV1;
+};
+
+export type BinaryFactsBytesApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdBytesGetResponse = BinaryFactsBytesApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdBytesGetResponses[keyof BinaryFactsBytesApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdBytesGetResponses];
 
 export type BinaryFactsPartApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdBinaryFactsFilesFileIdPartGetData = {
     body?: never;

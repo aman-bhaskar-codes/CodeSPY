@@ -20,6 +20,7 @@ import type {
   BinarySnapshotSummaryV1,
   BinaryFilePageV1,
   BinaryFileOverviewV1,
+  BinaryBytesWindowV1,
   BinaryPartPageV1,
   BinaryReportMarkdownV1,
 } from "./generated/types.gen";
@@ -130,6 +131,15 @@ export const api = {
   ) =>
     request<BinaryPartPageV1>(
       `${binaryPath(repoId, snapshotId)}/files/${fileId}/${part}?offset=${offset}&limit=100`,
+    ),
+  binaryBytes: (
+    repoId: string,
+    snapshotId: string,
+    fileId: string,
+    offset: number,
+  ) =>
+    request<BinaryBytesWindowV1>(
+      `${binaryPath(repoId, snapshotId)}/files/${fileId}/bytes?offset=${offset}&length=4096`,
     ),
   binaryReportMarkdown: (repoId: string, snapshotId: string) =>
     request<BinaryReportMarkdownV1>(

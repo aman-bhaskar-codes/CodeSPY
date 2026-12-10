@@ -256,3 +256,44 @@ class BinaryPartPageV1(Contract):
     #: Items exactly as stored in the facts for that part, in stored order.
     items: tuple[dict[str, object], ...] = Field(max_length=500)
     next_offset: int | None = None
+
+
+MAX_BYTES_WINDOW = 4096
+
+
+class BinaryBytesSegmentV1(Contract):
+    """A run of bytes in a window: shown as hex, or masked because it is not structural."""
+
+    offset: int = Field(ge=0, le=2**40)
+    length: int = Field(ge=1, le=MAX_BYTES_WINDOW)
+    #: ``header`` (before the first section), ``code`` (an executable section) or ``masked``.
+    kind: Literal["header", "code", "masked"]
+    section: str | None = Field(default=None, max_length=64)
+    #: Lowercase hex of the bytes; absent exactly when the segment is masked.
+    hex: str | None = Field(default=None, max_length=MAX_BYTES_WINDOW * 2)
+
+    @model_validator(mode="after")
+    def _hex_matches(self) -> Self:
+        if (self.kind == "masked") != (self.hex is None):
+            raise ValueError("hex is present exactly for unmasked segments")
+        if self.hex is not None and len(self.hex) != self.length * 2:
+            raise ValueError("hex length must be twice the segment length")
+        return self
+
+
+class BinaryBytesWindowV1(Contract):
+    """A window of a binary's bytes under the structure-only rule (ADR 0017).
+
+    Only headers (the bytes before the first section) and executable sections are shown; all other
+    bytes are masked so that secrets in data sections never leave the server.
+    """
+
+    file_id: UUID
+    path: str = Field(max_length=1024)
+    sha256: Hash
+    total_size: int = Field(ge=0, le=2**40)
+    offset: int = Field(ge=0, le=2**40)
+    length: int = Field(ge=0, le=MAX_BYTES_WINDOW)
+    segments: tuple[BinaryBytesSegmentV1, ...] = Field(max_length=MAX_BYTES_WINDOW)
+    #: Where the next window starts, absent at the end of the file.
+    next_offset: int | None = None

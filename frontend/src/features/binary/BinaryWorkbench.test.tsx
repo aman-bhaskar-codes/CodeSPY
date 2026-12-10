@@ -200,4 +200,29 @@ describe("BinaryWorkbench with many rows", () => {
     expect(screen.queryByText("s99")).not.toBeInTheDocument();
     expect(screen.getByRole("table")).toHaveAttribute("aria-rowcount", "101");
   });
+
+  it("opens the masked hex view for the selected file on request only", async () => {
+    vi.spyOn(api, "binarySummary").mockResolvedValue(summary);
+    vi.spyOn(api, "binaryFiles").mockResolvedValue(page);
+    vi.spyOn(api, "binaryOverview").mockResolvedValue(overview);
+    vi.spyOn(api, "binaryPart").mockResolvedValue(part([]));
+    const bytes = vi.spyOn(api, "binaryBytes").mockResolvedValue({
+      file_id: file,
+      path: "bin/tool",
+      sha256: hash,
+      total_size: 311,
+      offset: 0,
+      length: 4,
+      next_offset: null,
+      segments: [{ offset: 0, length: 4, kind: "header", hex: "7f454c46" }],
+    } as never);
+    renderIt();
+    const open = await screen.findByRole("button", { name: "Show hex view" });
+    expect(bytes).not.toHaveBeenCalled();
+    fireEvent.click(open);
+    expect(
+      await screen.findByRole("table", { name: "Hex dump" }),
+    ).toHaveTextContent("7f 45 4c 46");
+    expect(bytes).toHaveBeenCalledWith(repo, snapshot, file, 0);
+  });
 });

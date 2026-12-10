@@ -10,6 +10,7 @@ import { Button } from "../../ui/Button";
 import { InlineNotice } from "../../ui/InlineNotice";
 import { Panel } from "../../ui/Panel";
 import { useWindowedRows } from "../../ui/useWindowedRows";
+import { HexView } from "./HexView";
 
 interface Props {
   repositoryId: string;
@@ -84,6 +85,7 @@ function BinaryWorkbenchState({ repositoryId, snapshotId, csrfToken }: Props) {
   const [selected, setSelected] = useState<string | null>(null);
   const [part, setPart] = useState<BinaryPart>("sections");
   const [showReport, setShowReport] = useState(false);
+  const [showHex, setShowHex] = useState(false);
   const scope = [repositoryId, snapshotId];
   const summary = useQuery({
     queryKey: ["binary-summary", ...scope],
@@ -246,6 +248,22 @@ function BinaryWorkbenchState({ repositoryId, snapshotId, csrfToken }: Props) {
             >
               Load more
             </Button>
+          )}
+          {overview.data && fileId && (
+            <div style={{ marginTop: 12 }}>
+              <Button onClick={() => setShowHex((v) => !v)}>
+                {showHex ? "Hide hex view" : "Show hex view"}
+              </Button>
+              {showHex && (
+                <HexView
+                  key={fileId}
+                  repositoryId={repositoryId}
+                  snapshotId={snapshotId}
+                  fileId={fileId}
+                  size={overview.data.size}
+                />
+              )}
+            </div>
           )}
           <div style={{ marginTop: 12 }}>
             <Button onClick={() => setShowReport((v) => !v)}>

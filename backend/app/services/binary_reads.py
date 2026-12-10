@@ -177,6 +177,21 @@ async def _row(
     return None if row is None else (run_id, row)
 
 
+async def file_facts(
+    s: AsyncSession,
+    org_id: UUID,
+    principal: UUID,
+    repository_id: UUID,
+    snapshot_id: UUID,
+    file_id: UUID,
+) -> BinaryFileFactsV1 | None:
+    """The full published facts of one file of the latest run, or none."""
+    found = await _row(s, org_id, principal, repository_id, snapshot_id, file_id)
+    if found is None:
+        return None
+    return BinaryFileFactsV1.model_validate_json(json.dumps(found[1][11]))
+
+
 async def overview(
     s: AsyncSession,
     org_id: UUID,

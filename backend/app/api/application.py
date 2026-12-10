@@ -40,6 +40,8 @@ from app.contracts.ast_facts import (
     FileFactsV1,
 )
 from app.contracts.binary_facts import (
+    MAX_BYTES_WINDOW,
+    BinaryBytesWindowV1,
     BinaryFileOverviewV1,
     BinaryFilePageV1,
     BinaryPart,
@@ -215,7 +217,7 @@ from app.security.authorization import require_repository, require_snapshot
 from app.security.cursors import CursorCodec
 from app.security.oauth import OAuthRejected, OAuthService
 from app.security.sessions import SessionService, token_digest
-from app.services import ast_reads, binary_reads, bundle_reads
+from app.services import ast_reads, binary_bytes, binary_reads, bundle_reads
 from app.services.agent.audit import AuditLog
 from app.services.agent.commands import AgentCommands
 from app.services.agent.event_log import AgentEventLog, EventCipher, LocalWaiter, Waiter
@@ -1570,6 +1572,43 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
             found = await binary_reads.overview(
                 s, ctx.org_id, ctx.principal_id, repository_id, snapshot_id, file_id
             )
+        if found is None:
+            raise HTTPException(404)
+        return found
+
+    @app.get(
+        "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}"
+        "/binary-facts/files/{file_id}/bytes"
+    )
+    async def binary_facts_bytes(
+        request: Request,
+        repository_id: UUID,
+        snapshot_id: UUID,
+        file_id: UUID,
+        offset: int = 0,
+        length: int = MAX_BYTES_WINDOW,
+    ) -> BinaryBytesWindowV1:
+        """Headers and code as hex, every other byte masked; never the original data sections."""
+        if offset < 0 or not 1 <= length <= MAX_BYTES_WINDOW:
+            raise HTTPException(422, detail="invalid window")
+        ctx = await repository_context(request, repository_id, write=False)
+        try:
+            async with transaction(ports.factory) as s:
+                found = await binary_bytes.read_window(
+                    s,
+                    ports.store,
+                    ports.source_reader,
+                    ctx.org_id,
+                    ctx.principal_id,
+                    repository_id,
+                    snapshot_id,
+                    file_id,
+                    offset,
+                    length,
+                )
+        except SourceReaderUnavailable as e:
+            code = 413 if str(e) == "source_read_limit" else 503
+            raise HTTPException(code, detail=str(e) or "source_reader_unavailable") from e
         if found is None:
             raise HTTPException(404)
         return found
