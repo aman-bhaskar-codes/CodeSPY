@@ -1,1 +1,2 @@
 semgrep==1.179.0
+tree-sitter==0.26.0
