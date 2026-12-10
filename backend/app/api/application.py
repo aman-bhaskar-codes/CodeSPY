@@ -200,6 +200,7 @@ from app.domain.scope import TenantContext
 from app.models.investigation_tables import investigations
 from app.models.phase2_tables import PHASE2_TABLES
 from app.models.tables import memberships, repositories, source_files, source_snapshots
+from app.observability import RequestIdMiddleware
 from app.ports.embedding import EmbeddingPort
 from app.ports.model import ModelGatewayPort, ModelPort
 from app.ports.object_store import ObjectStore
@@ -429,8 +430,10 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
         allow_origins=[settings.origin],
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "DELETE"],
-        allow_headers=["Content-Type", "X-CSRF-Token", "Idempotency-Key"],
+        allow_headers=["Content-Type", "X-CSRF-Token", "Idempotency-Key", "X-Request-ID"],
+        expose_headers=["X-Request-ID"],
     )
+    app.add_middleware(RequestIdMiddleware)  # outermost: even refused hosts get an id
     sessions = SessionService(ports.factory)
     jobs = JobService(ports.factory)
     indexes = IndexJobService(

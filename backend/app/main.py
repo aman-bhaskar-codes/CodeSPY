@@ -20,6 +20,7 @@ from app.adapters.storage.s3 import S3ObjectStore
 from app.api.application import ApiSettings, ApplicationPorts, create_app
 from app.core.database_config import DatabaseSettings
 from app.db.session import build_engine, build_session_factory
+from app.observability import configure_logging
 from app.ports.object_store import ObjectStore
 from app.settings import ServiceSettings, SettingsError
 
@@ -76,4 +77,6 @@ def build_app(settings: ServiceSettings, database: DatabaseSettings) -> FastAPI:
 
 def create_app_from_env() -> FastAPI:
     """The uvicorn factory: settings come from the process environment only."""
-    return build_app(ServiceSettings(), DatabaseSettings())
+    settings = ServiceSettings()
+    configure_logging(settings.log_level)
+    return build_app(settings, DatabaseSettings())

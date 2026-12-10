@@ -1,4 +1,4 @@
-# Production entrypoint (Track P, steps P1 and P2)
+# Production entrypoint (Track P, steps P1 to P3)
 
 Status 2026-12-10. Local commit only; no AWS calls were made.
 
@@ -14,6 +14,13 @@ Status 2026-12-10. Local commit only; no AWS calls were made.
 - `adapters/aws_clients.py` builds clients from the standard credential chain (task or instance role); it takes no keys, and ignores `AWS_ENDPOINT_URL*` overrides.
 - `app.main.build_object_store` qualifies an S3 bucket once at startup (versioning enabled, conditional creation supported, stable version ids), so a wrong bucket stops the process before it serves. `build_queue` builds the worker's SQS queue.
 - Verified with fake clients in `backend/tests/unit/test_aws_adapters.py` (5): accepts real endpoints, refuses emulator or foreign endpoints and bad names, ignores endpoint overrides, stops startup on an unversioned or non-conditional bucket. The unit, ports and security suites pass (159). **Not run:** the emulator tests (`tests/phase2/emulator`, which need the Docker emulator) and any call to real AWS; no AWS call has been made.
+
+## P3: request ids and structured logs
+- `app/observability.py`: `RequestIdMiddleware` (outermost, pure ASGI) returns `X-Request-ID` on every response, echoing a well-formed incoming id (8-64 of `A-Za-z0-9._-`) or generating one, also on refused hosts and unknown routes; CORS exposes the header. One `codespy.access` line per request has method, path (no query string), status and duration.
+- `JsonFormatter` / `configure_logging(level)`: JSON lines on stderr with the request id on every line written during the request; exceptions are described by type and place only (`logging_safe.describe`), never their message. `CODESPY_LOG_LEVEL` sets the level; uvicorn's own access log is replaced by the line above.
+- Already present, so not rebuilt: per-route-class rate limiting (`api/rate_limit.py`, in-process buckets, so the limit is per replica; a limiter in front is still needed for volume) and the audit log for sensitive actions (`audit_routes.py`).
+- Verified by `backend/tests/unit/test_observability.py` (5); unit, ports and security suites pass (164).
+- **Not done:** the request id is not yet passed to the worker or into job events, and not every service logs through the JSON formatter with extra fields; metrics hooks are not added; `RetentionWorker` (event retention) is not wired into any process because there is still no worker entrypoint; a retention-period setting and a shared (database or gateway) rate limit are not built.
 
 ## Not done, and why
 - **Not built or run:** the Docker image was not built (it needs a base-image download) and no container was started.
