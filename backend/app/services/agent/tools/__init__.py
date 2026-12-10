@@ -1,6 +1,7 @@
 """The agent's read-only tools. ``read_tools()`` is the set offered in plan mode."""
 
 from app.services.agent.tools.base import Tool
+from app.services.agent.tools.binary_tools import binary_tools
 from app.services.agent.tools.edit_tools import ApplyPatch, CreateFile, DeletePath, MovePath
 from app.services.agent.tools.exec_tools import RunCommand, RunTests
 from app.services.agent.tools.explore_tools import DelegateExplore
@@ -46,12 +47,17 @@ def exec_tools() -> ToolRegistry:
     return ToolRegistry([RunCommand(), RunTests()])
 
 
-def tools_for_mode(mode: str, *, graph: bool = False) -> ToolRegistry:
+def tools_for_mode(mode: str, *, graph: bool = False, binary: bool = False) -> ToolRegistry:
     """Plan mode: the read tools and ``propose_plan``. Act mode: read, edit and exec tools.
 
-    With ``graph``, the knowledge graph tools (all read class) are offered in both modes.
+    With ``graph``, the knowledge graph tools (all read class) are offered in both modes; with
+    ``binary``, the binary fact tools (read class too).
     """
-    reads = [*main_agent_reads(), *(graph_tools() if graph else [])]
+    reads = [
+        *main_agent_reads(),
+        *(graph_tools() if graph else []),
+        *(binary_tools() if binary else []),
+    ]
     if mode == "act":
         return ToolRegistry([*reads, *edit_tools().tools(), *exec_tools().tools()])
     return ToolRegistry([*reads, ProposePlan()])
