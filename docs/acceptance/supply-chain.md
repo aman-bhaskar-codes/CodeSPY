@@ -13,5 +13,8 @@ Status 2026-12-10. Local commit only; nothing pushed, so the workflow has not ru
 Result: production audit now shows 5 low findings, 0 moderate, high or critical. Typecheck, eslint, the production build and all 455 frontend tests pass. A full `npm audit` (including dev tools) still lists the generator's critical findings, which affect only the machine that runs codegen.
 
 ## Not done
-- The Python audit and SBOM steps were not run (the tools were not downloaded here); `uv export` of the set does work. The Node SBOM command was run only on `frontend`.
+- (Superseded by the run recorded at the end of this file.) The Python audit and SBOM steps had not been run. The Node SBOM command was run only on `frontend`.
 - No gating threshold yet, no license check, no container image scan, no gitleaks step in CI beyond what exists.
+
+## Python audit and SBOM, run locally
+The CI commands were run on the locked runtime set (151 packages, hashes required): `pip-audit` 2.10.1 first found four known vulnerabilities, all in transitive packages the application does not import directly: dnspython 2.9.0 (via email-validator), lxml-html-clean 0.4.5 (via lxml), opentelemetry-api 1.45.1 (and the SDK and instrumentation packages that move with it), soupsieve 3.0.3 (via beautifulsoup4). `uv lock` upgraded exactly those to dnspython 2.9.2, lxml-html-clean 0.4.7, opentelemetry 1.45.2 / 0.66b2 and soupsieve 4.0 (a major release; nothing in `backend/app` imports bs4 or soupsieve). After that `pip-audit` reports no known vulnerabilities, and a CycloneDX SBOM of 154 components was generated. The unit, phase 4 unit, investigation unit (651) and agent tests (511 passed before the one database-only error) still pass. **Not done:** the built container images still carry the previous lock until they are rebuilt; the audit only knows published advisories (it is not proof of safety); the Node audits were not rerun; the CI steps still do not fail the run.
