@@ -10,6 +10,7 @@ import { Button } from "../../ui/Button";
 import { InlineNotice } from "../../ui/InlineNotice";
 import { Panel } from "../../ui/Panel";
 import { useWindowedRows } from "../../ui/useWindowedRows";
+import { BundlePanel } from "./BundlePanel";
 import { HexView } from "./HexView";
 
 interface Props {
@@ -265,6 +266,7 @@ function BinaryWorkbenchState({ repositoryId, snapshotId, csrfToken }: Props) {
               )}
             </div>
           )}
+          <BundlePanel repositoryId={repositoryId} snapshotId={snapshotId} />
           <div style={{ marginTop: 12 }}>
             <Button onClick={() => setShowReport((v) => !v)}>
               {showReport ? "Hide report" : "Show report"}

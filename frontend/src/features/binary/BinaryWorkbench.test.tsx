@@ -28,6 +28,7 @@ afterEach(() => {
 });
 
 function renderIt() {
+  vi.spyOn(api, "bundleList").mockResolvedValue({ run_id: repo, items: [] });
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });

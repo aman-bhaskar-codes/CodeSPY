@@ -23,6 +23,8 @@ import type {
   BinaryBytesWindowV1,
   BinaryPartPageV1,
   BinaryReportMarkdownV1,
+  BundleFactsV1,
+  BundleListV1,
 } from "./generated/types.gen";
 
 export type BinaryPart = BinaryPartPageV1["part"];
@@ -100,6 +102,9 @@ const reportsPath = (repoId: string, snapshotId: string) =>
 const binaryPath = (repoId: string, snapshotId: string) =>
   `/repositories/${repoId}/snapshots/${snapshotId}/binary-facts`;
 
+const bundlePath = (repoId: string, snapshotId: string) =>
+  `/repositories/${repoId}/snapshots/${snapshotId}/bundle-facts`;
+
 async function orNull<T>(value: Promise<T>): Promise<T | null> {
   try {
     return await value;
@@ -141,6 +146,10 @@ export const api = {
     request<BinaryBytesWindowV1>(
       `${binaryPath(repoId, snapshotId)}/files/${fileId}/bytes?offset=${offset}&length=4096`,
     ),
+  bundleList: (repoId: string, snapshotId: string) =>
+    request<BundleListV1>(`${bundlePath(repoId, snapshotId)}`),
+  bundleFacts: (repoId: string, snapshotId: string, fileId: string) =>
+    request<BundleFactsV1>(`${bundlePath(repoId, snapshotId)}/files/${fileId}`),
   binaryReportMarkdown: (repoId: string, snapshotId: string) =>
     request<BinaryReportMarkdownV1>(
       `${binaryPath(repoId, snapshotId)}/report/markdown`,
