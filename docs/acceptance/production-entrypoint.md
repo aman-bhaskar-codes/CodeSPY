@@ -41,7 +41,8 @@ Status 2026-12-10. Local commit only; no AWS calls were made.
 
 ## Admission policy for uploads
 - `CODESPY_ADMISSION_POLICY` (`v1` default, `v2` to `v5`) sets the policy new uploads are checked under; `v5` admits recognised ELF/PE/Mach-O binaries and JS bundles under `dist/` or `build/`. It is per process, not per repository or request, and existing snapshots keep the policy stored with them (the worker resolves any registered policy by digest). Tested: setting default and mapping (`test_service_settings.py`); admission under V5 and the binary pipeline were already covered on PostgreSQL.
-- **Not tested or not done:** an HTTP upload of a binary through a running API under v5 (the upload route itself was not exercised with a binary); the admission sandbox image's behaviour on binaries (no image built); a per-repository choice and any UI for it; hosted use of `v5` is a decision for you (50 MiB binaries and hostile executables are accepted as static data only).
+- Tested over HTTP on PostgreSQL 16 (`tests/phase2/api/test_binary_upload_api.py`): reserve, upload (session, CSRF, idempotency key), admission under V5 and binary analysis through the worker composition, then the read routes return the two binaries (ELF and PE) of the archive; the same archive under V1 marks them ineligible. The API is driven in process (ASGI transport), not through a socket.
+- **Not tested or not done:** the admission and analysis containers (the admission step and the analyzer run in process as fixtures, so sandbox behaviour on binaries is unchecked); a Mach-O in the archive; uploads near the 50 MiB cap; a per-repository choice and any UI for it; hosted use of `v5` is a decision for you (50 MiB binaries and hostile executables are accepted as static data only).
 
 ## Not done, and why
 - **Not built or run:** the Docker image was not built (it needs a base-image download) and no container was started.
