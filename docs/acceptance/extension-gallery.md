@@ -42,3 +42,23 @@ Question: does the VS Code server in this build install an extension from a gall
 Still open: pointing the server's `product.json` and the workbench's `extensionsGallery` at the proxy through the gateway (done by hand
 here), the web extension host under the page's Content-Security-Policy, installing from the Extensions view, the nightly smoke suite
 and version pins.
+
+## Workbench test (2026-12-10): search and install from the Extensions view
+`GALLERY=1 REMOTE=1 scripts/vscode_connected_tests.sh extensions.spec.ts` passes: the Extensions view searches CodeSPY's gallery on the
+page's own origin, finds **Prettier**, and **Trust Publisher & Install** puts `esbenp.prettier-vscode@12.4.0` into the dev container's
+server. The page made no request to another origin (the test fails on any).
+
+What it took, beyond the CLI install:
+- `product.ts`: `extensionsGallery` on the page origin, behind `VITE_CODESPY_GALLERY=1` (the API only answers when its gallery is on).
+- `services.ts`: the gallery override was `webOnly`, which hides the dev container's server from the install logic; it is web-only
+  only without a dev environment. The gallery manifest says `allPublicRepositorySigned: false`, or the Install button stays disabled
+  ("not signed"): CodeSPY's list and package check replace Microsoft's signatures.
+- The workbench's search is a POST with no anti-forgery header, and the server's has no cookie: both search paths skip that header
+  check (`is_gallery_query`); the browser address still needs the sign-in, the server's address needs the key.
+- The server, not the browser, downloads the package, using `assetUri` and then `fallbackAssetUri`. `CODESPY_GALLERY_FALLBACK_BASE`
+  is the address the container can reach; the harness serves it on its own port (8011, `keyed_gallery_app`) because the main app
+  answers only its own host name and sits behind the sign-in.
+- Readmes drew badges from `img.shields.io` and `github.com`. The gallery now strips images and embeds from readmes and changelogs.
+
+Still open: the web extension host under the page's Content-Security-Policy (web extensions such as icon themes), version pins and the
+smoke suite, how the hosted container reaches the fallback address under the no-network default, and a CSP `img-src` as a second layer.

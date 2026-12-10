@@ -22,6 +22,7 @@ from app.services.extensions.gallery import (
     check_package,
     curated_from_json,
     default_curated,
+    strip_remote_content,
 )
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
@@ -282,3 +283,53 @@ async def test_a_download_redirect_is_followed_only_to_the_registrys_content_hos
     assert await upstream.fetch("acme.tool", "1.2.3") == vsix()
     with pytest.raises(GalleryError, match="not the registry's own"):
         await upstream.fetch("acme.evil", "1.0.0")
+
+
+def test_only_the_two_search_paths_skip_the_anti_forgery_header():
+    from app.api.gallery_routes import is_gallery_query
+
+    assert is_gallery_query(f"{PREFIX}/extensionquery")
+    assert is_gallery_query("/api/v1/extensions/gallery-key/abc/extensionquery")
+    assert not is_gallery_query(f"{PREFIX}/assets/a/b/1/x")
+    assert not is_gallery_query("/api/v1/agent-sessions/extensionquery")
+    assert not is_gallery_query("/api/v1/extensions/gallery-keyx/extensionquery")
+
+
+async def test_the_servers_fallback_address_is_handed_out_next_to_the_clients_own():
+    upstream = FakeUpstream(
+        {"acme.tool": (UpstreamVersion("1.2.3", "Tool", "", True, "^1.100.0"), vsix())}
+    )
+    gallery = Gallery(
+        (CuratedExtension("acme.tool"),),
+        upstream,
+        MemoryVsixStore(),
+        fallback_base="http://host.docker.internal:8000/g/",
+    )
+    body = await gallery.query(QUERY, asset_base="http://127.0.0.1:5173/g")
+    version = body["results"][0]["extensions"][0]["versions"][0]
+    assert version["assetUri"] == "http://127.0.0.1:5173/g/assets/acme/tool/1.2.3"
+    assert (
+        version["fallbackAssetUri"] == "http://host.docker.internal:8000/g/assets/acme/tool/1.2.3"
+    )
+
+
+def test_readme_images_and_embeds_are_removed_but_text_and_links_stay():
+    source = b"# T\n![build](https://img.shields.io/x.svg) [docs](https://example.com)\n<img src='https://t.example/p.png'> ![ref][r]\n<iframe src=x></iframe>\n\n[r]: https://t.example/r.png"
+    out = strip_remote_content(source).decode()
+    assert (
+        "shields.io" not in out and "<img" not in out and "<iframe" not in out and "![" not in out
+    )
+    assert "[image: build]" in out and "[docs](https://example.com)" in out and "# T" in out
+
+
+def test_the_readme_the_gallery_serves_has_no_remote_images():
+    gallery, _ = make(
+        packages={
+            "acme.tool": (
+                UpstreamVersion("1.2.3", "Tool", "", True),
+                vsix(readme=b"hi ![b](https://x.example/b.svg)"),
+            )
+        }
+    )
+    served = client(gallery).get(f"{PREFIX}/assets/acme/tool/1.2.3/{ASSET_DETAILS}").content
+    assert b"x.example" not in served and b"hi" in served

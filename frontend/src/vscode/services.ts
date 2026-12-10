@@ -84,7 +84,20 @@ export function buildServices(
     ...getWorkspaceTrustServiceOverride(),
     ...getWorkingCopyServiceOverride(),
     ...getExplorerServiceOverride(),
-    ...getExtensionGalleryServiceOverride({ webOnly: true }),
+    ...getExtensionGalleryServiceOverride({
+      // With a dev environment the extension server is the VS Code server in the container (Node extensions install there);
+      // without one only web extensions can run.
+      webOnly: !options.remote,
+      // Only Microsoft's marketplace signs packages. CodeSPY's gallery serves a curated list and checks each package instead.
+      transformExtensionGalleryManifest: (manifest) =>
+        manifest && {
+          ...manifest,
+          capabilities: {
+            ...manifest.capabilities,
+            signing: { allPublicRepositorySigned: false },
+          },
+        },
+    }),
     ...getTitleBarServiceOverride(),
     ...getStatusBarServiceOverride(),
     ...getBannerServiceOverride(),

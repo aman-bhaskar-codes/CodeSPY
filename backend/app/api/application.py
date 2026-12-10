@@ -17,6 +17,7 @@ from app.analyzers.graph.render import render_markdown as render_repository_mark
 from app.analyzers.reporting import render_json, render_markdown
 from app.api.agent_routes import register_agent_routes
 from app.api.audit_routes import record as audit_record
+from app.api.gallery_routes import is_gallery_query
 from app.api.rate_limit import RateLimiter, classify
 from app.contracts.architecture_report import (
     ArchitectureGraphPageV1,
@@ -460,6 +461,7 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
         if (
             request.method in {"POST", "PUT", "DELETE", "PATCH"}
             and request.url.path != "/api/v1/webhooks/github"
+            and not is_gallery_query(request.url.path)
         ):
             resolved = await sessions.resolve(request.cookies.get(cookie))
             if resolved is None:

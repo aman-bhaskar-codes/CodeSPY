@@ -31,6 +31,7 @@ from app.repositories.identity_repository import IdentityRepository
 from app.repositories.repository_repository import RepositoryRepository
 from app.services.agent.local_runtime import build_local_agent
 from app.services.agent.retention import RetentionService
+from app.services.extensions.wiring import gallery_from_environment, keyed_gallery_app
 from sqlalchemy import insert, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -221,6 +222,19 @@ async def run(args: argparse.Namespace) -> None:
                         port=args.preview_port,
                         access_log=False,
                         proxy_headers=False,
+                    )
+                )
+            )
+        gallery = gallery_from_environment()
+        if gallery is not None and gallery[1] is not None:
+            # the dev container's server installs extensions from here (CODESPY_GALLERY_PORT, default 8011), outside the sign-in
+            servers.append(
+                uvicorn.Server(
+                    uvicorn.Config(
+                        keyed_gallery_app(*gallery),
+                        host="0.0.0.0",  # containers reach the host through its gateway address
+                        port=int(os.environ.get("CODESPY_GALLERY_PORT", "8011")),
+                        access_log=False,
                     )
                 )
             )

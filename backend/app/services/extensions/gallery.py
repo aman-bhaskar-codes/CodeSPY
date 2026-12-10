@@ -15,6 +15,7 @@ Signatures: only Microsoft's marketplace signs extensions, so the server runs wi
 import hashlib
 import io
 import json
+import re
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -102,6 +103,22 @@ def curated_from_json(text: str) -> tuple[CuratedExtension, ...]:
     return tuple(out)
 
 
+_MD_IMAGE = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
+_MD_IMAGE_REF = re.compile(r"!\[([^\]]*)\]\[[^\]]*\]")
+_HTML_MEDIA = re.compile(
+    r"<\s*(img|picture|source|video|audio|iframe|object|embed|link|script)\b[^>]*>", re.IGNORECASE
+)
+
+
+def strip_remote_content(markdown: bytes) -> bytes:
+    """A readme or changelog without images and embeds. The viewer would fetch each one from whatever host the author named, which
+    tells that host who opened the page, and the page's own origin is the only one it may call. Links stay; their text stays."""
+    text = markdown.decode("utf-8", "replace")
+    text = _MD_IMAGE.sub(lambda m: f"[image: {m.group(1)}]" if m.group(1) else "", text)
+    text = _MD_IMAGE_REF.sub(lambda m: f"[image: {m.group(1)}]" if m.group(1) else "", text)
+    return _HTML_MEDIA.sub("", text).encode("utf-8")
+
+
 def default_curated() -> tuple[CuratedExtension, ...]:
     """The list shipped with CodeSPY: ids only until the nightly smoke suite pins versions and hashes."""
     return curated_from_json((Path(__file__).parent / "curated.json").read_text("utf-8"))
@@ -146,10 +163,15 @@ class Gallery:
         curated: tuple[CuratedExtension, ...],
         upstream: ExtensionUpstream,
         store: VsixStore,
+        *,
+        fallback_base: str | None = None,
     ) -> None:
         self._curated = {c.id: c for c in curated}
         self._upstream = upstream
         self._store = store
+        #: Where the dev container's server can reach this gallery. The client tries the first address (its own origin) and then
+        #: this one, and the server runs the download, so it is the container that needs an address it can reach.
+        self._fallback_base = fallback_base.rstrip("/") if fallback_base else None
 
     def is_curated(self, ext_id: str) -> bool:
         return ext_id.lower() in self._curated
@@ -195,7 +217,9 @@ class Gallery:
         if latest is None:
             return None
         version = ext.version or latest.version
-        base = f"{asset_base}/assets/{ext.publisher}/{ext.name}/{version}"
+        tail = f"/assets/{ext.publisher}/{ext.name}/{version}"
+        base = asset_base + tail
+        fallback = (self._fallback_base or asset_base) + tail
         return {
             "extensionId": hashlib.sha1(ext.id.encode(), usedforsecurity=False).hexdigest()[:16],
             "extensionName": ext.name,
@@ -216,7 +240,7 @@ class Gallery:
                     "flags": "validated",
                     "lastUpdated": latest.updated,
                     "assetUri": base,
-                    "fallbackAssetUri": base,
+                    "fallbackAssetUri": fallback,
                     "files": [
                         {"assetType": kind, "source": f"{base}/{kind}"}
                         for kind in (ASSET_VSIX, ASSET_MANIFEST, ASSET_DETAILS, ASSET_CHANGELOG)
@@ -271,7 +295,11 @@ class Gallery:
             return None
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             part = _read_zip_entry(archive, wanted[0])
-        return (part, wanted[1]) if part is not None else None
+        if part is None:
+            return None
+        if asset_type in {ASSET_DETAILS, ASSET_CHANGELOG}:
+            part = strip_remote_content(part)
+        return part, wanted[1]
 
 
 class DirectoryVsixStore:

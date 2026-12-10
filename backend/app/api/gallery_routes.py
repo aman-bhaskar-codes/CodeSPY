@@ -16,6 +16,14 @@ KEYED_PREFIX = "/api/v1/extensions/gallery-key"
 MAX_QUERY_BYTES = 16 * 1024
 
 
+def is_gallery_query(path: str) -> bool:
+    """The gallery's search is a POST that changes nothing, and the client that sends it (the workbench's gallery service, the dev
+    container's server) cannot add the anti-forgery header. The route checks its own credential: the sign-in cookie or the key."""
+    return path == f"{PREFIX}/extensionquery" or (
+        path.startswith(KEYED_PREFIX + "/") and path.endswith("/extensionquery")
+    )
+
+
 def register_gallery_routes(
     app: FastAPI,
     gallery: Gallery,
