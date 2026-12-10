@@ -13,9 +13,11 @@ from app.contracts.investigation_jobs import JobEnvelopeV6
 from app.contracts.jobs import JobEnvelopeV2, JobEnvelopeV3
 from app.contracts.scan_jobs import JobEnvelopeV4
 from app.models.phase2_tables import PHASE2_TABLES
+from app.observability import job_log
 
 
 async def enqueue_wakeup(s: AsyncSession, job: dict[str, Any]) -> None:
+    job_log.info("job_queued", extra={"operation": job["operation"], "job_id": str(job["id"])})
     envelope: (
         JobEnvelopeV2
         | JobEnvelopeV3

@@ -1,5 +1,9 @@
 """Request ids and structured logs.
 
+A job is not given the request id (no schema or queue-envelope change): the API writes a
+``job_queued`` line carrying both the request id and the job id when it queues a job, and the worker
+puts the job id on every line it writes while handling that job, so the two are joined on job id.
+
 Every request gets an id (a well-formed ``X-Request-ID`` from the caller, else a new one), returned
 in the response header and attached to every log line written while it is handled. Log lines are
 JSON, one per line, and carry identifiers only: an exception is described by its type and place
@@ -22,6 +26,9 @@ from app.logging_safe import describe
 REQUEST_ID_HEADER = "x-request-id"
 _VALID = re.compile(r"[A-Za-z0-9._-]{8,64}")
 request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
+#: The job a worker is handling; with ``codespy.jobs`` lines it ties a request id to its job.
+job_id_var: ContextVar[str | None] = ContextVar("job_id", default=None)
+job_log = logging.getLogger("codespy.jobs")
 access_log = logging.getLogger("codespy.access")
 
 
@@ -66,7 +73,7 @@ class RequestIdMiddleware:
 
 
 class JsonFormatter(logging.Formatter):
-    _EXTRA = ("method", "path", "status", "duration_ms")
+    _EXTRA = ("method", "path", "status", "duration_ms", "operation", "job_id")
 
     def format(self, record: logging.LogRecord) -> str:
         line: dict[str, Any] = {
@@ -78,6 +85,8 @@ class JsonFormatter(logging.Formatter):
         }
         if (rid := request_id_var.get()) is not None:
             line["request_id"] = rid
+        if (jid := job_id_var.get()) is not None:
+            line["job_id"] = jid
         for key in self._EXTRA:
             if hasattr(record, key):
                 line[key] = getattr(record, key)
