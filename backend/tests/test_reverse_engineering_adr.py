@@ -1,4 +1,4 @@
-"""ADR 0017 pins the reverse-engineering toolchain; this keeps it and the dependency files from drifting."""
+"""ADR 0017 pins the reverse-engineering toolchain; this keeps it and the lock files in step."""
 
 from pathlib import Path
 
