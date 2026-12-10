@@ -1,0 +1,70 @@
+"""Service settings read from the environment (``CODESPY_*``), validated before anything starts.
+
+One place states what a deployment must provide. A hosted deployment cannot start with a fixture
+identity, plain HTTP, a missing cursor key or a local object store: it fails here, with the name of
+the setting, not later with a half-built application.
+"""
+
+import base64
+import binascii
+from pathlib import Path
+from typing import Literal, Self
+
+from pydantic import Field, SecretStr, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class SettingsError(ValueError):
+    """The environment does not describe a startable deployment."""
+
+
+class ServiceSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="CODESPY_", extra="ignore", hide_input_in_errors=True
+    )
+
+    environment: Literal["local", "hosted"] = "local"
+    #: The exact public origin of the web app, e.g. ``https://app.example.com``.
+    origin: str = "http://localhost:5173"
+    auth_mode: Literal["disabled", "github_app"] = "disabled"
+    #: Base64 of at least 32 random bytes, shared by every API replica.
+    cursor_key: SecretStr | None = Field(default=None, repr=False)
+    object_store: Literal["local", "s3"] = "local"
+    #: Directory of the ``local`` object store.
+    object_root: Path = Path("work/objects")
+    #: Name of the ``s3`` bucket and the worker's ``sqs`` queue (used once the AWS adapters exist).
+    s3_bucket: str | None = None
+    sqs_queue_url: str | None = None
+    aws_region: str | None = None
+    #: Requests allowed per route class and caller; off only for local development.
+    rate_limit: bool = True
+
+    @model_validator(mode="after")
+    def startable(self) -> Self:
+        if self.environment == "hosted":
+            if not self.origin.startswith("https://"):
+                raise SettingsError("CODESPY_ORIGIN must be an https:// origin when hosted")
+            if self.auth_mode != "github_app":
+                raise SettingsError("CODESPY_AUTH_MODE must be github_app when hosted")
+            if self.cursor_key is None:
+                raise SettingsError("CODESPY_CURSOR_KEY is required when hosted")
+            if self.object_store != "s3":
+                raise SettingsError("CODESPY_OBJECT_STORE must be s3 when hosted")
+            if not self.rate_limit:
+                raise SettingsError("CODESPY_RATE_LIMIT cannot be off when hosted")
+        if self.object_store == "s3" and not (self.s3_bucket and self.aws_region):
+            raise SettingsError("CODESPY_S3_BUCKET and CODESPY_AWS_REGION are required for s3")
+        if self.cursor_key is not None:
+            self.cursor_secret()  # fail now, not on the first page request
+        return self
+
+    def cursor_secret(self) -> bytes | None:
+        if self.cursor_key is None:
+            return None
+        try:
+            raw = base64.b64decode(self.cursor_key.get_secret_value(), validate=True)
+        except (binascii.Error, ValueError):
+            raise SettingsError("CODESPY_CURSOR_KEY must be base64") from None
+        if len(raw) < 32:
+            raise SettingsError("CODESPY_CURSOR_KEY must decode to at least 32 bytes")
+        return raw

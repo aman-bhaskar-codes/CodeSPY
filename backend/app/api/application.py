@@ -368,6 +368,9 @@ class ApplicationPorts:
     agent_preview_links: PreviewLinks | None = None
     #: Gets an entry for each sensitive action (``audit_routes.py``); none means none are written.
     audit: AuditLog | None = None
+    #: Signs pagination cursors. Replicas of one deployment must share it, or a page fetched from
+    #: one cannot continue on another; unset (tests, one process) draws a fresh key.
+    cursor_secret: bytes | None = None
 
 
 def legacy_job_record(value: PublicJobRecord) -> JobRecordV2 | JobRecordV3:
@@ -438,7 +441,7 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
     submissions = SubmissionService(ports.factory, ports.store, policy=ports.admission_policy)
     structural = StructuralAnalysisService(ports.factory)
     architecture = ArchitectureReportService(ports.factory, structural)
-    cursors = CursorCodec(secrets.token_bytes(32))
+    cursors = CursorCodec(ports.cursor_secret or secrets.token_bytes(32))
     findings_query = FindingsQueryService(
         ports.factory,
         ports.scan_capabilities,
