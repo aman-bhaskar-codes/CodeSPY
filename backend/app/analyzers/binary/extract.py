@@ -7,6 +7,7 @@ that points outside it becomes a diagnostic, never a fact, so the broker's regio
 import hashlib
 import math
 from collections import Counter
+from importlib.metadata import version
 from typing import Any
 from uuid import UUID
 
@@ -29,7 +30,8 @@ from app.contracts.binary_facts import (
     SectionFactV1,
 )
 
-TOOLCHAIN = f"lief-{str(getattr(lief, '__version__', '')).split('-')[0]} capstone-5.0.9"
+# Installed distribution versions; capstone 5.0.9 reports a stale ``__version__`` of 5.0.7.
+TOOLCHAIN = f"lief-{version('lief')} capstone-{version('capstone')}"
 HIGH_ENTROPY = 7.2
 PACKER_SECTION_NAMES = frozenset(
     {"upx0", "upx1", "upx2", ".upx0", ".upx1", ".aspack", ".adata", ".themida", ".vmp0", ".vmp1"}
