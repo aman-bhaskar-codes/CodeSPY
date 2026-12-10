@@ -61,6 +61,9 @@ class UpstreamVersion:
     display_name: str
     description: str
     verified_publisher: bool
+    engine: str = ""  # the ``engines.vscode`` range the extension declares
+    dependencies: tuple[str, ...] = ()
+    updated: str = "2026-01-01T00:00:00Z"
 
 
 class ExtensionUpstream(Protocol):
@@ -143,18 +146,15 @@ class Gallery:
         curated: tuple[CuratedExtension, ...],
         upstream: ExtensionUpstream,
         store: VsixStore,
-        *,
-        asset_base: str,
     ) -> None:
         self._curated = {c.id: c for c in curated}
         self._upstream = upstream
         self._store = store
-        self._asset_base = asset_base.rstrip("/")
 
     def is_curated(self, ext_id: str) -> bool:
         return ext_id.lower() in self._curated
 
-    async def query(self, body: dict[str, Any]) -> dict[str, Any]:
+    async def query(self, body: dict[str, Any], *, asset_base: str) -> dict[str, Any]:
         """The Marketplace ``extensionquery`` answer for the curated extensions the filter selects."""
         wanted_ids: list[str] = []
         text = ""
@@ -173,7 +173,7 @@ class Gallery:
             chosen = [c for c in self._curated.values() if text in c.id or not text]
         extensions = []
         for ext in chosen[:page_size]:
-            rendered = await self._render(ext)
+            rendered = await self._render(ext, asset_base.rstrip("/"))
             if rendered is not None:
                 extensions.append(rendered)
         return {
@@ -190,12 +190,12 @@ class Gallery:
             ]
         }
 
-    async def _render(self, ext: CuratedExtension) -> dict[str, Any] | None:
+    async def _render(self, ext: CuratedExtension, asset_base: str) -> dict[str, Any] | None:
         latest = await self._upstream.latest(ext.id)
         if latest is None:
             return None
         version = ext.version or latest.version
-        base = f"{self._asset_base}/assets/{ext.publisher}/{ext.name}/{version}"
+        base = f"{asset_base}/assets/{ext.publisher}/{ext.name}/{version}"
         return {
             "extensionId": hashlib.sha1(ext.id.encode(), usedforsecurity=False).hexdigest()[:16],
             "extensionName": ext.name,
@@ -214,11 +214,22 @@ class Gallery:
                 {
                     "version": version,
                     "flags": "validated",
-                    "lastUpdated": "2026-01-01T00:00:00Z",
+                    "lastUpdated": latest.updated,
                     "assetUri": base,
                     "fallbackAssetUri": base,
-                    "files": [],
-                    "properties": [],
+                    "files": [
+                        {"assetType": kind, "source": f"{base}/{kind}"}
+                        for kind in (ASSET_VSIX, ASSET_MANIFEST, ASSET_DETAILS, ASSET_CHANGELOG)
+                    ],
+                    # the client decides compatibility from these, not from the package
+                    "properties": [
+                        {"key": "Microsoft.VisualStudio.Code.Engine", "value": latest.engine},
+                        {
+                            "key": "Microsoft.VisualStudio.Code.ExtensionDependencies",
+                            "value": ",".join(latest.dependencies),
+                        },
+                        {"key": "Microsoft.VisualStudio.Code.ExtensionPack", "value": ""},
+                    ],
                 }
             ],
             "statistics": [],
@@ -261,3 +272,26 @@ class Gallery:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             part = _read_zip_entry(archive, wanted[0])
         return (part, wanted[1]) if part is not None else None
+
+
+class DirectoryVsixStore:
+    """Packages on disk, one file per key. File names are the hash of the key, so a key can never name a path."""
+
+    def __init__(self, root: Path) -> None:
+        self._root = root
+        root.mkdir(parents=True, exist_ok=True)
+
+    def _path(self, key: str) -> Path:
+        return self._root / hashlib.sha256(key.encode()).hexdigest()
+
+    def get(self, key: str) -> bytes | None:
+        try:
+            return self._path(key).read_bytes()
+        except FileNotFoundError:
+            return None
+
+    def put(self, key: str, data: bytes) -> None:
+        target = self._path(key)
+        temporary = target.with_suffix(".part")
+        temporary.write_bytes(data)
+        temporary.replace(target)

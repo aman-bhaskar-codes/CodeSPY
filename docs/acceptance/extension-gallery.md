@@ -26,3 +26,19 @@ Question: does the VS Code server in this build install an extension from a gall
 - Not yet checked: installing through the workbench UI (the workbench's `extensionsGallery` is still `undefined`),
   the web-worker extension host under the page's Content-Security-Policy, Open VSX's own response format, and which
   GitHub extensions exist on Open VSX.
+
+## Proxy test (2026-12-10): a real install through CodeSPY's gallery
+`backend/app/services/extensions/gallery.py` and `backend/app/api/gallery_routes.py` (curated tier, off unless
+`CODESPY_GALLERY_ENABLED=1`; `CODESPY_GALLERY_KEY` opens the server's address). Run against real Open VSX:
+
+- `code-server-oss --install-extension esbenp.prettier-vscode` in a dev container, with `extensionsGallery` pointing at
+  `/api/v1/extensions/gallery-key/<key>`: **installed `esbenp.prettier-vscode@12.4.0`**; the package was fetched once and kept by hash.
+- `evil.thing` (not on the curated list): refused, never fetched.
+- What the client needs beyond the probe: a `files` list per version (the client builds its asset list from it, then fetches the
+  manifest first); the `Microsoft.VisualStudio.Code.Engine` property (without it the extension is called incompatible with
+  the server); Open VSX downloads redirect to `openvsx.eclipsecontent.org`, which the adapter follows and nothing else.
+- Server address: the server cannot send a cookie or header, so its address carries a secret key; the browser address needs a sign-in.
+
+Still open: pointing the server's `product.json` and the workbench's `extensionsGallery` at the proxy through the gateway (done by hand
+here), the web extension host under the page's Content-Security-Policy, installing from the Extensions view, the nightly smoke suite
+and version pins.

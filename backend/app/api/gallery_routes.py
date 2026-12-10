@@ -4,6 +4,7 @@
 ``serviceUrl`` of the server's and the workbench's ``extensionsGallery`` points here. Who may call it is the caller's decision
 (``authorize``); the routes never reach the upstream registry for anything outside the curated list."""
 
+import hmac
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -11,13 +12,41 @@ from app.services.extensions.gallery import Gallery, GalleryError
 from fastapi import FastAPI, HTTPException, Request, Response
 
 PREFIX = "/api/v1/extensions/gallery"
+KEYED_PREFIX = "/api/v1/extensions/gallery-key"
 MAX_QUERY_BYTES = 16 * 1024
 
 
 def register_gallery_routes(
-    app: FastAPI, gallery: Gallery, *, authorize: Callable[[Request], Awaitable[None]]
+    app: FastAPI,
+    gallery: Gallery,
+    *,
+    authorize: Callable[[Request], Awaitable[None]],
+    key: str | None = None,
 ) -> None:
-    @app.post(f"{PREFIX}/extensionquery")
+    """The gallery for signed-in browsers at ``PREFIX``, and, when ``key`` is given, for the dev container's server at
+    ``PREFIX-key/{key}``: the server cannot send a cookie or a header, so the secret is part of the address. Both serve the
+    same read-only curated answers."""
+    _register(app, gallery, PREFIX, authorize)
+    if key is not None:
+        if len(key) < 24:
+            raise ValueError("the gallery key must be at least 24 characters")
+
+        async def authorize_key(request: Request) -> None:
+            given = str(request.path_params.get("key", ""))
+            if not hmac.compare_digest(given.encode(), key.encode()):
+                raise HTTPException(404, "not found")
+
+        _register(app, gallery, KEYED_PREFIX + "/{key}", authorize_key)
+
+
+def _base(request: Request, prefix: str) -> str:
+    return str(request.base_url).rstrip("/") + prefix.format(**request.path_params)
+
+
+def _register(
+    app: FastAPI, gallery: Gallery, prefix: str, authorize: Callable[[Request], Awaitable[None]]
+) -> None:
+    @app.post(f"{prefix}/extensionquery")
     async def extension_query(request: Request) -> dict[str, Any]:
         await authorize(request)
         raw = await request.body()
@@ -30,18 +59,18 @@ def register_gallery_routes(
         if not isinstance(body, dict):
             raise HTTPException(400, "not an object")
         try:
-            return await gallery.query(body)
+            return await gallery.query(body, asset_base=_base(request, prefix))
         except (ValueError, TypeError, AttributeError):
             raise HTTPException(400, "unreadable query") from None
         except GalleryError:
             raise HTTPException(502, "the extension registry is unavailable") from None
 
-    @app.get(f"{PREFIX}/control")
+    @app.get(f"{prefix}/control")
     async def control(request: Request) -> dict[str, Any]:
         await authorize(request)
         return {}  # no extension is malicious or deprecated as far as this gallery knows
 
-    @app.get(PREFIX + "/assets/{publisher}/{name}/{version}/{asset_type}")
+    @app.get(prefix + "/assets/{publisher}/{name}/{version}/{asset_type}")
     async def asset(
         request: Request, publisher: str, name: str, version: str, asset_type: str
     ) -> Response:

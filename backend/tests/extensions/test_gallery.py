@@ -55,25 +55,27 @@ class FakeUpstream:
 
 def make(curated=None, packages=None):
     upstream = FakeUpstream(
-        packages or {"acme.tool": (UpstreamVersion("1.2.3", "Tool", "does things", True), vsix())}
+        packages
+        or {
+            "acme.tool": (UpstreamVersion("1.2.3", "Tool", "does things", True, "^1.100.0"), vsix())
+        }
     )
     gallery = Gallery(
         curated or (CuratedExtension("acme.tool"),),
         upstream,
         MemoryVsixStore(),
-        asset_base="http://x/api/v1/extensions/gallery",
     )
     return gallery, upstream
 
 
-def client(gallery, allow=True):
+def client(gallery, allow=True, key=None):
     app = FastAPI()
 
     async def authorize(request: Request) -> None:
         if not allow:
             raise HTTPException(401, "sign in")
 
-    register_gallery_routes(app, gallery, authorize=authorize)
+    register_gallery_routes(app, gallery, authorize=authorize, key=key)
     return TestClient(app)
 
 
@@ -95,10 +97,18 @@ def test_a_curated_extension_is_answered_with_asset_links_the_server_follows():
     assert ext["publisher"]["publisherName"] == "acme" and ext["extensionName"] == "tool"
     assert (
         version["assetUri"]
-        == "http://x/api/v1/extensions/gallery/assets/acme/tool/1.2.3"
+        == "http://testserver/api/v1/extensions/gallery/assets/acme/tool/1.2.3"
         == version["fallbackAssetUri"]
     )
     assert body["results"][0]["resultMetadata"][0]["metadataItems"][0]["count"] == 1
+    sources = {f["assetType"]: f["source"] for f in version["files"]}
+    assert (
+        sources[ASSET_MANIFEST] == version["assetUri"] + "/" + ASSET_MANIFEST
+    )  # the client lists assets from here
+    props = {p["key"]: p["value"] for p in version["properties"]}
+    assert (
+        props["Microsoft.VisualStudio.Code.Engine"] == "^1.100.0"
+    )  # without it the client calls the extension incompatible
 
 
 def test_an_extension_that_is_not_on_the_list_is_not_found_by_name_search_or_download():
@@ -216,3 +226,59 @@ async def test_open_vsx_is_asked_only_on_its_own_host_and_never_for_a_foreign_do
     with pytest.raises(GalleryError, match="own host"):
         await upstream.fetch("acme.evil", "1.0.0")
     assert all("attacker.example" not in url for url in seen)
+
+
+def test_the_servers_address_carries_a_secret_and_hands_out_links_under_that_same_address():
+    key = "k" * 32
+    http = client(make()[0], allow=False, key=key)
+    base = f"/api/v1/extensions/gallery-key/{key}"
+    body = http.post(f"{base}/extensionquery", json=QUERY).json()
+    assert (
+        body["results"][0]["extensions"][0]["versions"][0]["assetUri"]
+        == f"http://testserver{base}/assets/acme/tool/1.2.3"
+    )
+    assert http.get(f"{base}/assets/acme/tool/1.2.3/{ASSET_VSIX}").status_code == 200
+    wrong = "/api/v1/extensions/gallery-key/" + "x" * 32
+    assert http.post(f"{wrong}/extensionquery", json=QUERY).status_code == 404
+    assert (
+        http.get(f"{PREFIX}/control").status_code == 401
+    )  # the browser address still needs a sign-in
+    with pytest.raises(ValueError, match="at least 24"):
+        client(make()[0], key="short")
+
+
+def test_packages_on_disk_are_found_by_key_and_a_hostile_key_cannot_name_a_path(tmp_path):
+    from app.services.extensions.gallery import DirectoryVsixStore
+
+    store = DirectoryVsixStore(tmp_path / "g")
+    store.put("sha256/abc", b"data")
+    assert store.get("sha256/abc") == b"data" and store.get("sha256/zzz") is None
+    store.put("index/../../escape@1", b"x")
+    assert not (tmp_path / "escape@1").exists() and len(list((tmp_path / "g").iterdir())) == 2
+
+
+async def test_a_download_redirect_is_followed_only_to_the_registrys_content_host():
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/api/acme/tool/1.2.3":
+            return httpx.Response(
+                200, json={"files": {"download": "https://open-vsx.org/f/a.vsix"}}
+            )
+        if path == "/f/a.vsix":
+            return httpx.Response(
+                302, headers={"location": "https://openvsx.eclipsecontent.org/a.vsix"}
+            )
+        if request.url.host == "openvsx.eclipsecontent.org":
+            return httpx.Response(200, content=vsix())
+        if path == "/api/acme/evil/1.0.0":
+            return httpx.Response(
+                200, json={"files": {"download": "https://open-vsx.org/f/b.vsix"}}
+            )
+        if path == "/f/b.vsix":
+            return httpx.Response(302, headers={"location": "https://attacker.example/b.vsix"})
+        return httpx.Response(404)
+
+    upstream = OpenVsxUpstream(httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    assert await upstream.fetch("acme.tool", "1.2.3") == vsix()
+    with pytest.raises(GalleryError, match="not the registry's own"):
+        await upstream.fetch("acme.evil", "1.0.0")
