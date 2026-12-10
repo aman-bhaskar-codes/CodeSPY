@@ -1,0 +1,185 @@
+"""Evidence-first facts about a native binary; every fact cites a byte region (ADR 0017).
+
+``SourceRangeV1`` is UTF-8 and line based, so binaries get their own provenance: a byte region in
+the file, optionally with the virtual address and the section it lies in. Nothing here carries
+raw sample bytes; strings are redacted and hashed.
+"""
+
+from typing import Literal, Self
+from uuid import UUID
+
+from pydantic import Field, model_validator
+
+from app.contracts.structure import Hash, StructuralCoverageV1
+from app.domain.canonical_json import semantic_digest
+from app.domain.scope import Contract
+
+BINARY_FACTS_SCHEMA = 1
+MAX_BINARY_FACTS = 20000
+MAX_DISASSEMBLY_WINDOWS = 64
+MAX_STRING_CHARS = 256
+BinaryFormat = Literal["elf", "pe", "macho"]
+Architecture = Literal["x86", "x86_64", "arm", "arm64", "mips", "riscv", "other"]
+
+
+class ByteRegionV1(Contract):
+    """A span of the file: ``file_offset`` to ``file_offset + length``, in bytes."""
+
+    file_offset: int = Field(ge=0, le=2**40)
+    length: int = Field(ge=0, le=2**32)
+    virtual_address: int | None = Field(default=None, ge=0, le=2**64 - 1)
+    #: Index into ``BinaryFileFactsV1.sections`` of the section it lies in; none for headers.
+    section: int | None = Field(default=None, ge=0, le=65535)
+
+
+class SectionFactV1(Contract):
+    name: str = Field(max_length=64)
+    region: ByteRegionV1
+    flags: tuple[Literal["read", "write", "execute", "code", "data", "bss"], ...] = Field(
+        default=(), max_length=6
+    )
+    #: Size in memory; larger than the file region for zero-filled data.
+    virtual_size: int = Field(ge=0, le=2**40)
+    entropy: float | None = Field(default=None, ge=0.0, le=8.0)
+
+
+class BinarySymbolV1(Contract):
+    name: str = Field(max_length=512)
+    kind: Literal["function", "object", "section", "file", "other"]
+    address: int = Field(ge=0, le=2**64 - 1)
+    size: int = Field(default=0, ge=0, le=2**40)
+    binding: Literal["local", "global", "weak", "other"] = "other"
+    region: ByteRegionV1 | None = None
+
+
+class BinaryImportV1(Contract):
+    library: str | None = Field(default=None, max_length=256)
+    name: str = Field(max_length=512)
+    ordinal: int | None = Field(default=None, ge=0, le=65535)
+    region: ByteRegionV1 | None = None
+
+
+class BinaryExportV1(Contract):
+    name: str = Field(max_length=512)
+    address: int = Field(ge=0, le=2**64 - 1)
+    region: ByteRegionV1 | None = None
+
+
+class BinaryStringV1(Contract):
+    """A string in the file: only redacted, truncated text and the original's hash are kept."""
+
+    encoding: Literal["ascii", "utf8", "utf16le", "utf16be"]
+    text: str = Field(max_length=MAX_STRING_CHARS)
+    #: SHA-256 of the original, unredacted, untruncated bytes of the string.
+    sha256: Hash
+    redacted: bool = False
+    truncated: bool = False
+    region: ByteRegionV1
+
+
+class EntryPointV1(Contract):
+    kind: Literal["entry", "init", "fini", "tls_callback", "main"]
+    address: int = Field(ge=0, le=2**64 - 1)
+    region: ByteRegionV1 | None = None
+
+
+class PackerIndicatorV1(Contract):
+    kind: Literal[
+        "high_entropy_section",
+        "known_packer_section_name",
+        "few_imports",
+        "entry_outside_code",
+        "writable_executable_section",
+        "overlay_data",
+    ]
+    detail: str = Field(max_length=256)
+    section: int | None = Field(default=None, ge=0, le=65535)
+    region: ByteRegionV1 | None = None
+
+
+class InstructionV1(Contract):
+    address: int = Field(ge=0, le=2**64 - 1)
+    size: int = Field(ge=1, le=16)
+    mnemonic: str = Field(min_length=1, max_length=32)
+    operands: str = Field(default="", max_length=256)
+
+
+class DisassemblyWindowV1(Contract):
+    """Instructions decoded from one region, such as the entry point or an exported function."""
+
+    label: str = Field(max_length=256)
+    region: ByteRegionV1
+    architecture: Architecture
+    instructions: tuple[InstructionV1, ...] = Field(max_length=4096)
+
+
+class BinaryDiagnosticV1(Contract):
+    code: Literal[
+        "malformed_header",
+        "truncated_file",
+        "unsupported_feature",
+        "fact_capacity",
+        "parse_budget_exceeded",
+        "stripped",
+        "packed",
+    ]
+    message: str = Field(max_length=256)
+    region: ByteRegionV1 | None = None
+
+
+class BinaryFileFactsV1(Contract):
+    schema_version: Literal[1] = 1
+    file_id: UUID
+    path: str = Field(min_length=1, max_length=1024)
+    sha256: Hash
+    size: int = Field(ge=0, le=2**40)
+    format: BinaryFormat
+    architecture: Architecture
+    bits: Literal[32, 64]
+    little_endian: bool
+    toolchain: str = Field(min_length=1, max_length=128)
+    status: Literal["parsed", "partial"]
+    sections: tuple[SectionFactV1, ...] = Field(default=(), max_length=1024)
+    symbols: tuple[BinarySymbolV1, ...] = Field(default=(), max_length=MAX_BINARY_FACTS)
+    imports: tuple[BinaryImportV1, ...] = Field(default=(), max_length=MAX_BINARY_FACTS)
+    exports: tuple[BinaryExportV1, ...] = Field(default=(), max_length=MAX_BINARY_FACTS)
+    strings: tuple[BinaryStringV1, ...] = Field(default=(), max_length=MAX_BINARY_FACTS)
+    entry_points: tuple[EntryPointV1, ...] = Field(default=(), max_length=64)
+    packer_indicators: tuple[PackerIndicatorV1, ...] = Field(default=(), max_length=64)
+    disassembly: tuple[DisassemblyWindowV1, ...] = Field(
+        default=(), max_length=MAX_DISASSEMBLY_WINDOWS
+    )
+    diagnostics: tuple[BinaryDiagnosticV1, ...] = Field(default=(), max_length=64)
+
+    @model_validator(mode="after")
+    def coherent(self) -> Self:
+        if self.status == "parsed" and any(d.code in _PARTIAL_CODES for d in self.diagnostics):
+            raise ValueError("a file with parse problems cannot be marked parsed")
+        return self
+
+    def facts_sha256(self) -> str:
+        return semantic_digest(self.model_dump(mode="json"))
+
+
+_PARTIAL_CODES = frozenset(
+    {"malformed_header", "truncated_file", "parse_budget_exceeded", "fact_capacity"}
+)
+
+
+class BinaryDraftV1(Contract):
+    """Container output, validated again by the broker against the original archive."""
+
+    schema_version: Literal[1] = 1
+    request_nonce: str = Field(min_length=1, max_length=128)
+    config_hash: Hash
+    toolchain_hash: Hash
+    archive_sha256: Hash
+    policy_hash: Hash
+    files: tuple[BinaryFileFactsV1, ...] = Field(default=(), max_length=100)
+    coverage: StructuralCoverageV1
+
+    @model_validator(mode="after")
+    def unique_files(self) -> Self:
+        if len({f.file_id for f in self.files}) != len(self.files):
+            raise ValueError("duplicate file facts")
+        return self
