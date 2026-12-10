@@ -59,7 +59,8 @@ def parts(cfg, **ports):
             },
             "TOOLCHAIN_HASH",
         ),
-        ({"worker_operations": "scan", "admission_image": IMAGE}, "not composed"),
+        ({"worker_operations": "scan", "admission_image": IMAGE}, "CODESPY_SCAN_INPUTS_FILE"),
+        ({"worker_operations": "embed", "admission_image": IMAGE}, "CODESPY_WORKER_OPERATIONS"),
         ({"worker_operations": "", "admission_image": IMAGE}, "CODESPY_WORKER_OPERATIONS"),
     ],
 )

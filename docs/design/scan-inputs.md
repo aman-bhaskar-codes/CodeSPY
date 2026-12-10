@@ -1,6 +1,6 @@
 # Scan inputs in the worker and API: design
 
-Status: proposed, not implemented. Nothing here changes code.
+Status: implemented with the owner's choices (advisory bundle from an optional file, native-only without it; loader before the image build). One change from the first draft: the API starts no containers, so the manifest is read from the image once by `python -m app.scanners.inputs --image sha256:... --out scan-inputs.json` (run where Docker exists); both processes load that file and the worker re-proves it against the image at startup.
 
 ## What a scan needs today
 `LocalScanCapabilities` (`backend/app/services/scan_capabilities.py`) is the one place a scan gets its inputs. It already exists and is tested (`test_scan_native.py`, `test_scan_capabilities.py`); only the production wiring is missing. Its inputs:

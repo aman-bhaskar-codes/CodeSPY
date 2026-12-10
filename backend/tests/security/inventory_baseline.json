@@ -26,6 +26,7 @@
     "app/scanners/dependency_adapter.py": 1,
     "app/scanners/dependency_worker.py": 1,
     "app/scanners/entrypoint.py": 2,
+    "app/scanners/inputs.py": 3,
     "app/scanners/ownership.py": 5,
     "app/scanners/runtime.py": 2,
     "app/scanners/source.py": 1,
@@ -46,7 +47,7 @@
     "app/source_read/adapter.py": 3,
     "app/source_read/entrypoint.py": 1,
     "app/source_read/extract.py": 1,
-    "app/worker_main.py": 1,
+    "app/worker_main.py": 3,
     "app/workers/operations/index_snapshot.py": 2
   },
   "model_call_sites": [

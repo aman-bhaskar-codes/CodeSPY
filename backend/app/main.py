@@ -29,6 +29,8 @@ from app.core.database_config import DatabaseSettings
 from app.db.session import build_engine, build_session_factory
 from app.observability import configure_logging
 from app.ports.object_store import ObjectStore
+from app.scanners.inputs import MetadataScanCapabilities, load_bundle, load_inputs
+from app.scanners.inputs import scan_defaults as scan_defaults_for
 from app.settings import ServiceSettings, SettingsError
 
 ADMISSION_POLICIES = {
@@ -81,7 +83,19 @@ def build_app(settings: ServiceSettings, database: DatabaseSettings) -> FastAPI:
         origin=settings.origin,
         rate_limit=settings.rate_limit,
     )
+    scan_capabilities = scan_defaults = None
+    if settings.scan_inputs_file is not None:
+        inputs = load_inputs(settings.scan_inputs_file)
+        bundle = (
+            load_bundle(settings.advisory_bundle_file)
+            if settings.advisory_bundle_file is not None
+            else None
+        )
+        scan_capabilities = MetadataScanCapabilities(inputs, bundle)
+        scan_defaults = scan_defaults_for(inputs, bundle)
     ports = ApplicationPorts(
+        scan_capabilities=scan_capabilities,
+        scan_defaults=scan_defaults,
         factory=factory,
         store=build_object_store(settings),
         readiness=readiness(factory),

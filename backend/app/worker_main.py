@@ -8,8 +8,9 @@ It uses the database role in ``DATABASE_URL`` (give the worker its own role, not
 ``analysis`` (structural, AST-facts and binary/bundle-facts jobs in the analysis container),
 ``investigation`` and/or ``index``. Naming
 an operation makes its settings mandatory and a startup check proves its sandbox image before any
-job is taken. ``index`` runs the offline lexical index builder and source reader containers. Scans
-and embeddings are not composed here yet, and the startup log says so.
+job is taken. ``index`` runs the offline lexical index builder and source reader containers;
+``scan`` runs the pinned scanner image named by the inputs file (``app.scanners.inputs``).
+Embeddings are not composed here yet, and the startup log says so.
 """
 
 import asyncio
@@ -20,6 +21,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from typing import Any, NamedTuple
+from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -34,11 +36,14 @@ from app.indexing.docker import IndexDockerController
 from app.main import build_object_store, build_queue
 from app.observability import configure_logging
 from app.scanners.docker import DockerController
+from app.scanners.inputs import ScanInputsError, load_bundle, load_inputs, read_image_manifest
 from app.scanners.ownership import ScannerOwnership
 from app.services.ast_finalization import AstFactsFinalizer
 from app.services.binary_finalization import BinaryFactsFinalizer
 from app.services.index_publication import IndexFinalizer
 from app.services.model_continuations import ContinuationCipher
+from app.services.scan_capabilities import LocalScanCapabilities
+from app.services.scan_publication import FindingFinalizer
 from app.services.structural_finalization import StructuralFinalizer
 from app.settings import ServiceSettings, SettingsError
 from app.source_read.adapter import DockerSourceReader
@@ -50,12 +55,22 @@ from app.workers.operations.analyze_structure import StructuralAnalysisOperation
 from app.workers.operations.ast_facts import AstFactsOperation, ProfileDispatchOperation
 from app.workers.operations.binary_facts import BinaryFactsOperation
 from app.workers.operations.index_snapshot import IndexOperation
+from app.workers.operations.scan_snapshot import ScanOperation
 from app.workers.recovery import RecoveryWorker
 from app.workers.retention import RetentionWorker
 from app.workers.runtime import WorkerRuntime
 
 Tick = Callable[[], Awaitable[int]]
 logger = logging.getLogger("codespy.worker")
+
+#: The scanner image's fixed entrypoint (infra/scanner/Dockerfile); the image must still report it.
+SCANNER_ENTRYPOINT = (
+    "python",
+    "-m",
+    "app.scanners.entrypoint",
+    "--runtime",
+    "/opt/codespy/runtime.json",
+)
 
 
 def _owner(root: Path, image: str) -> ScannerOwnership:
@@ -91,6 +106,41 @@ def _docker_index(settings: ServiceSettings, store: Any) -> tuple[Any, Any, Path
     return builder, reader, verified.resolve()
 
 
+def _scan_parts(settings: ServiceSettings, store: Any, controller: Any) -> tuple[Any, Any, Any]:
+    """Scan capabilities from the inputs file; each scan gets a fresh owned directory."""
+    assert settings.scan_inputs_file is not None
+    inputs = load_inputs(settings.scan_inputs_file)
+    bundle = (
+        load_bundle(settings.advisory_bundle_file)
+        if settings.advisory_bundle_file is not None
+        else None
+    )
+    root = settings.sandbox_root.absolute() / "scan"
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if controller is None:
+        config = settings.sandbox_root.absolute() / "scan-docker-config"
+        shutil.rmtree(config, ignore_errors=True)  # Docker CLI scratch; must start empty
+        controller = DockerController(settings.docker_executable, settings.docker_socket, config)
+    recovered = tuple(
+        ScannerOwnership.restore(d, inputs.image)
+        for d in sorted(root.iterdir())
+        if (d / "ownership.json").exists()
+    )
+    catalog = inputs.catalog()
+    capabilities = LocalScanCapabilities(
+        inputs.manifest,
+        inputs.image,
+        {catalog.semantic_hash(): catalog},
+        {bundle.digest(): bundle} if bundle is not None else {},
+        store,
+        controller,
+        lambda: ScannerOwnership.create(root / uuid4().hex, inputs.image),
+        SCANNER_ENTRYPOINT,
+        recovery_owners=recovered,
+    )
+    return capabilities, inputs, controller
+
+
 class WorkerParts(NamedTuple):
     runtime: WorkerRuntime
     recovery: Tick
@@ -108,6 +158,7 @@ def build_worker(
     runner: Any = None,
     analysis_runner: Any = None,
     model_runtime: Any = None,
+    scan_controller: Any = None,
     index_builder: Any = None,
     source_reader: Any = None,
 ) -> WorkerParts:
@@ -141,6 +192,13 @@ def build_worker(
                 factory, store, BinaryFactsFinalizer(factory, store), analysis_runner
             ),
         )
+    scan = None
+    scan_capabilities = scan_inputs = None
+    if "scan" in operations:
+        scan_capabilities, scan_inputs, scan_controller = _scan_parts(
+            settings, store, scan_controller
+        )
+        scan = ScanOperation(factory, store, scan_capabilities, FindingFinalizer(factory))
     index = None
     if "index" in operations:
         verified = settings.sandbox_root.absolute() / "index-inputs"
@@ -168,6 +226,7 @@ def build_worker(
         store=store,
         admission=StoredAdmissionProcessor(factory, store, runner),
         structural=structural,
+        scan=scan,
         index=index,
         model_runtime=model_runtime if "investigation" in operations else None,
     )
@@ -186,6 +245,15 @@ def build_worker(
             if await analysis_runner.readiness() != settings.analysis_toolchain_hash:
                 raise AnalysisProcessError("analysis_unavailable")
             await analysis_runner.cleanup_pending()
+        if "scan" in operations:
+            assert scan_inputs is not None and scan_capabilities is not None
+            root = settings.sandbox_root.absolute()
+            if await scan_controller.image_entrypoint(scan_inputs.image) != SCANNER_ENTRYPOINT:
+                raise ScanInputsError("the scanner image reports another entrypoint")
+            probe = ScannerOwnership.create(root / "scan-probe" / uuid4().hex, scan_inputs.image)
+            if await read_image_manifest(scan_controller, probe) != scan_inputs.manifest:
+                raise ScanInputsError("the scanner image's runtime differs from the inputs file")
+            await scan_capabilities.recover_owned()
         if "index" in operations:
             await source_reader.recover_owned()
             await index_builder.recover_owned()
@@ -268,7 +336,7 @@ async def run(parts: WorkerParts, settings: ServiceSettings, stop: asyncio.Event
         "worker starting",
         extra={"operations": sorted(settings.operations())},
     )
-    logger.info("scan and embedding jobs are not run by this worker")
+    logger.info("embedding jobs are not run by this worker")
     await parts.runtime.run(
         stop, parts.recovery, parts.cleanup, memory_maintenance=parts.maintenance
     )

@@ -51,6 +51,10 @@ class ServiceSettings(BaseSettings):
     index_image: str | None = None
     index_runtime_source_sha256: str | None = None
     source_reader_image: str | None = None
+    #: Worker ``scan`` and API scan configuration: the file ``python -m app.scanners.inputs`` wrote
+    #: (pinned scanner image and its runtime manifest) and an optional offline advisory bundle.
+    scan_inputs_file: Path | None = None
+    advisory_bundle_file: Path | None = None
     docker_executable: Path = Path("/usr/local/bin/docker")
     docker_socket: Path = Path("/var/run/docker.sock")
     #: Worker only, for ``investigation``: model runtime settings (JSON of ``ModelRuntimeSettings``)
@@ -99,11 +103,11 @@ class ServiceSettings(BaseSettings):
     def operations(self) -> frozenset[str]:
         """The worker's operations; naming one makes its settings mandatory."""
         names = frozenset(n.strip() for n in self.worker_operations.split(",") if n.strip())
-        unknown = names - {"admission", "analysis", "investigation", "index"}
+        unknown = names - {"admission", "analysis", "investigation", "index", "scan"}
         if unknown or not names:
             raise SettingsError(
-                "CODESPY_WORKER_OPERATIONS must list admission, analysis, investigation and/or "
-                "index (scan is not composed in the worker yet)"
+                "CODESPY_WORKER_OPERATIONS must list admission, analysis, investigation, index "
+                "and/or scan"
             )
         if "admission" in names and not self.admission_image:
             raise SettingsError("CODESPY_ADMISSION_IMAGE (a sha256:... image ID) is required")
@@ -115,6 +119,8 @@ class ServiceSettings(BaseSettings):
                 raise SettingsError(
                     "CODESPY_ANALYSIS_TOOLCHAIN_HASH must be 64 lowercase hex characters"
                 )
+        if "scan" in names and self.scan_inputs_file is None:
+            raise SettingsError("CODESPY_SCAN_INPUTS_FILE is required for scan")
         if "index" in names:
             for value, setting in (
                 (self.index_image, "CODESPY_INDEX_IMAGE"),
