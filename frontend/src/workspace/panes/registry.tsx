@@ -3,6 +3,7 @@ import type { WorkspaceDestination } from "../WorkspaceShell";
 import { WorkspacePane } from "../WorkspaceShell";
 import type { WorkspaceController } from "../useWorkspaceController";
 import { useWorkspace } from "../workspaceContext";
+import { BinaryPane } from "./BinaryPane";
 import { FindingsPane } from "./FindingsPane";
 import { IntakePane } from "./IntakePane";
 import { InventoryPane } from "./InventoryPane";
@@ -81,6 +82,14 @@ export const PANES: readonly PaneDefinition[] = [
     Component: StructuralPane,
     visible: hasSnapshot,
     destination: { label: "Structure", enabled: selected },
+  },
+  {
+    key: "binary",
+    paneId: "binary-title",
+    scope: "snapshot",
+    Component: BinaryPane,
+    visible: hasSnapshot,
+    destination: { label: "Binary analysis", enabled: selected },
   },
   {
     key: "findings",

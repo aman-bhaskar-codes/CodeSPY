@@ -93,6 +93,11 @@ const icons = {
 };
 const WorkspaceView = createContext("workspace-home");
 
+/** The id of the view the person has open (a pane id, or "workspace-home"). */
+export function useActiveView(): string {
+  return useContext(WorkspaceView);
+}
+
 export function WorkspacePane({
   id,
   children,

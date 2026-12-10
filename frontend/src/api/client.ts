@@ -17,7 +17,14 @@ import type {
   ArchitectureTemplatesV1,
   RuleCheckV1,
   RepositoryReportV1,
+  BinarySnapshotSummaryV1,
+  BinaryFilePageV1,
+  BinaryFileOverviewV1,
+  BinaryPartPageV1,
+  BinaryReportMarkdownV1,
 } from "./generated/types.gen";
+
+export type BinaryPart = BinaryPartPageV1["part"];
 
 export type ArchitectureRuleSet = {
   schema_version?: 1;
@@ -89,7 +96,56 @@ export async function request<T>(
 const reportsPath = (repoId: string, snapshotId: string) =>
   `/repositories/${repoId}/snapshots/${snapshotId}/architecture-reports`;
 
+const binaryPath = (repoId: string, snapshotId: string) =>
+  `/repositories/${repoId}/snapshots/${snapshotId}/binary-facts`;
+
+async function orNull<T>(value: Promise<T>): Promise<T | null> {
+  try {
+    return await value;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
 export const api = {
+  binarySummary: (repoId: string, snapshotId: string) =>
+    orNull(request<BinarySnapshotSummaryV1>(binaryPath(repoId, snapshotId))),
+  binaryFiles: (repoId: string, snapshotId: string, after?: string) =>
+    request<BinaryFilePageV1>(
+      `${binaryPath(repoId, snapshotId)}/files?limit=100${
+        after ? `&after=${encodeURIComponent(after)}` : ""
+      }`,
+    ),
+  binaryOverview: (repoId: string, snapshotId: string, fileId: string) =>
+    request<BinaryFileOverviewV1>(
+      `${binaryPath(repoId, snapshotId)}/files/${fileId}`,
+    ),
+  binaryPart: (
+    repoId: string,
+    snapshotId: string,
+    fileId: string,
+    part: BinaryPart,
+    offset: number,
+  ) =>
+    request<BinaryPartPageV1>(
+      `${binaryPath(repoId, snapshotId)}/files/${fileId}/${part}?offset=${offset}&limit=100`,
+    ),
+  binaryReportMarkdown: (repoId: string, snapshotId: string) =>
+    request<BinaryReportMarkdownV1>(
+      `${binaryPath(repoId, snapshotId)}/report/markdown`,
+    ),
+  binaryAnalyze: (
+    repoId: string,
+    snapshotId: string,
+    csrf: string,
+    key?: string,
+  ) =>
+    request<AnalysisAcceptedV1>(`/repositories/${repoId}/binary-facts`, {
+      method: "POST",
+      headers: mutationHeaders(csrf, key),
+      body: JSON.stringify({ snapshot_id: snapshotId, include_prefixes: [] }),
+    }),
   architectureStatus: (repoId: string, snapshotId: string) =>
     request<ArchitectureShardsV1>(`${reportsPath(repoId, snapshotId)}/prepare`),
   architecturePrepare: (repoId: string, snapshotId: string, csrf: string) =>

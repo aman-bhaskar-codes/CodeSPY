@@ -23,4 +23,5 @@ Status at R5 (2026-12-10). Local commits only.
 - The upload API defaults to admission policy V1, so binaries are not accepted in the product until that is chosen.
 - Hardening flags are unknown, not "no". Mach-O fixtures lack an entry command, so no disassembly window for them. Fat Mach-O describes slice 0 only.
 - No corpus floors yet: only hand-built fixtures, no real-world binaries (a decision for the owner, since it means downloading samples).
-- JS bundles (R8), UI (R6) and agent tools (R7) are not started.
+- R6 (UI) is minimal: a "Binary analysis" view (opened from the activity bar, requests nothing until opened) with the file picker, per-part tables (sections, imports, exports, redacted strings, disassembly windows, packing, diagnostics) with "Load more", byte regions in hex, and the Markdown report. Verified by `frontend/src/features/binary/BinaryWorkbench.test.tsx` (5) and the full vitest run (450). **Not done:** a hex viewer (needs a byte-range endpoint serving redacted representations only), virtualised lists (`@tanstack/react-virtual` is not installed; a new dependency needs your go-ahead), the Monaco-based views, axe and Playwright checks, and a screenshot check in a browser.
+- JS bundles (R8) and agent tools (R7) are not started.
