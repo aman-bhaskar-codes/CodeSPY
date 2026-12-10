@@ -8,11 +8,9 @@ Status 2026-12-10. Local commit only; nothing pushed, so the workflow has not ru
 - **Duplicate files removed** (`git rm`): `backend/app/db/guard 2.py`, `backend/app/db/session 2.py`, `infra/searxng/settings 2.yml`. All three were tracked, byte-identical to their originals (checked with `diff`) and referenced by nothing.
 - **`publication.py`:** the two f-string `SET LOCAL` statements now use `set_config(name, value, true)` with bound values (the values were already range-checked integers, so this was hardening, not a live injection). Security baseline updated; the publication path still passes on PostgreSQL 16 (binary facts and index publication tests).
 
-## Findings the owner must decide
-`npm audit --omit=dev` on `frontend` reports 84 vulnerabilities (1 low, 76 moderate, 4 high, 3 critical). Critical and high:
-- `@hey-api/openapi-ts` (direct; critical) and its `@hey-api/shared` and `cross-spawn` (critical): the SDK generator. The suggested fix is a downgrade to 0.90.10. It is used at build time (`npm run codegen:api`), so it may be a dev tool listed as a runtime dependency.
-- `react-router-dom` / `react-router` (high; prototype pollution, fix 7.18.7), `markdown-it` (high; fix 14.3.3), `dompurify` (high; reached through `@codingame/monaco-vscode-api`).
-I did not upgrade anything: these are changes with behavior risk and need a decision (and a test pass) of their own.
+## Findings and what was done (2026-12-10)
+`npm audit --omit=dev` on `frontend` first reported 84 vulnerabilities (1 low, 76 moderate, 4 high, 3 critical). Upgraded, pinned exactly: `react-router-dom` 7.18.4 to 7.18.7, `markdown-it` 14.1.0 to 14.3.3 (stays on major 14), `dompurify` 3.4.17 to 3.5.1. `@hey-api/client-fetch` moved to devDependencies: nothing imports it at run time (the generated SDK has its own `client`), it is only named in the `codegen:api` command, and its peer on the code generator was what put the generator's critical findings into the production audit. The generator (`@hey-api/openapi-ts` 0.99.0) is unchanged and still dev-only; regenerating the SDK produced no diff.
+Result: production audit now shows 5 low findings, 0 moderate, high or critical. Typecheck, eslint, the production build and all 455 frontend tests pass. A full `npm audit` (including dev tools) still lists the generator's critical findings, which affect only the machine that runs codegen.
 
 ## Not done
 - The Python audit and SBOM steps were not run (the tools were not downloaded here); `uv export` of the set does work. The Node SBOM command was run only on `frontend`.
