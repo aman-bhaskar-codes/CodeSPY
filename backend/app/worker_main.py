@@ -5,17 +5,20 @@ environment and runs until SIGTERM or SIGINT, then stops its loops and closes th
 It uses the database role in ``DATABASE_URL`` (give the worker its own role, not the API's).
 
 ``CODESPY_WORKER_OPERATIONS`` chooses what it consumes: ``admission`` (the default) and/or
-``analysis`` (structural, AST-facts and binary/bundle-facts jobs in the analysis container). Naming
+``analysis`` (structural, AST-facts and binary/bundle-facts jobs in the analysis container),
+``investigation`` and/or ``index``. Naming
 an operation makes its settings mandatory and a startup check proves its sandbox image before any
-job is taken. Scans, indexing, embeddings and investigations are not composed here yet, and the
-startup log says so.
+job is taken. ``index`` runs the offline lexical index builder and source reader containers. Scans
+and embeddings are not composed here yet, and the startup log says so.
 """
 
 import asyncio
 import logging
+import shutil
 import signal
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
+from pathlib import Path
 from typing import Any, NamedTuple
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -26,13 +29,19 @@ from app.core.bedrock_runtime import build_bedrock_wiring
 from app.core.database_config import DatabaseSettings
 from app.core.model_config import ModelRuntimeSettings, build_model_runtime
 from app.db.session import build_engine, build_session_factory
+from app.indexing.adapter import DockerIndexBuilder
+from app.indexing.docker import IndexDockerController
 from app.main import build_object_store, build_queue
 from app.observability import configure_logging
+from app.scanners.docker import DockerController
+from app.scanners.ownership import ScannerOwnership
 from app.services.ast_finalization import AstFactsFinalizer
 from app.services.binary_finalization import BinaryFactsFinalizer
+from app.services.index_publication import IndexFinalizer
 from app.services.model_continuations import ContinuationCipher
 from app.services.structural_finalization import StructuralFinalizer
 from app.settings import ServiceSettings, SettingsError
+from app.source_read.adapter import DockerSourceReader
 from app.workers.cleanup import CleanupWorker
 from app.workers.composition import build_worker_runtime
 from app.workers.memory_maintenance import MemoryMaintenanceWorker
@@ -40,12 +49,46 @@ from app.workers.operations.admit_source import StoredAdmissionProcessor
 from app.workers.operations.analyze_structure import StructuralAnalysisOperation
 from app.workers.operations.ast_facts import AstFactsOperation, ProfileDispatchOperation
 from app.workers.operations.binary_facts import BinaryFactsOperation
+from app.workers.operations.index_snapshot import IndexOperation
 from app.workers.recovery import RecoveryWorker
 from app.workers.retention import RetentionWorker
 from app.workers.runtime import WorkerRuntime
 
 Tick = Callable[[], Awaitable[int]]
 logger = logging.getLogger("codespy.worker")
+
+
+def _owner(root: Path, image: str) -> ScannerOwnership:
+    """The exclusive scratch directory of one container kind: restored after a restart."""
+    if (root / "ownership.json").exists():
+        return ScannerOwnership.restore(root, image)
+    return ScannerOwnership.create(root, image)
+
+
+def _docker_index(settings: ServiceSettings, store: Any) -> tuple[Any, Any, Path]:
+    """The indexer and source-reader containers, each with its own owned directory."""
+    assert settings.index_image and settings.source_reader_image
+    assert settings.index_runtime_source_sha256
+    root = settings.sandbox_root.absolute()
+    verified = root / "index-inputs"
+    verified.mkdir(mode=0o700, parents=True, exist_ok=True)
+    configs = []
+    for name in ("index-docker-config", "source-docker-config"):
+        # Docker CLI scratch only; it must start empty, so a restart clears it.
+        shutil.rmtree(root / name, ignore_errors=True)
+        configs.append(root / name)
+    builder = DockerIndexBuilder(
+        _owner(root / "index", settings.index_image),
+        IndexDockerController(settings.docker_executable, settings.docker_socket, configs[0]),
+        verified.resolve(),
+        runtime_source_sha256=settings.index_runtime_source_sha256,
+    )
+    reader = DockerSourceReader(
+        _owner(root / "source-reader", settings.source_reader_image),
+        DockerController(settings.docker_executable, settings.docker_socket, configs[1]),
+        store,
+    )
+    return builder, reader, verified.resolve()
 
 
 class WorkerParts(NamedTuple):
@@ -65,6 +108,8 @@ def build_worker(
     runner: Any = None,
     analysis_runner: Any = None,
     model_runtime: Any = None,
+    index_builder: Any = None,
+    source_reader: Any = None,
 ) -> WorkerParts:
     """The runtime, its ticks and a startup check; ports are injectable for tests.
 
@@ -96,6 +141,22 @@ def build_worker(
                 factory, store, BinaryFactsFinalizer(factory, store), analysis_runner
             ),
         )
+    index = None
+    if "index" in operations:
+        verified = settings.sandbox_root.absolute() / "index-inputs"
+        if index_builder is None or source_reader is None:
+            index_builder, source_reader, verified = _docker_index(settings, store)
+        else:
+            verified.mkdir(mode=0o700, parents=True, exist_ok=True)
+            verified = verified.resolve()
+        index = IndexOperation(
+            factory,
+            store,
+            source_reader,
+            index_builder,
+            IndexFinalizer(factory),
+            verified_root=verified,
+        )
     if "investigation" in operations:
         if model_runtime is None:
             raise SettingsError("investigation needs an opened model runtime")
@@ -107,6 +168,7 @@ def build_worker(
         store=store,
         admission=StoredAdmissionProcessor(factory, store, runner),
         structural=structural,
+        index=index,
         model_runtime=model_runtime if "investigation" in operations else None,
     )
     retention = RetentionWorker(factory)
@@ -124,6 +186,12 @@ def build_worker(
             if await analysis_runner.readiness() != settings.analysis_toolchain_hash:
                 raise AnalysisProcessError("analysis_unavailable")
             await analysis_runner.cleanup_pending()
+        if "index" in operations:
+            await source_reader.recover_owned()
+            await index_builder.recover_owned()
+            capability = await index_builder.capabilities()
+            if capability.runtime_source_sha256 != settings.index_runtime_source_sha256:
+                raise SettingsError("the indexer image reports a different runtime source hash")
 
     return WorkerParts(
         runtime,
@@ -200,7 +268,7 @@ async def run(parts: WorkerParts, settings: ServiceSettings, stop: asyncio.Event
         "worker starting",
         extra={"operations": sorted(settings.operations())},
     )
-    logger.info("scan, index and embedding jobs are not run by this worker")
+    logger.info("scan and embedding jobs are not run by this worker")
     await parts.runtime.run(
         stop, parts.recovery, parts.cleanup, memory_maintenance=parts.maintenance
     )

@@ -176,3 +176,89 @@ def test_investigation_composes_the_operation_and_other_operations_do_not():
     assert p.runtime.consumer.investigation_operation is not None
     plain = parts(settings(admission_image=IMAGE), runner=Admission(), model_runtime=ModelRuntime())
     assert plain.runtime.consumer.investigation_operation is None
+
+
+# --- index -----------------------------------------------------------------------------------
+
+SOURCE_HASH = "d" * 64
+
+
+class Builder:
+    def __init__(self, runtime=SOURCE_HASH):
+        self.runtime, self.calls = runtime, []
+
+    async def recover_owned(self):
+        self.calls.append("builder-recover")
+
+    async def capabilities(self):
+        self.calls.append("capabilities")
+        return type("Cap", (), {"runtime_source_sha256": self.runtime})()
+
+
+class Reader:
+    def __init__(self):
+        self.calls: list[str] = []
+
+    async def recover_owned(self):
+        self.calls.append("reader-recover")
+
+
+def indexing(tmp_path, **kw):
+    return settings(
+        worker_operations="index",
+        index_image=IMAGE,
+        source_reader_image="sha256:" + "e" * 64,
+        index_runtime_source_sha256=SOURCE_HASH,
+        sandbox_root=tmp_path,
+        **kw,
+    )
+
+
+@pytest.mark.parametrize(
+    ("kw", "name"),
+    [
+        ({}, "CODESPY_INDEX_IMAGE"),
+        ({"index_image": IMAGE}, "CODESPY_SOURCE_READER_IMAGE"),
+        ({"index_image": IMAGE, "source_reader_image": "latest"}, "CODESPY_SOURCE_READER_IMAGE"),
+        (
+            {"index_image": IMAGE, "source_reader_image": IMAGE},
+            "CODESPY_INDEX_RUNTIME_SOURCE_SHA256",
+        ),
+        (
+            {
+                "index_image": IMAGE,
+                "source_reader_image": IMAGE,
+                "index_runtime_source_sha256": "0" * 64,
+            },
+            "CODESPY_INDEX_RUNTIME_SOURCE_SHA256",
+        ),
+    ],
+)
+def test_index_needs_its_images_and_runtime_hash(kw, name):
+    with pytest.raises(SettingsError, match=name):
+        settings(worker_operations="index", **kw).operations()
+
+
+async def test_index_composes_the_operation_and_checks_the_runtime_before_use(tmp_path):
+    builder, reader = Builder(), Reader()
+    p = parts(indexing(tmp_path), index_builder=builder, source_reader=reader)
+    assert p.runtime.consumer.index_operation is not None
+    assert p.runtime.consumer.structural_operation is None
+    await p.startup()
+    assert builder.calls == ["builder-recover", "capabilities"]
+    assert reader.calls == ["reader-recover"]
+
+
+async def test_an_indexer_with_another_runtime_hash_refuses_to_start(tmp_path):
+    p = parts(indexing(tmp_path), index_builder=Builder(runtime="f" * 64), source_reader=Reader())
+    with pytest.raises(SettingsError, match="runtime source hash"):
+        await p.startup()
+
+
+def test_the_docker_index_parts_restart_over_their_own_directories(tmp_path):
+    for _ in range(2):  # a restart restores the ownership and clears the Docker CLI scratch
+        p = parts(indexing(tmp_path))
+        assert p.runtime.consumer.index_operation is not None
+    assert (tmp_path / "index" / "ownership.json").is_file()
+    assert (tmp_path / "source-reader" / "ownership.json").is_file()
+    assert (tmp_path / "index-inputs").is_dir()

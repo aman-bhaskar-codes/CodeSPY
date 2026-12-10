@@ -7,6 +7,7 @@ the setting, not later with a half-built application.
 
 import base64
 import binascii
+import re
 from pathlib import Path
 from typing import Literal, Self
 
@@ -45,6 +46,13 @@ class ServiceSettings(BaseSettings):
     #: Worker only: job kinds it consumes, comma separated: ``admission``, ``analysis``,
     #: ``investigation``.
     worker_operations: str = "admission"
+    #: Worker only, for ``index``: the pinned indexer and source-reader image IDs (``sha256:...``),
+    #: the runtime source hash the indexer must report, and the Docker CLI and daemon socket.
+    index_image: str | None = None
+    index_runtime_source_sha256: str | None = None
+    source_reader_image: str | None = None
+    docker_executable: Path = Path("/usr/local/bin/docker")
+    docker_socket: Path = Path("/var/run/docker.sock")
     #: Worker only, for ``investigation``: model runtime settings (JSON of ``ModelRuntimeSettings``)
     #: and the base64 32-byte key that encrypts continuations and stored model results.
     model_config_file: Path | None = None
@@ -91,11 +99,11 @@ class ServiceSettings(BaseSettings):
     def operations(self) -> frozenset[str]:
         """The worker's operations; naming one makes its settings mandatory."""
         names = frozenset(n.strip() for n in self.worker_operations.split(",") if n.strip())
-        unknown = names - {"admission", "analysis", "investigation"}
+        unknown = names - {"admission", "analysis", "investigation", "index"}
         if unknown or not names:
             raise SettingsError(
-                "CODESPY_WORKER_OPERATIONS must list admission, analysis and/or investigation "
-                "(scan and index are not composed in the worker yet)"
+                "CODESPY_WORKER_OPERATIONS must list admission, analysis, investigation and/or "
+                "index (scan is not composed in the worker yet)"
             )
         if "admission" in names and not self.admission_image:
             raise SettingsError("CODESPY_ADMISSION_IMAGE (a sha256:... image ID) is required")
@@ -106,6 +114,18 @@ class ServiceSettings(BaseSettings):
             if len(h) != 64 or h == "0" * 64 or any(c not in "0123456789abcdef" for c in h):
                 raise SettingsError(
                     "CODESPY_ANALYSIS_TOOLCHAIN_HASH must be 64 lowercase hex characters"
+                )
+        if "index" in names:
+            for value, setting in (
+                (self.index_image, "CODESPY_INDEX_IMAGE"),
+                (self.source_reader_image, "CODESPY_SOURCE_READER_IMAGE"),
+            ):
+                if not value or not re.fullmatch(r"sha256:[0-9a-f]{64}", value):
+                    raise SettingsError(f"{setting} (a sha256:... image ID) is required")
+            h = self.index_runtime_source_sha256 or ""
+            if len(h) != 64 or h == "0" * 64 or any(c not in "0123456789abcdef" for c in h):
+                raise SettingsError(
+                    "CODESPY_INDEX_RUNTIME_SOURCE_SHA256 must be 64 lowercase hex characters"
                 )
         if "investigation" in names:
             if self.model_config_file is None:
