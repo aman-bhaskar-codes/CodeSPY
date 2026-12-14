@@ -13,7 +13,7 @@
     "test": "npm run build && node --test dist/tests/protocol.test.js dist/tests/host.test.js dist/tests/resolution.test.js"
   },
   "dependencies": {
-    "typescript": "5.9.3"
+    "typescript": "7.0.2"
   },
   "devDependencies": {
     "@types/node": "22.20.5"
