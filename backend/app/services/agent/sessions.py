@@ -46,6 +46,7 @@ def _view(row: Any) -> AgentSessionV1:
         model_profile=row.model_profile,
         last_seq=int(row.last_seq),
         created_at=created.isoformat(),
+        take_over=(row.limits_json or {}).get("take_over") is True,
     )
 
 

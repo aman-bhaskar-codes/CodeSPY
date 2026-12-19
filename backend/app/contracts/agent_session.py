@@ -32,6 +32,12 @@ class AgentSessionV1(Contract):
     model_profile: ProfileName
     last_seq: int = Field(ge=0)
     created_at: str
+    #: "Agent drives": the person handed the session to the agent.
+    take_over: bool = False
+
+
+class AgentTakeOverRequestV1(Contract):
+    enabled: bool
 
 
 class AgentSessionSummaryV1(Contract):

@@ -101,6 +101,7 @@ from app.services.agent.tools.start_preview import (
     StartStaticPreview,
 )
 from app.services.agent.tools.text import redact
+from app.services.agent.tools.workbench_tools import WorkbenchAction
 from app.services.agent.workflow_shadow import WorkflowRoute, select_workflow
 from app.services.usage import UsageWho
 from app.services.workspace.service import OpenWorkspace, WorkspaceService
@@ -329,6 +330,9 @@ class SessionRunner:
                     )
                 )
             registry = ToolRegistry(preview_tools)
+        take_over = row.limits.get("take_over") is True
+        if take_over:
+            registry = ToolRegistry([*registry.tools(), WorkbenchAction()])
         base = await self.d.base_files(row) if self.d.base_files else None
         attach = getattr(graph, "with_workspace", None)
         if attach is not None:  # the graph then shows this session's own edits
@@ -353,7 +357,9 @@ class SessionRunner:
             workspace=workspace,
             tool_ctx=dataclasses.replace(plain, explore=explorer.explore),
             registry=registry,
-            policy=self.d.policy.with_rules(await self.d.approvals.session_rules(org, session_id)),
+            policy=self.d.policy.with_rules(
+                await self.d.approvals.session_rules(org, session_id)
+            ).with_take_over(take_over),
             graph=graph is not None,
             binary=binary is not None,
             workflow=workflow,

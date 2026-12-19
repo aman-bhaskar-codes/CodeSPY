@@ -228,6 +228,30 @@ class AgentCommands:
                 s, ctx.org_id, session_id, "session.mode.changed", {"mode": mode, "by": "user"}
             )
 
+    async def set_take_over(self, ctx: TenantContext, session_id: UUID, enabled: bool) -> None:
+        """Hand the session to the agent ("Agent drives") or take it back. Only between turns."""
+        row = await self._own(ctx, session_id)
+        if row.status not in ACCEPTS_MESSAGES:
+            raise InvalidTransition("the agent is handed the session only between turns")
+        if (row.limits.get("take_over") is True) == enabled:
+            return
+        async with transaction(self.factory) as s:
+            await s.execute(
+                update(agent_sessions)
+                .where(agent_sessions.c.org_id == ctx.org_id, agent_sessions.c.id == session_id)
+                .values(limits_json={**row.limits, "take_over": enabled})
+            )
+            if self.audit is not None:
+                await self.audit.append(
+                    s,
+                    ctx.org_id,
+                    "take_over.changed",
+                    str(session_id),
+                    {"enabled": enabled},
+                    session_id=session_id,
+                    principal_id=ctx.principal_id,
+                )
+
     async def restore_checkpoint(
         self, ctx: TenantContext, session_id: UUID, checkpoint_id: str, scope: str
     ) -> None:

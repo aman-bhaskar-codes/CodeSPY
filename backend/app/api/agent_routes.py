@@ -26,6 +26,7 @@ from app.contracts.agent_session import (
     AgentRestoreRequestV1,
     AgentSessionCreateRequestV1,
     AgentSessionListV1,
+    AgentTakeOverRequestV1,
 )
 from app.db.transaction import transaction
 from app.domain.scope import TenantContext
@@ -213,6 +214,13 @@ def register_agent_routes(
             ctx = await resource_context(request, agent_sessions, session_id, write=True)
             await commands.set_mode(ctx, session_id, body.mode)
             return {"mode": body.mode}
+
+        @app.post("/api/v1/agent-sessions/{session_id}/take-over")
+        async def set_agent_take_over(request: Request, session_id: UUID) -> dict[str, Any]:
+            body = await json_body(request, AgentTakeOverRequestV1)
+            ctx = await resource_context(request, agent_sessions, session_id, write=True)
+            await commands.set_take_over(ctx, session_id, body.enabled)
+            return {"take_over": body.enabled}
 
         @app.post(
             "/api/v1/agent-sessions/{session_id}/checkpoints/{checkpoint_id}/restore",
