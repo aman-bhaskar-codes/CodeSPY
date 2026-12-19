@@ -6,8 +6,8 @@ admitted snapshots: files come from the verified source reader, commands run in 
 switches, rate limits, spending cap and retention are all wired. Secrets come from the environment
 only and never appear in a repr, a log line or an error.
 
-The loop runs in the API process through a local scheduler. A job queue and a separate worker are
-not built yet.
+The default scheduler runs the loop in the API process. Durable mode writes wakeups for a local
+worker to consume separately.
 """
 
 import base64
@@ -22,8 +22,10 @@ from uuid import uuid4
 from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.adapters.sandbox.browser_actions import DockerBrowserActions
 from app.adapters.sandbox.devcontainer import DevContainerSandbox, DevContainerTargets
 from app.adapters.sandbox.docker import DockerSandbox
+from app.adapters.sandbox.preview_browser import DockerPreviewRenderer
 from app.contracts.workspace import SnapshotRefV1
 from app.ports.agent_model import AgentModelPort
 from app.ports.remote import RemoteTargets
@@ -42,10 +44,12 @@ from app.services.agent.retention import AgentRetention, RetentionService
 from app.services.agent.runner import AgentDeps, SessionRunner
 from app.services.agent.snapshot_files import AdmittedBaseFiles, AdmittedSnapshotFiles
 from app.services.agent.tools.ports import BaseFilesPort
+from app.services.agent.workflow_shadow import WorkflowClassifier
 from app.services.binary_agent_port import BoundBinaryFacts
 from app.services.knowledge_graph.agent_port import BoundGraph
 from app.services.usage import UsageRecorder
 from app.services.workspace.service import WorkspaceService
+from app.workers.agent_worker import AgentWorker
 
 
 class SettingsError(ValueError):
@@ -57,7 +61,7 @@ class AgentRuntimeSettings:
     event_key: SecretStr = field(repr=False)
     sandbox_image: str
     sandbox_root: Path
-    model: Literal["gemini", "scripted"] = "gemini"
+    model: Literal["gemini", "scripted", "ollama"] = "gemini"
     gemini_key: SecretStr | None = field(default=None, repr=False)
     gemini_models: Mapping[str, str] = field(default_factory=dict)
     limits: AgentLimits = field(default_factory=AgentLimits)
@@ -65,6 +69,10 @@ class AgentRuntimeSettings:
     #: Offer the graph tools and their prompt (``AGENT_KNOWLEDGE_GRAPH=1``); off until measured.
     knowledge_graph: bool = False
     binary_facts: bool = False
+    mcp_evidence: bool = False
+    preview_browser_image: str = ""
+    browser_actions_image: str = ""
+    browser_actions_seccomp: Path | None = None
     #: ``per_command`` starts a container for each command; ``dev_container`` keeps one per session
     #: (``AGENT_SANDBOX_MODE=dev_container``, DE-1) so a person's processes outlive a command.
     sandbox_mode: Literal["per_command", "dev_container"] = "per_command"
@@ -75,6 +83,9 @@ class AgentRuntimeSettings:
     #: Make each session's workspace a real Git working tree (``AGENT_SANDBOX_GIT=1``;
     #: dev-container mode and an image with git): GH-1.
     sandbox_git: bool = False
+    durable_wakeups: bool = False
+    ollama_model: str = ""
+    local_workflow_routing: bool = False
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "AgentRuntimeSettings":
@@ -96,16 +107,44 @@ class AgentRuntimeSettings:
             raise SettingsError("AGENT_SANDBOX_MODE must be per_command or dev_container")
         if env.get("AGENT_SANDBOX_GIT") == "1" and mode != "dev_container":
             raise SettingsError("AGENT_SANDBOX_GIT needs AGENT_SANDBOX_MODE=dev_container")
+        preview_browser_image = env.get("AGENT_PREVIEW_BROWSER_IMAGE", "").strip()
+        if preview_browser_image and mode != "dev_container":
+            raise SettingsError(
+                "AGENT_PREVIEW_BROWSER_IMAGE needs AGENT_SANDBOX_MODE=dev_container"
+            )
+        browser_image = env.get("AGENT_BROWSER_ACTIONS_IMAGE", "").strip()
+        raw_profile = env.get("AGENT_BROWSER_ACTIONS_SECCOMP", "").strip()
+        if browser_image and (mode != "dev_container" or not Path(raw_profile).is_absolute()):
+            raise SettingsError(
+                "Browser actions require dev_container mode and an absolute seccomp profile"
+            )
         server_dir = env.get("AGENT_VSCODE_SERVER_DIR", "")
         if server_dir and (mode != "dev_container" or not Path(server_dir).is_absolute()):
             raise SettingsError(
                 "AGENT_VSCODE_SERVER_DIR needs AGENT_SANDBOX_MODE=dev_container "
                 "and an absolute path"
             )
-        model = env.get("AGENT_MODEL", "gemini")
-        if model not in ("gemini", "scripted"):
-            raise SettingsError("AGENT_MODEL must be gemini or scripted")
-        gemini = env.get("GEMINI_API_KEY", "")
+        local_only = env.get("AGENT_LOCAL_ONLY") == "1"
+        model = env.get("AGENT_MODEL", "ollama" if local_only else "gemini")
+        if model not in ("gemini", "scripted", "ollama"):
+            raise SettingsError("AGENT_MODEL must be gemini, scripted or ollama")
+        if local_only and model == "gemini":
+            raise SettingsError("AGENT_LOCAL_ONLY allows only ollama or scripted")
+        ollama_model = env.get("OLLAMA_MODEL", "").strip()
+        if model == "ollama" and (
+            not ollama_model or ollama_model.lower().endswith(("-cloud", ":cloud"))
+        ):
+            raise SettingsError("OLLAMA_MODEL must name an installed local model")
+        durable_wakeups = env.get("AGENT_DURABLE_WAKEUPS") == "1"
+        default_routing = (
+            "local"
+            if durable_wakeups and env.get("CODESPY_ENVIRONMENT", "local") == "local"
+            else "off"
+        )
+        workflow_routing = env.get("AGENT_WORKFLOW_ROUTING", default_routing)
+        if workflow_routing not in ("local", "off"):
+            raise SettingsError("AGENT_WORKFLOW_ROUTING must be local or off")
+        gemini = env.get("GEMINI_API_KEY", "") if model == "gemini" else ""
         if model == "gemini":
             if env.get("CODESPY_ENVIRONMENT", "local") == "hosted":
                 raise SettingsError(
@@ -142,8 +181,15 @@ class AgentRuntimeSettings:
             retention=retention,
             knowledge_graph=env.get("AGENT_KNOWLEDGE_GRAPH") == "1",
             binary_facts=env.get("AGENT_BINARY_FACTS") == "1",
+            mcp_evidence=env.get("AGENT_MCP_EVIDENCE") == "1",
+            preview_browser_image=preview_browser_image,
+            browser_actions_image=browser_image,
+            browser_actions_seccomp=Path(raw_profile) if raw_profile else None,
             sandbox_mode=mode,  # type: ignore[arg-type]
             sandbox_git=env.get("AGENT_SANDBOX_GIT") == "1",
+            durable_wakeups=durable_wakeups,
+            ollama_model=ollama_model,
+            local_workflow_routing=workflow_routing == "local",
             vscode_server_dir=Path(server_dir) if server_dir else None,
             vscode_server_command=tuple(
                 env.get(
@@ -157,14 +203,16 @@ class AgentRuntimeSettings:
 class AgentRuntime:
     commands: AgentCommands
     cipher: EventCipher
-    scheduler: LocalScheduler
+    scheduler: LocalScheduler | None
     deps: AgentDeps
     retention: RetentionService
     #: How the gateway reaches a session's VS Code server (None without a dev container and server).
     remote_targets: RemoteTargets | None = None
+    worker: AgentWorker | None = None
 
     async def aclose(self) -> None:
-        await self.scheduler.aclose()
+        if self.scheduler is not None:
+            await self.scheduler.aclose()
         aclose = getattr(self.deps.model, "aclose", None)
         if aclose is not None:
             await aclose()
@@ -175,6 +223,10 @@ def build_model(settings: AgentRuntimeSettings) -> AgentModelPort:
         from app.services.agent.local_runtime import DemoAgentModel
 
         return DemoAgentModel()
+    if settings.model == "ollama":
+        from app.adapters.model.ollama_agent import OllamaAgentModel
+
+        return OllamaAgentModel(settings.ollama_model)
     from app.adapters.model.gemini_agent import GeminiAgentModel
 
     assert settings.gemini_key is not None  # from_env guarantees it
@@ -189,6 +241,7 @@ def build_agent_runtime(
     reader: SourceReaderPort,
     sandbox: SandboxPort | None = None,
     model: AgentModelPort | None = None,
+    workflow_classifier: WorkflowClassifier | None = None,
 ) -> AgentRuntime:
     """The agent over admitted snapshots. ``api_factory`` and ``worker_factory`` are separate
     database roles, as an API process and a worker would use; the commands use the first, the loop
@@ -257,15 +310,31 @@ def build_agent_runtime(
             else None
         ),
     )
+    deps.local_workflow_routing = settings.local_workflow_routing
+    deps.mcp_evidence_factory = api_factory if settings.mcp_evidence else None
+    if settings.preview_browser_image and isinstance(sandbox, DevContainerSandbox):
+        deps.preview_renderer = DockerPreviewRenderer(settings.preview_browser_image)
+        deps.preview_target = sandbox.port_target
+    if settings.browser_actions_image and isinstance(sandbox, DevContainerSandbox):
+        assert settings.browser_actions_seccomp is not None
+        deps.browser_actions = DockerBrowserActions(
+            settings.browser_actions_image, settings.browser_actions_seccomp
+        )
+        deps.preview_target = sandbox.port_target
     runner = SessionRunner(deps)
-    scheduler = LocalScheduler(runner)
+    scheduler = None if settings.durable_wakeups else LocalScheduler(runner)
     commands = AgentCommands(
         api_factory,
         log,
         SessionControl(api_factory, log, "api-" + uuid4().hex[:8]),
         ApprovalService(api_factory, log, audit),
-        runner,
         scheduler,
+        workspaces=deps.workspaces,
+        checkpoints=runner.checkpoints,
+        audit=deps.audit,
+        kill=deps.kill,
+        limits=deps.limits,
+        base_files=deps.base_files,
     )
     return AgentRuntime(
         commands,
@@ -276,8 +345,13 @@ def build_agent_runtime(
             worker_factory, settings.retention, limits=deps.limits, journal=deps.journal
         ),
         remote_targets=(
-            DevContainerTargets(sandbox)
+            DevContainerTargets(sandbox, commands.open_workspace)
             if isinstance(sandbox, DevContainerSandbox) and settings.vscode_server_dir
+            else None
+        ),
+        worker=(
+            AgentWorker(worker_factory, runner, workflow_classifier=workflow_classifier)
+            if settings.durable_wakeups
             else None
         ),
     )

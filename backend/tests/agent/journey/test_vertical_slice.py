@@ -13,6 +13,8 @@ from app.adapters.sandbox.fake import ScriptedExec
 from app.ports.agent_model import ModelUnavailable
 from app.services.agent.policy import PolicyV1
 from app.services.agent.tools.runners import REPORT_MARKER
+from app.services.agent.workflow_shadow import WorkflowSuggestion, classify_locally
+from app.workers.agent_worker import AgentWorker
 
 from tests.agent.journey.support import APP_HASH, FILES, build_world, call, patch_call
 
@@ -22,6 +24,377 @@ pytestmark = pytest.mark.skipif(
 )
 
 PYTEST_XML = (Path(__file__).parents[1] / "tools/fixtures/pytest-junit.xml").read_text()
+
+
+async def test_durable_wakeups_for_messages_and_approvals(factory, tmp_path, monkeypatch):
+    world = await build_world(
+        factory,
+        tmp_path,
+        [ScriptedTurn(text="Fixing.", tool_calls=[patch_call("c1")]), ScriptedTurn(text="Done.")],
+        mode="act",
+    )
+    world.commands.schedule = None
+    first = await world.commands.send_message(
+        world.ctx, world.session.id, "Change app.py", request_key="durable"
+    )
+    repeat = await world.commands.send_message(
+        world.ctx, world.session.id, "Change app.py", request_key="durable"
+    )
+    assert first.seq == repeat.seq
+    assert not world.scheduler.tasks
+    assert await world.sql("SELECT event_seq FROM agent_wakeups") == [{"event_seq": first.seq}]
+
+    worker = AgentWorker(factory, world.runner)
+    assert await worker.tick()
+    assert await world.status() == "waiting_approval"
+    [approval] = await world.approvals.pending(world.ctx.org_id, world.session.id)
+
+    async def fail_wakeup(*args):
+        raise RuntimeError("wakeup failed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("app.services.agent.approvals.record_wakeup", fail_wakeup)
+        with pytest.raises(RuntimeError, match="wakeup failed"):
+            await world.answer(approval.approval_id)
+    assert await world.approvals.pending(world.ctx.org_id, world.session.id) == [approval]
+    assert "approval.resolved" not in await world.types()
+
+    await world.answer(approval.approval_id)
+    [resolved] = [event for event in await world.events() if event.type == "approval.resolved"]
+    assert await world.sql("SELECT event_seq FROM agent_wakeups ORDER BY event_seq") == [
+        {"event_seq": first.seq},
+        {"event_seq": resolved.seq},
+    ]
+    assert not world.scheduler.tasks
+    assert await worker.tick()
+    assert not await worker.tick()
+    assert await world.status() == "idle"
+    assert not await world.sql("SELECT event_seq FROM agent_wakeups WHERE handled_at IS NULL")
+
+
+async def test_worker_retries_an_unacknowledged_wakeup_after_cancellation(
+    factory, tmp_path, monkeypatch
+):
+    world = await build_world(factory, tmp_path, [ScriptedTurn(text="Done.")])
+    world.commands.schedule = None
+    await world.commands.send_message(world.ctx, world.session.id, "Inspect", request_key="retry")
+    entered = asyncio.Event()
+    worker = AgentWorker(factory, world.runner)
+
+    async def pause_after_run(ctx, session_id):
+        await run(ctx, session_id)
+        entered.set()
+        await asyncio.Future()
+
+    run = world.runner.run
+    with monkeypatch.context() as patch:
+        patch.setattr(world.runner, "run", pause_after_run)
+        task = asyncio.create_task(worker.tick())
+        try:
+            await asyncio.wait_for(entered.wait(), timeout=10)
+            assert not await AgentWorker(factory, world.runner).tick()
+        finally:
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+    assert await world.sql("SELECT event_seq FROM agent_wakeups WHERE handled_at IS NULL")
+    assert await AgentWorker(factory, world.runner).tick()
+    assert not await worker.tick()
+    assert world.model.calls == 1
+
+
+async def test_wakeup_failure_rolls_back_the_message(factory, tmp_path, monkeypatch):
+    world = await build_world(factory, tmp_path, [])
+    world.commands.schedule = None
+
+    async def fail_wakeup(*args):
+        raise RuntimeError("wakeup failed")
+
+    monkeypatch.setattr("app.services.agent.commands.record_wakeup", fail_wakeup)
+    with pytest.raises(RuntimeError, match="wakeup failed"):
+        await world.commands.send_message(
+            world.ctx, world.session.id, "Inspect", request_key="fail"
+        )
+    assert "message.user" not in await world.types()
+    assert not await world.sql("SELECT event_seq FROM agent_wakeups")
+
+
+async def test_worker_skips_a_live_lease_and_recovers_the_wakeup_after_expiry(factory, tmp_path):
+    stalled = await build_world(factory, tmp_path / "stalled", [ScriptedTurn(text="Recovered.")])
+    ready = await build_world(factory, tmp_path / "ready", [ScriptedTurn(text="Ready.")])
+    for world in (stalled, ready):
+        world.commands.schedule = None
+        await world.commands.send_message(
+            world.ctx, world.session.id, "Inspect", request_key="lease-check"
+        )
+
+    # Simulate a dead process by leaving its lease in the database without a release.
+    await stalled.sql(
+        "UPDATE agent_sessions SET lease_owner = 'departed-worker', "
+        "lease_until = clock_timestamp() + interval '1 minute' WHERE id = :session",
+        session=stalled.session.id,
+    )
+    worker = AgentWorker(factory, ready.runner)
+    assert await worker.tick()
+    assert ready.model.calls == 1
+    assert stalled.model.calls == 0
+    assert not await worker.tick()
+
+    await stalled.sql(
+        "UPDATE agent_sessions SET lease_until = clock_timestamp() - interval '1 second' "
+        "WHERE id = :session",
+        session=stalled.session.id,
+    )
+    assert await AgentWorker(factory, stalled.runner).tick()
+    assert stalled.model.calls == 1
+    assert not await stalled.sql("SELECT event_seq FROM agent_wakeups WHERE handled_at IS NULL")
+
+
+async def test_worker_reopens_only_a_stale_running_session_wakeup(factory, tmp_path):
+    world = await build_world(factory, tmp_path, [ScriptedTurn(text="Done.")])
+    world.commands.schedule = None
+    await world.commands.send_message(world.ctx, world.session.id, "Inspect", request_key="sweep")
+    worker = AgentWorker(factory, world.runner)
+    assert await worker.tick()
+    assert not await worker.recover_stalled(stale_after=timedelta(0))
+
+    await world.sql(
+        "UPDATE agent_sessions SET status = 'running', lease_owner = 'departed-worker', "
+        "lease_until = clock_timestamp() + interval '1 minute' WHERE id = :session",
+        session=world.session.id,
+    )
+    assert not await worker.recover_stalled(stale_after=timedelta(0))
+    await world.sql(
+        "UPDATE agent_sessions SET lease_until = clock_timestamp() - interval '1 second' "
+        "WHERE id = :session",
+        session=world.session.id,
+    )
+    assert not await worker.recover_stalled()
+
+    outcomes = await asyncio.gather(
+        worker.recover_stalled(stale_after=timedelta(0)),
+        AgentWorker(factory, world.runner).recover_stalled(stale_after=timedelta(0)),
+    )
+    assert outcomes.count(True) == 1
+    assert await worker.tick()
+    assert world.model.calls == 1
+    assert await world.status() == "idle"
+    assert not await worker.recover_stalled(stale_after=timedelta(0))
+
+
+async def test_stale_runner_cannot_record_a_model_receipt_or_acknowledge_the_wakeup(
+    factory, tmp_path, monkeypatch
+):
+    world = await build_world(factory, tmp_path, [ScriptedTurn(text="Old owner.")])
+    world.commands.schedule = None
+    await world.commands.send_message(world.ctx, world.session.id, "Inspect", request_key="fence")
+    call_model = world.runner._call_model
+
+    async def lose_lease(*args):
+        result = await call_model(*args)
+        await world.sql(
+            "UPDATE agent_sessions SET lease_owner = 'new-owner', "
+            "lease_until = clock_timestamp() + interval '1 minute' WHERE id = :session",
+            session=world.session.id,
+        )
+        return result
+
+    monkeypatch.setattr(world.runner, "_call_model", lose_lease)
+    assert not await AgentWorker(factory, world.runner).tick()
+    assert (
+        await world.journal.get(world.ctx.org_id, world.session.id, "model:1:0", "receipt") is None
+    )
+    assert "message.completed" not in await world.types()
+    assert await world.sql("SELECT event_seq FROM agent_wakeups WHERE handled_at IS NULL")
+    assert await world.sql(
+        "SELECT lease_owner FROM agent_sessions WHERE id = :session", session=world.session.id
+    ) == [{"lease_owner": "new-owner"}]
+
+
+async def test_stale_runner_cannot_apply_a_patch_after_the_start_event(
+    factory, tmp_path, monkeypatch
+):
+    world = await build_world(
+        factory, tmp_path, [ScriptedTurn(text="Fixing.", tool_calls=[patch_call("c1")])], mode="act"
+    )
+    await world.say("Change app.py")
+    world.commands.schedule = None
+    [approval] = await world.approvals.pending(world.ctx.org_id, world.session.id)
+    await world.answer(approval.approval_id)
+    emit = world.runner._emit
+
+    async def lose_lease(run, kind, *args, **kwargs):
+        result = await emit(run, kind, *args, **kwargs)
+        if kind == "tool.call.started":
+            await world.sql(
+                "UPDATE agent_sessions SET lease_until = clock_timestamp() - interval '1 second' "
+                "WHERE id = :session",
+                session=world.session.id,
+            )
+        return result
+
+    monkeypatch.setattr(world.runner, "_emit", lose_lease)
+    assert not await AgentWorker(factory, world.runner).tick()
+    workspace = await world.workspaces.open(
+        world.ctx, world.session.id, world.session.repository_id, world.session.snapshot_id
+    )
+    assert await world.sandbox.read_bytes(workspace.handle, "src/app.py") == FILES["src/app.py"]
+    assert "workspace.revision" not in await world.types()
+    assert await world.sql("SELECT event_seq FROM agent_wakeups WHERE handled_at IS NULL")
+
+
+async def test_lease_heartbeat_closes_an_in_flight_command(factory, tmp_path, monkeypatch):
+    world = await build_world(
+        factory,
+        tmp_path,
+        [
+            ScriptedTurn(
+                text="Run the tests.", tool_calls=[call("c1", "run_command", argv=["pytest"])]
+            )
+        ],
+        mode="act",
+        policy=PolicyV1(session_rules=("*",)),
+        lease_seconds=3,
+    )
+    world.commands.schedule = None
+    entered, closed = asyncio.Event(), asyncio.Event()
+
+    async def blocking_exec(handle, request):
+        try:
+            entered.set()
+            await asyncio.Future()
+            yield None
+        finally:
+            closed.set()
+
+    monkeypatch.setattr(world.sandbox, "exec", blocking_exec)
+    await world.commands.send_message(world.ctx, world.session.id, "Run tests", request_key="beat")
+    task = asyncio.create_task(AgentWorker(factory, world.runner).tick())
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=10)
+        await world.sql(
+            "UPDATE agent_sessions SET lease_owner = 'new-owner', "
+            "lease_until = clock_timestamp() + interval '1 minute' WHERE id = :session",
+            session=world.session.id,
+        )
+        assert not await asyncio.wait_for(task, timeout=5)
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    assert closed.is_set()
+    assert await world.journal.get(world.ctx.org_id, world.session.id, "tool:c1", "receipt") is None
+    assert await world.sql("SELECT event_seq FROM agent_wakeups WHERE handled_at IS NULL")
+
+
+@pytest.mark.parametrize("behavior", ["suggest", "error", "timeout", "local"])
+async def test_workflow_shadow_preserves_plan_mode_and_dispatch(
+    factory, tmp_path, caplog, behavior
+):
+    world = await build_world(factory, tmp_path, [ScriptedTurn(text="Read-only response.")])
+    world.commands.schedule = None
+    request = "Inspect the private fixture."
+    observed = []
+
+    async def classifier(text):
+        observed.append(text)
+        if behavior == "error":
+            raise RuntimeError(text)
+        if behavior == "timeout":
+            await asyncio.Future()
+        if behavior == "local":
+            return await classify_locally(text)
+        return WorkflowSuggestion("improve", 0.9)
+
+    await world.commands.send_message(world.ctx, world.session.id, request, request_key="shadow")
+    with caplog.at_level("INFO", logger="codespy.agent.routing"):
+        worker = AgentWorker(factory, world.runner, workflow_classifier=classifier)
+        assert await worker.tick()
+        assert not await worker.tick()
+    assert observed == [request]
+    assert request not in caplog.text
+    assert world.model.calls == 1
+    assert not world.sandbox.exec_calls
+    assert await world.status() == "idle"
+    if behavior == "suggest":
+        assert "route=improve confidence=0.900 session_mode=plan" in caplog.text
+    elif behavior == "local":
+        assert "route=clarify confidence=unscored session_mode=plan" in caplog.text
+    else:
+        assert "workflow_shadow_unavailable" in caplog.text
+
+
+async def test_local_workflow_routing_dispatches_read_only_and_preserves_improve_approvals(
+    factory, tmp_path
+):
+    turns = [
+        ScriptedTurn(
+            text="Reading.",
+            tool_calls=[
+                call("lookup", "read_file", path="src/app.py"),
+                patch_call("unrequested-edit"),
+                call("unrequested-run", "run_command", argv=["pytest"]),
+            ],
+        ),
+        ScriptedTurn(text="Here is the source."),
+        ScriptedTurn(
+            text="Let me try a command.",
+            tool_calls=[call("ambiguous-run", "run_command", argv=["pytest"])],
+        ),
+        ScriptedTurn(text="What should I change?"),
+        ScriptedTurn(text="Preview is unavailable."),
+        ScriptedTurn(text="Proposing a fix.", tool_calls=[patch_call("requested-edit")]),
+    ]
+    world = await build_world(factory, tmp_path, turns, mode="act")
+    world.deps.local_workflow_routing = True
+    world.commands.schedule = None
+    worker = AgentWorker(factory, world.runner)
+
+    await world.commands.send_message(
+        world.ctx, world.session.id, "Where is main defined?", request_key="lookup"
+    )
+    assert await worker.tick()
+    requested = {tool.name for tool in world.model.requests[0].tools}
+    assert "read_file" in requested
+    assert not {"apply_patch", "run_command", "propose_plan"} & requested
+    assert "workspace.revision" not in await world.types()
+    assert not world.sandbox.exec_calls
+    assert not await world.approvals.pending(world.ctx.org_id, world.session.id)
+
+    await world.commands.send_message(
+        world.ctx, world.session.id, "Can you help with this?", request_key="clarify"
+    )
+    assert await worker.tick()
+    assert not world.model.requests[-2].tools
+    assert not world.sandbox.exec_calls
+    assert not await world.approvals.pending(world.ctx.org_id, world.session.id)
+
+    await world.commands.send_message(
+        world.ctx, world.session.id, "Check the preview on port 3000", request_key="preview"
+    )
+    assert await worker.tick()
+    assert not world.model.requests[-1].tools
+    await world.commands.send_message(
+        world.ctx, world.session.id, "Fix main to return 2.", request_key="improve"
+    )
+    assert await worker.tick()
+    assert "apply_patch" in {tool.name for tool in world.model.requests[-1].tools}
+    [approval] = await world.approvals.pending(world.ctx.org_id, world.session.id)
+    assert approval.subject_kind == "patch"
+    assert "workspace.revision" not in await world.types()
+
+    routed = [event for event in await world.events() if event.type == "workflow.routed"]
+    assert [event.payload["workflow"] for event in routed] == [
+        "evidence_lookup",
+        "clarify",
+        "preview_check",
+        "improve",
+    ]
+    assert routed[1].payload["tools"] == routed[2].payload["tools"] == []
+    assert {tool["id"] for tool in routed[0].payload["tools"]} == requested
+    assert {tool["source"] for tool in routed[0].payload["tools"]} == {"builtin"}
+    assert not await worker.tick()
 
 
 def scenario():
@@ -367,6 +740,7 @@ async def test_a_model_failure_is_reported_and_the_turn_can_be_retried(factory, 
         ScriptedTurn(text="Here now."),
     ]
     world = await build_world(factory, tmp_path, turns, mode="plan")
+    world.deps.local_workflow_routing = True
     await world.commands.send_message(world.ctx, world.session.id, "hello", request_key="k")
     assert [o.kind for o in await world.scheduler.drain()] == ["failed"]
     [error] = [e for e in await world.events() if e.type == "error"]
@@ -380,6 +754,10 @@ async def test_a_model_failure_is_reported_and_the_turn_can_be_retried(factory, 
     assert (
         await world.runner.run(world.ctx, world.session.id)
     ).kind == "finished" and world.model.calls == 2
+
+    [routing] = [event for event in await world.events() if event.type == "workflow.routed"]
+    assert routing.seq < error.seq
+    assert routing.payload == {"workflow": "clarify", "mode": "plan", "tools": []}
 
 
 async def test_plan_mode_offers_no_edit_or_exec_tools_and_refuses_them_if_asked(factory, tmp_path):
@@ -515,6 +893,22 @@ async def test_cancelling_a_waiting_session_ends_it_and_frees_its_sandbox(factor
     assert APP_HASH  # the workspace was never written
 
 
+async def test_cancel_leaves_an_active_runner_lease_in_place(factory, tmp_path):
+    world = await build_world(factory, tmp_path, [])
+    org, session = world.ctx.org_id, world.session.id
+    control = world.deps.control
+    assert await control.acquire(org, session)
+    try:
+        await world.commands.cancel(world.ctx, session)
+        row = await control.load(org, session)
+        assert row.control == "cancel"
+        assert row.status != "cancelled"
+        assert await control.renew(org, session)
+    finally:
+        await control.release(org, session)
+    assert (await world.runner.run(world.ctx, session)).kind == "cancelled"
+
+
 async def test_messages_are_refused_while_the_agent_works_and_repeats_return_the_same_message(
     factory, tmp_path
 ):
@@ -589,3 +983,173 @@ async def test_an_unanswered_approval_expires_and_the_call_is_denied(factory, tm
     assert [e.payload["decision"] for e in events if e.type == "approval.resolved"] == ["expired"]
     told = next(m for m in world.model.requests[-1].messages if m.role == "tool").text
     assert told.startswith("[denied] ") and "did not answer in time" in told
+
+
+async def test_mcp_evidence_routes_through_worker_and_rechecks_grants(
+    factory, tmp_path, monkeypatch
+):
+    from uuid import uuid4
+
+    from app.adapters.model.scripted import ScriptedAgentModel
+    from app.contracts.structure import AnalysisConfigV1
+    from app.models.tables import evidence_records
+    from app.services.agent.tools.mcp_evidence import McpEvidence
+    from app.services.jobs import JobService
+    from app.services.structural_analysis import StructuralAnalysisService
+    from app.services.structural_finalization import StructuralFinalizer
+    from app.workers.operations.analyze_structure import StructuralAnalysisOperation
+    from sqlalchemy import select
+
+    from tests.phase3.integration.test_structural_publication import FixtureRunner
+
+    world = await build_world(factory, tmp_path, [], mode="act")
+    world.deps.local_workflow_routing = True
+    world.deps.mcp_evidence_factory = factory
+    world.commands.schedule = None
+    row = await world.control.load(world.ctx.org_id, world.session.id)
+    _, job = await StructuralAnalysisService(factory).create_analysis_spec(
+        world.ctx,
+        row.repository_id,
+        row.snapshot_id,
+        AnalysisConfigV1(toolchain_hash="a" * 64),
+        "publish-evidence",
+    )
+    lease = await JobService(factory).claim(world.ctx.org_id, job.id, 1, "structural")
+    await StructuralAnalysisOperation(
+        factory, world.store, StructuralFinalizer(factory, world.store), FixtureRunner()
+    ).execute(lease)
+    async with factory() as session:
+        evidence_id = await session.scalar(
+            select(evidence_records.c.id)
+            .where(evidence_records.c.snapshot_id == row.snapshot_id)
+            .where(evidence_records.c.start_line.is_not(None))
+            .limit(1)
+        )
+    assert evidence_id is not None
+
+    model = ScriptedAgentModel(
+        [
+            ScriptedTurn(
+                tool_calls=[
+                    call("evidence-ok", "mcp_get_evidence", evidence_id=str(evidence_id)),
+                    call("evidence-outside", "mcp_get_evidence", evidence_id=str(uuid4())),
+                    call(
+                        "evidence-injected",
+                        "mcp_get_evidence",
+                        evidence_id=str(evidence_id),
+                        snapshot_id=str(uuid4()),
+                    ),
+                ]
+            ),
+            ScriptedTurn(text="Evidence read."),
+        ]
+    )
+    world.deps.model = model
+    worker = AgentWorker(factory, world.runner)
+    await world.commands.send_message(
+        world.ctx, world.session.id, "Get the evidence record.", request_key="evidence"
+    )
+    calls = []
+    read = McpEvidence.run
+
+    async def track_read(tool, ctx, args):
+        calls.append(args.evidence_id)
+        return await read(tool, ctx, args)
+
+    async def fail_after_receipt(*args):
+        raise RuntimeError("simulated completion failure")
+
+    monkeypatch.setattr(McpEvidence, "run", track_read)
+    with monkeypatch.context() as patch:
+        patch.setattr(world.runner, "_completed", fail_after_receipt)
+        with pytest.raises(RuntimeError, match="simulated completion failure"):
+            await worker.tick()
+    assert calls == [evidence_id]
+    assert await worker.tick()
+    assert len(calls) == 2
+    assert calls.count(evidence_id) == 1
+    [routing] = [event for event in await world.events() if event.type == "workflow.routed"]
+    assert {"id": "mcp_get_evidence", "source": "codespy_mcp"} in routing.payload["tools"]
+    assert "mcp_get_evidence" in {tool.name for tool in model.requests[0].tools}
+    for call_id, status, error_code in (
+        ("evidence-ok", "ok", None),
+        ("evidence-outside", "denied", "mcp_scope_denied"),
+        ("evidence-injected", "invalid", "invalid_arguments"),
+    ):
+        receipt = await world.deps.journal.get(
+            world.ctx.org_id, world.session.id, f"tool:{call_id}", "receipt"
+        )
+        assert receipt["result"]["status"] == status
+        assert receipt["result"]["error_code"] == error_code
+        if status == "ok":
+            assert receipt["result"]["evidence"][0]["evidence_id"] == str(evidence_id)
+            assert receipt["result"]["evidence"][0]["provenance"]["kind"] == "source_range"
+
+    await world.commands.send_message(
+        world.ctx, world.session.id, "What does the same evidence show?", request_key="revoked"
+    )
+    await world.sql(
+        "UPDATE repository_grants SET revoked_at = now() WHERE repository_id = :repo",
+        repo=row.repository_id,
+    )
+    assert await worker.tick()
+    assert len(model.requests) == 2
+    assert any(
+        event.type == "error" and event.payload["code"] == "repository_access_revoked"
+        for event in await world.events()
+    )
+
+
+async def test_workflow_catalogue_changes_after_approved_plan(factory, tmp_path):
+    turns = [
+        ScriptedTurn(
+            text="Here is a plan.",
+            tool_calls=[call("routing-plan", "propose_plan", steps=[{"title": "Fix main"}])],
+        ),
+        ScriptedTurn(text="Plan accepted."),
+    ]
+    world = await build_world(factory, tmp_path, turns, mode="plan")
+    world.deps.local_workflow_routing = True
+    world.commands.schedule = None
+    worker = AgentWorker(factory, world.runner)
+    await world.commands.send_message(
+        world.ctx, world.session.id, "Fix main to return 2", request_key="plan-improve"
+    )
+    assert await worker.tick()
+    [approval] = await world.approvals.pending(world.ctx.org_id, world.session.id)
+    assert approval.subject_kind == "plan"
+    await world.answer(approval.approval_id)
+    assert await worker.tick()
+    routed = [event for event in await world.events() if event.type == "workflow.routed"]
+    assert [event.turn for event in routed] == [1, 1]
+    assert [event.payload["mode"] for event in routed] == ["plan", "act"]
+    assert "propose_plan" in {entry["id"] for entry in routed[0].payload["tools"]}
+    assert {"apply_patch", "run_command"} <= {entry["id"] for entry in routed[1].payload["tools"]}
+    assert not await worker.tick()
+
+
+async def test_cancel_closes_an_active_model_stream(factory, tmp_path, monkeypatch):
+    world = await build_world(factory, tmp_path, [], mode="act")
+    started = asyncio.Event()
+    closed = asyncio.Event()
+
+    async def stalled_stream(model, request):
+        started.set()
+        try:
+            await asyncio.Future()
+            yield  # pragma: no cover
+        finally:
+            closed.set()
+
+    monkeypatch.setattr(type(world.runner.d.model), "stream", stalled_stream)
+    await world.commands.send_message(
+        world.ctx, world.session.id, "Run the test suite", request_key="cancel-stream"
+    )
+    await asyncio.wait_for(started.wait(), timeout=5)
+    await world.commands.cancel(world.ctx, world.session.id)
+    await asyncio.wait_for(world.scheduler.drain(), timeout=5)
+
+    assert closed.is_set()
+    assert await world.status() == "cancelled"
+    assert "message.completed" not in await world.types()
+    assert not await world.sql("SELECT 1 FROM agent_sessions WHERE lease_owner IS NOT NULL")

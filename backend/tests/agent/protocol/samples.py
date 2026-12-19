@@ -50,6 +50,11 @@ SAMPLES: dict[str, dict[str, Any]] = {
         "steps": [{"id": "s1", "title": "Read the test", "status": "completed"}],
     },
     "plan.decided": {"plan_id": "p1", "decision": "approved", "by": "user"},
+    "workflow.routed": {
+        "workflow": "evidence_lookup",
+        "mode": "act",
+        "tools": [{"id": "read_file", "source": "builtin"}],
+    },
     "tool.call.proposed": {
         "tool_call_id": "tc1",
         "tool": "read_file",

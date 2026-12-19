@@ -199,7 +199,7 @@ class WorkspaceFs:
 
     async def _base(self, ctx: TenantContext, session_id: UUID):  # type: ignore[no-untyped-def]
         row = await self.files.commands._own(ctx, session_id)
-        factory = self.files.commands.runner.d.base_files
+        factory = self.files.commands.base_files
         base = await factory(row) if factory else None
         if base is None:
             raise FileError(404, "no_base_snapshot")

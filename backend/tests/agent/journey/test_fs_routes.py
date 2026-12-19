@@ -417,12 +417,11 @@ class FakeBase:
 
 async def test_changes_and_base_files_against_the_starting_snapshot(env):
     assert (await env.get("changes")).status_code == 404  # no base snapshot configured
-    deps = env.world.commands.runner.d
 
     async def base_files(_row):
         return FakeBase()
 
-    deps.base_files = base_files
+    env.world.commands.base_files = base_files
     assert (await env.get("changes")).json() == {"changes": [], "truncated": False}
     assert (
         await env.put("src/app.py", b"changed\n", headers={"If-Match": f'"{APP_HASH}"'})

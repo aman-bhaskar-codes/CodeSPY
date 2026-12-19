@@ -78,7 +78,7 @@ class FileSaveConflict(Exception):  # noqa: N818
 class WorkspaceFiles:
     def __init__(self, commands: AgentCommands) -> None:
         self.commands = commands
-        self.workspaces = commands.runner.d.workspaces
+        self.workspaces = commands.workspaces
 
     async def _open(self, ctx: TenantContext, session_id: UUID) -> OpenWorkspace:
         row = await self.commands._own(ctx, session_id)

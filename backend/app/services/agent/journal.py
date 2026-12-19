@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.db.transaction import transaction
 from app.domain.errors import DuplicateConflict
 from app.models.agent_tables import agent_effects
+from app.services.agent.lease import fence_agent_write
 
 Phase = Literal["intent", "started", "receipt"]
 Kind = Literal["model", "tool"]
@@ -68,6 +69,7 @@ class AgentJournal:
         if len(plaintext) > MAX_PAYLOAD_BYTES:
             raise ValueError("journal record is too large")
         async with transaction(self.factory) as s:
+            await fence_agent_write(s, org, session)
             cipher = self.cipher.encrypt(plaintext, org, session, effect_id, phase)
             inserted = await s.scalar(
                 insert(agent_effects)

@@ -56,7 +56,7 @@ class OpenTerminal:
 class TerminalService:
     def __init__(self, commands: AgentCommands) -> None:
         self.commands = commands
-        self.workspaces = commands.runner.d.workspaces
+        self.workspaces = commands.workspaces
         self._by_session: dict[UUID, int] = {}
         self._by_principal: dict[UUID, int] = {}
 
@@ -66,10 +66,10 @@ class TerminalService:
         row = await self.commands._own(ctx, session_id)
         if row.status in FINISHED:
             raise InvalidTransition("this session has ended")
-        limits = self.commands.runner.d.limits
+        limits = self.commands.limits
         if limits is not None:
             await limits.take(ctx.org_id, ctx.principal_id, "terminal", limits.limits.terminal)
-        kill = self.commands.runner.d.kill
+        kill = self.commands.kill
         if kill is not None and await kill.reason(ctx.org_id) is not None:
             raise TerminalRefused("kill_switch_engaged")
         if (
@@ -122,7 +122,7 @@ class TerminalService:
                 await self.commands.log.append(
                     s, ctx.org_id, session_id, kind, payload, event_key=f"{kind}.{terminal_id}"
                 )
-                audit = self.commands.runner.d.audit
+                audit = self.commands.audit
                 if audit is not None:
                     await audit.append(
                         s,
@@ -136,7 +136,7 @@ class TerminalService:
 
     async def _meter(self, opened: OpenTerminal) -> None:
         """Record how long the terminal was open (metering never makes closing fail)."""
-        limits = self.commands.runner.d.limits
+        limits = self.commands.limits
         if limits is None or limits.usage is None:
             return
         who = UsageWho(opened._ctx.org_id, opened._ctx.principal_id, None, opened._session_id)

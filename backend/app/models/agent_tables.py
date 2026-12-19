@@ -56,6 +56,32 @@ agent_events = sa.Table(
     uq("uq_agent_event_key", "org_id", "session_id", "event_key"),
 )
 
+agent_wakeups = sa.Table(
+    "agent_wakeups",
+    md,
+    orgid(),
+    col("session_id", "uuid"),
+    col("event_seq", "bigint"),
+    created(),
+    col("handled_at", "time", nullable=True),
+    pk("org_id", "session_id", "event_seq"),
+    sa.ForeignKeyConstraint(
+        ("org_id", "session_id", "event_seq"),
+        ("agent_events.org_id", "agent_events.session_id", "agent_events.seq"),
+        name="fk_agent_wakeup_event",
+        ondelete="CASCADE",
+    ),
+)
+
+sa.Index(
+    "ix_agent_wakeups_pending",
+    agent_wakeups.c.created_at,
+    agent_wakeups.c.org_id,
+    agent_wakeups.c.session_id,
+    agent_wakeups.c.event_seq,
+    postgresql_where=agent_wakeups.c.handled_at.is_(None),
+)
+
 agent_session_checkpoints = sa.Table(
     "agent_session_checkpoints",
     md,

@@ -23,7 +23,7 @@ def zip_bytes():
     return buf.getvalue()
 
 
-async def submission_scenario(factory, tmp_path):
+async def submission_scenario(factory, tmp_path, *, body=None):
     _, ctx, snap, _, _ = await scenario(factory)
     async with factory() as s, s.begin():
         await s.execute(
@@ -37,7 +37,7 @@ async def submission_scenario(factory, tmp_path):
         await s.execute(insert(PHASE2_TABLES["org_work_limits"]).values(org_id=ctx.org_id))
     store = LocalObjectStore(tmp_path / "objects")
     svc = SubmissionService(factory, store)
-    body = zip_bytes()
+    body = zip_bytes() if body is None else body
     request = UploadReservationV1(
         repository_id=snap.repository_id, filename="fixture.zip", declared_size=len(body)
     )

@@ -12,23 +12,26 @@ again when they answer. It stops after the current step when interrupted, for go
 and when a budget runs out.
 """
 
+import asyncio
 import contextlib
 import dataclasses
 import json
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass
-from typing import Any, Literal
-from uuid import UUID
+from typing import Any, Literal, TypeVar
+from uuid import UUID, uuid4
 
 from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.agents.prompts import load_prompt
+from app.agents.workflow_skills import load_workflow_skill, workflow_skill_name
 from app.contracts.agent_events import AgentEventV1
 from app.contracts.agent_tools import AgentToolResultV1
 from app.contracts.workspace import SandboxSpecV1
 from app.db.transaction import transaction
-from app.domain.errors import RateLimited
+from app.domain.errors import RateLimited, ScopeViolation
 from app.domain.scope import TenantContext
 from app.models.agent_tables import agent_events, agent_sessions
 from app.ports.agent_model import (
@@ -44,19 +47,27 @@ from app.ports.agent_model import (
     ToolCallRequested,
 )
 from app.ports.sandbox import SandboxError, SandboxPort
+from app.security.authorization import require_snapshot
 from app.services.agent.approvals import ApprovalService
 from app.services.agent.audit import AuditLog, KillSwitch
 from app.services.agent.checkpoints import CheckpointService, hidden
 from app.services.agent.context import budget_for, compact
 from app.services.agent.context import estimate as estimate_tokens
-from app.services.agent.control import FINISHED, SessionControl, SessionRow
+from app.services.agent.control import (
+    FINISHED,
+    SessionControl,
+    SessionRow,
+    finish_cancelled_session,
+)
 from app.services.agent.event_log import AgentEventLog
 from app.services.agent.explorer import Explorer
 from app.services.agent.journal import AgentJournal
+from app.services.agent.lease import AgentLeaseLost, AgentRunLease, run_lease
 from app.services.agent.limits import LimitService, ModelMeter
-from app.services.agent.policy import PolicyV1
+from app.services.agent.policy import Decision, PolicyV1
 from app.services.agent.tools import read_tools, tools_for_mode
 from app.services.agent.tools.base import Tool, ToolContext, fail, succeed
+from app.services.agent.tools.browser_actions import BrowserActionsRenderer, SessionBrowserActions
 from app.services.agent.tools.edit_tools import (
     EditPlan,
     EditTool,
@@ -71,12 +82,26 @@ from app.services.agent.tools.exec_tools import (
     exec_plan_from_json,
     exec_plan_to_json,
 )
+from app.services.agent.tools.mcp_evidence import McpEvidence
 from app.services.agent.tools.output import OutputBatch, OutputCoalescer
 from app.services.agent.tools.plan_tools import ProposePlan, ProposePlanArgs
 from app.services.agent.tools.ports import BaseFilesPort, BinaryFactsPort, KnowledgeGraphPort
+from app.services.agent.tools.preview import (
+    InspectPreview,
+    PortTarget,
+    PreviewRenderer,
+    requested_preview_port,
+)
 from app.services.agent.tools.registry import ToolRegistry, guarded
 from app.services.agent.tools.runners import event_payload
+from app.services.agent.tools.start_preview import (
+    BUILD_PREVIEW_PREFIX,
+    FULL_STACK_PREVIEW_PREFIX,
+    StartFullStackPreview,
+    StartStaticPreview,
+)
 from app.services.agent.tools.text import redact
+from app.services.agent.workflow_shadow import WorkflowRoute, select_workflow
 from app.services.usage import UsageWho
 from app.services.workspace.service import OpenWorkspace, WorkspaceService
 
@@ -120,11 +145,17 @@ class AgentDeps:
     knowledge_graph: Callable[[TenantContext, SessionRow], KnowledgeGraphPort | None] | None = None
     #: Published binary facts for a session (optional). When it gives one, the binary tools and the prompt that explains them are offered.
     binary_facts: Callable[[TenantContext, SessionRow], BinaryFactsPort | None] | None = None
+    local_workflow_routing: bool = False
+    mcp_evidence_factory: async_sessionmaker[AsyncSession] | None = None
+    preview_renderer: PreviewRenderer | None = None
+    preview_target: PortTarget | None = None
+    browser_actions: BrowserActionsRenderer | None = None
 
 
 @dataclass
 class _Run:
     ctx: TenantContext
+    control: SessionControl
     row: SessionRow
     turn: int
     workspace: OpenWorkspace
@@ -133,10 +164,23 @@ class _Run:
     policy: PolicyV1
     graph: bool = False
     binary: bool = False
+    workflow: WorkflowRoute | None = None
+    skill: str | None = None
+    routing_revision: int = 0
+    routed_payload: dict[str, Any] | None = None
 
 
 class _Parked(Exception):  # noqa: N818 -- control flow, not an error
     """The loop must wait for a person."""
+
+
+class _ActiveStop(Exception):  # noqa: N818 -- control flow, not an error
+    def __init__(self, row: SessionRow, kill_reason: str | None = None):
+        self.row = row
+        self.kill_reason = kill_reason
+
+
+_T = TypeVar("_T")
 
 
 class SessionRunner:
@@ -159,45 +203,132 @@ class SessionRunner:
 
     async def run(self, ctx: TenantContext, session_id: UUID) -> RunOutcome:
         """Drive the session until it finishes its turn, needs a person, or is stopped."""
-        if not await self.d.control.acquire(ctx.org_id, session_id):
+        base = self.d.control
+        control = SessionControl(
+            base.factory, base.log, f"{base.owner}-{uuid4().hex}", lease_seconds=base.lease_seconds
+        )
+        if not await control.acquire(ctx.org_id, session_id):
             return RunOutcome("busy")
+        token = run_lease.set(AgentRunLease(ctx.org_id, session_id, control.owner))
+        drive = asyncio.create_task(self._drive(ctx, session_id, control))
+        heartbeat = asyncio.create_task(self._keep_lease(ctx, session_id, control))
         try:
-            return await self._drive(ctx, session_id)
+            await asyncio.wait({drive, heartbeat}, return_when=asyncio.FIRST_COMPLETED)
+            if heartbeat.done():
+                heartbeat.result()
+                return RunOutcome("lease_lost")
+            return drive.result()
+        except AgentLeaseLost:
+            return RunOutcome("lease_lost")
         finally:
-            await self.d.control.release(ctx.org_id, session_id)
+            drive.cancel()
+            heartbeat.cancel()
+            try:
+                await asyncio.gather(drive, heartbeat, return_exceptions=True)
+            finally:
+                run_lease.reset(token)
+                await control.release(ctx.org_id, session_id)
 
-    async def cancel(self, ctx: TenantContext, session_id: UUID) -> RunOutcome:
-        """End a session that is not running. A running one sees the flag at its next step."""
-        await self.d.control.request(ctx.org_id, session_id, "cancel")
-        if not await self.d.control.acquire(ctx.org_id, session_id):
-            return RunOutcome("busy", "the loop will stop at its next step")
-        try:
-            row = await self.d.control.load(ctx.org_id, session_id)
-            return await self._cancelled(ctx, row)
-        finally:
-            await self.d.control.release(ctx.org_id, session_id)
+    async def _keep_lease(
+        self, ctx: TenantContext, session_id: UUID, control: SessionControl
+    ) -> None:
+        while True:
+            await asyncio.sleep(control.lease_seconds / 3)
+            if not await control.renew(ctx.org_id, session_id):
+                return
 
     # --- the loop --------------------------------------------------------------------------------
 
-    async def _drive(self, ctx: TenantContext, session_id: UUID) -> RunOutcome:
+    async def _drive(
+        self, ctx: TenantContext, session_id: UUID, control: SessionControl
+    ) -> RunOutcome:
         org = ctx.org_id
-        row = await self.d.control.load(org, session_id)
+        row = await control.load(org, session_id)
         if row.status in FINISHED:
             return RunOutcome("cancelled" if row.status == "cancelled" else "finished")
         if row.control == "cancel":
-            return await self._cancelled(ctx, row)
+            return await self._cancelled(control, ctx, row)
         events = await self._events(org, session_id)
-        turn = sum(1 for e in events if e.type == "message.user")
+        messages = [e for e in events if e.type == "message.user"]
+        turn = len(messages)
         if turn == 0:
             return RunOutcome("finished", "nothing to answer")
         if row.status == "idle" and await self._turn_answered(org, session_id, turn):
             return RunOutcome("finished")
+        if (stop := await self._check_repository(ctx, row, control, turn)) is not None:
+            return stop
         workspace = await self.d.workspaces.open(
             ctx, session_id, row.repository_id, row.snapshot_id
         )
         graph = self.d.knowledge_graph(ctx, row) if self.d.knowledge_graph else None
         binary = self.d.binary_facts(ctx, row) if self.d.binary_facts else None
-        registry = tools_for_mode(row.mode, graph=graph is not None, binary=binary is not None)
+        workflow = (
+            select_workflow(messages[-1].payload["text"]) if self.d.local_workflow_routing else None
+        )
+        prompt = messages[-1].payload["text"]
+        full_stack = prompt.startswith(FULL_STACK_PREVIEW_PREFIX)
+        build_preview = (
+            row.mode == "act"
+            and self.d.preview_target is not None
+            and (full_stack or prompt.startswith(BUILD_PREVIEW_PREFIX))
+        )
+        if build_preview:
+            workflow = "improve"
+        registry = tools_for_mode(
+            row.mode, graph=graph is not None, binary=binary is not None, workflow=workflow
+        )
+        if build_preview:
+            launch = StartFullStackPreview() if full_stack else StartStaticPreview()
+            registry = ToolRegistry([*registry.tools(), launch])
+            if (
+                full_stack
+                and self.d.browser_actions is not None
+                and self.d.preview_target is not None
+            ):
+                registry = ToolRegistry(
+                    [
+                        *registry.tools(),
+                        SessionBrowserActions(
+                            self.d.preview_target,
+                            self.d.browser_actions,
+                            ctx,
+                            session_id,
+                            3000,
+                            live=True,
+                        ),
+                    ]
+                )
+        if self.d.mcp_evidence_factory is not None and workflow in (
+            "evidence_lookup",
+            "reverse_engineer",
+        ):
+            registry = ToolRegistry(
+                [
+                    *registry.tools(),
+                    McpEvidence(
+                        self.d.mcp_evidence_factory, ctx, row.repository_id, row.snapshot_id
+                    ),
+                ]
+            )
+        if (
+            workflow == "preview_check"
+            and self.d.preview_target is not None
+            and (port := requested_preview_port(messages[-1].payload["text"])) is not None
+        ):
+            preview_tools: list[Tool] = []
+            if self.d.preview_renderer is not None:
+                preview_tools.append(
+                    InspectPreview(
+                        self.d.preview_target, self.d.preview_renderer, ctx, session_id, port
+                    )
+                )
+            if self.d.browser_actions is not None and row.mode == "act":
+                preview_tools.append(
+                    SessionBrowserActions(
+                        self.d.preview_target, self.d.browser_actions, ctx, session_id, port
+                    )
+                )
+            registry = ToolRegistry(preview_tools)
         base = await self.d.base_files(row) if self.d.base_files else None
         attach = getattr(graph, "with_workspace", None)
         if attach is not None:  # the graph then shows this session's own edits
@@ -211,8 +342,12 @@ class SessionRunner:
             binary=binary,
         )
         explorer = Explorer(self.d.model, read_tools(), plain)
+        routing_events = [
+            event for event in events if event.turn == turn and event.type == "workflow.routed"
+        ]
         run = _Run(
             ctx=ctx,
+            control=control,
             row=row,
             turn=turn,
             workspace=workspace,
@@ -221,14 +356,17 @@ class SessionRunner:
             policy=self.d.policy.with_rules(await self.d.approvals.session_rules(org, session_id)),
             graph=graph is not None,
             binary=binary is not None,
+            workflow=workflow,
+            routing_revision=len(routing_events),
+            routed_payload=routing_events[-1].payload if routing_events else None,
         )
         try:
             await self._close_earlier_turns(run)
-            await self.d.control.set_status(org, session_id, "running", turn=turn)
+            await control.set_status(org, session_id, "running", turn=turn)
             step = 0
             while True:
-                if (stop := await self._should_stop(run, step)) is not None:
-                    return stop
+                if (halt := await self._should_stop(run, step)) is not None:
+                    return halt
                 turn_record = await self._model_step(run, step)
                 if isinstance(turn_record, RunOutcome):
                     return turn_record
@@ -237,12 +375,26 @@ class SessionRunner:
                     await self._finish(run)
                     return RunOutcome("finished")
                 for call in calls:
-                    if (stop := await self._should_stop(run, step)) is not None:
-                        return stop
+                    if (halt := await self._should_stop(run, step)) is not None:
+                        return halt
                     await self._tool(
                         run, ModelToolCall(call["id"], call["name"], call["arguments_json"])
                     )
                 step += 1
+        except _ActiveStop as active:
+            if active.kill_reason is not None:
+                return await self._killed(run, active.kill_reason)
+            if active.row.control == "interrupt":
+                await control.clear_interrupt(ctx.org_id, session_id)
+                await control.set_status(
+                    ctx.org_id,
+                    session_id,
+                    "interrupted",
+                    turn=run.turn,
+                    reason="interactive preview stopped by the user",
+                )
+                return RunOutcome("interrupted")
+            return await self._cancelled(control, ctx, active.row)
         except _Parked:
             return RunOutcome("parked")
 
@@ -255,10 +407,49 @@ class SessionRunner:
             last, step = record, step + 1
         return last is not None and not last["tool_calls"]
 
+    async def _check_repository(
+        self, ctx: TenantContext, row: SessionRow, control: SessionControl, turn: int
+    ) -> RunOutcome | None:
+        factory = self.d.mcp_evidence_factory
+        if factory is None and (
+            self.d.preview_renderer is not None or self.d.browser_actions is not None
+        ):
+            factory = self.d.factory
+        if factory is None:
+            return None
+        try:
+            async with factory() as session:
+                if ctx.principal_id != row.principal_id:
+                    raise ScopeViolation("session unavailable")
+                await require_snapshot(session, ctx, row.repository_id, row.snapshot_id)
+        except ScopeViolation:
+            async with transaction(self.d.factory) as session:
+                await self.d.log.append(
+                    session,
+                    ctx.org_id,
+                    row.id,
+                    "error",
+                    {
+                        "code": "repository_access_revoked",
+                        "message": "This session can no longer access the repository.",
+                        "retryable": False,
+                        "scope": "turn",
+                    },
+                    turn=turn,
+                    event_key=f"error.repository_access_revoked.{turn}",
+                )
+            await control.set_status(ctx.org_id, row.id, "idle", turn=turn)
+            return RunOutcome("limit", "repository_access_revoked")
+        return None
+
     async def _should_stop(self, run: _Run, step: int) -> RunOutcome | None:
         org, sid = run.ctx.org_id, run.row.id
-        if not await self.d.control.renew(org, sid):
+        if not await run.control.renew(org, sid):
             return RunOutcome("lease_lost")
+        if (
+            stop := await self._check_repository(run.ctx, run.row, run.control, run.turn)
+        ) is not None:
+            return stop
         if self.d.kill is not None and (why := await self.d.kill.reason(org)) is not None:
             return await self._killed(run, why)
         if self.d.limits is not None:
@@ -276,16 +467,16 @@ class SessionRunner:
                     },
                     key=f"error.daily_cost_limit.{run.turn}",
                 )
-                await self.d.control.set_status(
+                await run.control.set_status(
                     org, sid, "idle", turn=run.turn, reason="daily_cost_limit"
                 )
                 return RunOutcome("limit", "daily_cost_limit")
-        current = await self.d.control.load(org, sid)
+        current = await run.control.load(org, sid)
         if current.control == "cancel":
-            return await self._cancelled(run.ctx, current)
+            return await self._cancelled(run.control, run.ctx, current)
         if current.control == "interrupt":
-            await self.d.control.clear_interrupt(org, sid)
-            await self.d.control.set_status(
+            await run.control.clear_interrupt(org, sid)
+            await run.control.set_status(
                 org, sid, "interrupted", turn=run.turn, reason="interrupted by the user"
             )
             return RunOutcome("interrupted")
@@ -312,7 +503,7 @@ class SessionRunner:
                     },
                     key=f"error.{reason}.{run.turn}",
                 )
-                await self.d.control.set_status(org, sid, "idle", turn=run.turn, reason=reason)
+                await run.control.set_status(org, sid, "idle", turn=run.turn, reason=reason)
                 return RunOutcome("limit", reason)
         return None
 
@@ -340,21 +531,17 @@ class SessionRunner:
                     {"turn": run.turn},
                     session_id=sid,
                 )
-        await self.d.control.set_status(org, sid, "interrupted", turn=run.turn, reason=why)
+        await run.control.set_status(org, sid, "interrupted", turn=run.turn, reason=why)
         return RunOutcome("interrupted", "kill_switch")
 
-    async def _cancelled(self, ctx: TenantContext, row: SessionRow) -> RunOutcome:
-        org, sid = ctx.org_id, row.id
-        await self.d.control.set_status(
-            org, sid, "cancelled", turn=0, reason="cancelled by the user"
-        )
-        workspace = await self.d.workspaces.open(ctx, sid, row.repository_id, row.snapshot_id)
-        await self.d.sandbox.release(workspace.handle)
-        await self.d.workspaces.close(workspace)
+    async def _cancelled(
+        self, control: SessionControl, ctx: TenantContext, row: SessionRow
+    ) -> RunOutcome:
+        await finish_cancelled_session(control, self.d.workspaces, ctx, row)
         return RunOutcome("cancelled")
 
     async def _finish(self, run: _Run) -> None:
-        await self.d.control.set_status(run.ctx.org_id, run.row.id, "idle", turn=run.turn)
+        await run.control.set_status(run.ctx.org_id, run.row.id, "idle", turn=run.turn)
 
     async def _reconcile_user_edits(self, run: _Run) -> None:
         """Record what the person changed since the last revision (editor, terminal, extensions) before the
@@ -400,10 +587,11 @@ class SessionRunner:
                         },
                         key=f"error.cost_limit.{eid}",
                     )
-                    await self.d.control.set_status(
+                    await run.control.set_status(
                         org, sid, "idle", turn=run.turn, reason="spending_budget_exhausted"
                     )
                     return RunOutcome("limit", "spending_budget_exhausted")
+            await self._record_workflow(run)
             await self._emit(
                 run,
                 "message.started",
@@ -412,7 +600,7 @@ class SessionRunner:
                 parent=f"message:{message_id}",
             )
             try:
-                record = await self._call_model(run, request, message_id)
+                record = await self._while_active(run, self._call_model(run, request, message_id))
             except ModelUnavailable as unavailable:
                 if limits is not None:
                     await limits.release(org, sid, eid)
@@ -427,7 +615,7 @@ class SessionRunner:
                     },
                     key=f"error.model.{eid}",
                 )
-                await self.d.control.set_status(
+                await run.control.set_status(
                     org, sid, "idle", turn=run.turn, reason=unavailable.code
                 )
                 return RunOutcome("failed", unavailable.code)
@@ -461,6 +649,27 @@ class SessionRunner:
         await self._limits(run, step, eid)
         return record
 
+    async def _record_workflow(self, run: _Run) -> None:
+        if run.workflow is None:
+            return
+        payload = {
+            "workflow": run.workflow,
+            "mode": run.row.mode,
+            **({"skill": run.skill} if run.skill else {}),
+            "tools": [{"id": tool.name, "source": tool.source} for tool in run.registry.tools()],
+        }
+        if payload == run.routed_payload:
+            return
+        revision = run.routing_revision + 1
+        event = await self._emit(
+            run,
+            "workflow.routed",
+            payload,
+            key=f"workflow.routed.{run.turn}.{revision}",
+        )
+        run.routing_revision = revision
+        run.routed_payload = event.payload
+
     @staticmethod
     def _meter(run: "_Run", record: dict[str, Any]) -> ModelMeter:
         usage = record["usage"]
@@ -474,6 +683,32 @@ class SessionRunner:
             principal_id=run.ctx.principal_id,
             repository_id=run.row.repository_id,
         )
+
+    async def _while_active(
+        self, run: _Run, operation: Coroutine[Any, Any, _T], *, interruptible: bool = False
+    ) -> _T:
+        org, sid = run.ctx.org_id, run.row.id
+        task = asyncio.create_task(operation)
+        try:
+            while not task.done():
+                done, _ = await asyncio.wait({task}, timeout=0.25)
+                if done:
+                    return task.result()
+                current = await run.control.load(org, sid)
+                if current.control == "cancel" or (
+                    interruptible and current.control == "interrupt"
+                ):
+                    raise _ActiveStop(current)
+                if (
+                    self.d.kill is not None
+                    and (reason := await self.d.kill.reason(org)) is not None
+                ):
+                    raise _ActiveStop(current, reason)
+            return task.result()
+        finally:
+            if not task.done():
+                task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
     async def _call_model(
         self, run: _Run, request: ModelRequest, message_id: str
@@ -561,8 +796,72 @@ class SessionRunner:
                 compaction.stubbed_results,
                 compaction.condensed_exchanges,
             )
+        system = self._system_prompt(run).text("system.md")
+        if run.workflow is not None:
+            logger.info(
+                "workflow_route=%s offered_tools=%s", run.workflow, [spec.name for spec in specs]
+            )
+        if run.workflow in ("evidence_lookup", "reverse_engineer"):
+            system += "\n\nThis turn is read-only. Use source evidence and report what you found."
+        elif run.workflow == "clarify":
+            system += "\n\nAsk the user to clarify their goal or target. No tools are available."
+        elif run.workflow == "preview_check":
+            if run.registry.tool(SessionBrowserActions.name) is not None:
+                system += (
+                    "\n\nInteractive preview actions require batch approval. "
+                    "Static inspection, if offered, shows only the initial HTML."
+                )
+            elif run.registry.tool(InspectPreview.name) is not None:
+                system += (
+                    "\n\nUse the preview tool to inspect the initial HTML. "
+                    "Report only what its result supports."
+                )
+            else:
+                system += (
+                    "\n\nPreview inspection needs one explicit port and an available renderer. "
+                    "Do not claim to have inspected the preview."
+                )
+        latest_user = next((item.text for item in reversed(messages) if item.role == "user"), "")
+        browser_actions_available = run.registry.tool(SessionBrowserActions.name) is not None
+        run.skill = (
+            workflow_skill_name(
+                run.workflow, latest_user, browser_actions_available=browser_actions_available
+            )
+            or None
+        )
+        if run.skill:
+            system += "\n\n" + load_workflow_skill(run.skill)
+        if run.registry.tool(StartFullStackPreview.name) is not None:
+            system += (
+                "\n\nThe user chose Full-stack Build and Preview. Create server.py with a "
+                "Python standard-library HTTP backend binding 127.0.0.1:8001 and returning 200 "
+                "for GET /api/health. Use SQLite for persistence. Create public/index.html with "
+                "a dependency-free frontend. Use local assets only, including styles and fonts. "
+                "Use relative /api/ URLs and GET and POST only. "
+                "The preview launcher serves public/ on port 3000 and forwards /api/ to the backend. "
+                "Wait until both files are approved and applied, then call start_full_stack_preview "
+                "exactly once. Do not launch either process with any other tool."
+            )
+            if browser_actions_available:
+                system += (
+                    "\nAfter launch, you must verify the app yourself with "
+                    "run_session_browser_actions. Use fill, click, filter, reload and assertions "
+                    "with exact accessible names. Each batch starts a new browser, but API state "
+                    "persists. Use distinct synthetic task names in each batch. On a failed "
+                    "assertion, inspect the relevant frontend and backend source, propose a minimal fix, and rerun "
+                    "the same behavior in the browser. Frontend edits are served immediately and changes to server.py restart the backend. "
+                    "Report the observed result, and state any check that remains unresolved."
+                )
+        elif run.registry.tool(StartStaticPreview.name) is not None:
+            system += (
+                "\n\nThe user chose Build and Preview. Build a dependency-free static web project "
+                "under public/ with public/index.html as its entry point. Create real files with "
+                "workspace tools. Wait for edits to be applied, verify the result, then call "
+                "start_static_preview exactly once to start the server and open it in their IDE. "
+                "Do not start or launch a server with another tool."
+            )
         return ModelRequest(
-            system=self._system_prompt(run).text("system.md"),
+            system=system,
             messages=trimmed,
             tools=specs,
             profile=run.row.model_profile,
@@ -614,7 +913,7 @@ class SessionRunner:
                 AgentToolResultV1.model_validate_json(json.dumps(phases["receipt"]["result"])),
             )
             return
-        if call.name == ProposePlan.name:
+        if call.name == ProposePlan.name and run.workflow in (None, "improve"):
             await self._plan(run, call, phases)
             return
         parsed = run.registry.parse(call.name, call.arguments_json)
@@ -870,6 +1169,11 @@ class SessionRunner:
                 await self._finish_tool(run, call, planned)
                 return
             decision = run.policy.decide("exec", planned.rule_key, mode=run.row.mode)
+            if (
+                isinstance(tool, (SessionBrowserActions, StartStaticPreview))
+                and decision.verdict != "deny"
+            ):
+                decision = Decision("ask", "preview execution needs approval")
             intent = {
                 "tool": call.name,
                 "arguments_json": call.arguments_json,
@@ -911,7 +1215,16 @@ class SessionRunner:
             )
 
         streaming = dataclasses.replace(run.tool_ctx, on_output=sink)
-        result = await guarded(call.name, lambda: tool.run_plan(streaming, plan))
+        try:
+            result = await self._while_active(
+                run,
+                guarded(call.name, lambda: tool.run_plan(streaming, plan)),
+                interruptible=isinstance(tool, SessionBrowserActions),
+            )
+        except _ActiveStop:
+            # Record partial changes without repeating the command.
+            await self._exec(run, call, tool, args, {**phases, "started": {"at": "approved"}})
+            raise
         await self._checkpoint(
             run, result.data.get("workspace_revision"), _after_running(plan.display)
         )
@@ -1007,7 +1320,9 @@ class SessionRunner:
                 event_key=f"session.mode.changed.plan:{plan_id}",
             )
         run.row = dataclasses.replace(run.row, mode="act")
-        run.registry = tools_for_mode("act", graph=run.graph, binary=run.binary)
+        run.registry = tools_for_mode(
+            "act", graph=run.graph, binary=run.binary, workflow=run.workflow
+        )
         await self._finish_tool(
             run,
             call,
@@ -1052,9 +1367,9 @@ class SessionRunner:
         )
         row = await self.d.approvals.expire_if_due(org, sid, approval_id, run.turn)
         if row.status == "pending":
-            await self.d.control.set_status(org, sid, "waiting_approval", turn=run.turn)
+            await run.control.set_status(org, sid, "waiting_approval", turn=run.turn)
             raise _Parked
-        await self.d.control.set_status(org, sid, "running", turn=run.turn)
+        await run.control.set_status(org, sid, "running", turn=run.turn)
         if row.status == "approved":
             return None
         why = (
@@ -1190,15 +1505,8 @@ class SessionRunner:
             )
 
     async def _events(self, org: UUID, session: UUID) -> list[AgentEventV1]:
-        out: list[AgentEventV1] = []
-        after = 0
         async with transaction(self.d.factory) as s:
-            while True:
-                page = await self.d.log.read_after(s, org, session, after, 200)
-                out.extend(page)
-                if len(page) < 200:
-                    return out
-                after = page[-1].seq
+            return await self.d.log.read_all(s, org, session)
 
     async def _close_earlier_turns(self, run: _Run) -> None:
         """Answer tool calls an earlier, abandoned turn left open, so the model sees a whole conversation."""

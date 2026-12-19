@@ -22,6 +22,10 @@ REPLAY_LIMIT = 2000
 HEARTBEAT_SECONDS = 15.0
 
 Mode = Literal["plan", "act"]
+WorkflowRoute = Literal[
+    "evidence_lookup", "reverse_engineer", "improve", "preview_check", "clarify"
+]
+ToolSource = Literal["builtin", "codespy_mcp", "workspace_preview"]
 SessionStatus = Literal[
     "idle", "running", "waiting_approval", "interrupted", "completed", "failed", "cancelled"
 ]
@@ -225,6 +229,18 @@ class PlanDecided(_Payload):
     by: ID
 
 
+class OfferedTool(_Payload):
+    id: ID
+    source: ToolSource
+
+
+class WorkflowRouted(_Payload):
+    workflow: WorkflowRoute
+    mode: Mode
+    tools: list[OfferedTool] = Field(max_length=100)
+    skill: ID | None = None
+
+
 class ToolCallProposed(_Payload):
     tool_call_id: ID
     tool: ID
@@ -365,6 +381,7 @@ PAYLOADS: dict[str, type[_Payload]] = {
     "plan.proposed": PlanProposed,
     "plan.updated": PlanUpdated,
     "plan.decided": PlanDecided,
+    "workflow.routed": WorkflowRouted,
     "tool.call.proposed": ToolCallProposed,
     "tool.call.started": ToolCallStarted,
     "tool.call.output": ToolCallOutput,

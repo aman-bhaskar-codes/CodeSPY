@@ -32,6 +32,7 @@ from app.models.agent_tables import agent_sessions
 from app.models.workspace_tables import workspace_revisions, workspaces
 from app.ports.sandbox import SandboxPort
 from app.services.agent.event_log import AgentEventLog
+from app.services.agent.lease import fence_workspace_edit
 from app.services.workspace.apply import apply_idempotently
 from app.services.workspace.changes import (
     Applied,
@@ -191,7 +192,10 @@ class WorkspaceService:
                 view = await self.sandbox.status(workspace.handle)
             else:
                 recovered = False
-                view, _ = await apply_idempotently(self.sandbox, workspace.handle, changes)
+                async with fence_workspace_edit(
+                    self.factory, workspace.ctx.org_id, workspace.session_id
+                ):
+                    view, _ = await apply_idempotently(self.sandbox, workspace.handle, changes)
             revision = await self._record(
                 workspace,
                 changes,

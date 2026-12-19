@@ -223,6 +223,15 @@ from app.services.agent.audit import AuditLog
 from app.services.agent.commands import AgentCommands
 from app.services.agent.event_log import AgentEventLog, EventCipher, LocalWaiter, Waiter
 from app.services.analysis_sources import locate_source
+from app.services.architecture_blueprint import (
+    BlueprintClaimRequestV1,
+    BlueprintClaimResultV1,
+    BlueprintEvidenceVerifier,
+    BlueprintQuoteRequestV1,
+    BlueprintQuoteResultV1,
+    render_blueprint,
+    verify_blueprint_claim,
+)
 from app.services.architecture_reports import (
     ArchitectureReportService,
     ReportInputsPending,
@@ -2192,6 +2201,62 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
             render_repository_markdown(report), media_type="text/markdown; charset=utf-8"
         )
 
+    @app.get(
+        reports_base + "/{report_id}/blueprint",
+        response_class=Response,
+        responses={200: {"content": {"text/markdown": {"schema": {"type": "string"}}}}},
+    )
+    async def architecture_blueprint(
+        request: Request, repository_id: UUID, snapshot_id: UUID, report_id: UUID
+    ) -> Response:
+        ctx = await repository_context(request, repository_id)
+        report = await architecture.get(ctx, repository_id, snapshot_id, report_id)
+        async with transaction(ports.factory) as session:
+            await require_snapshot(session, ctx, repository_id, snapshot_id)
+            source = await locate_source(session, ctx.org_id, repository_id, snapshot_id)
+        markdown = await render_blueprint(report, source, ports.source_reader)
+        async with transaction(ports.factory) as session:
+            await require_snapshot(session, ctx, repository_id, snapshot_id)
+            current = await locate_source(session, ctx.org_id, repository_id, snapshot_id)
+        if current != source:
+            raise ScopeViolation("Blueprint source identity changed")
+        return Response(markdown, media_type="text/markdown; charset=utf-8")
+
+    @app.post(reports_base + "/{report_id}/blueprint/verify-quote")
+    async def verify_blueprint_quote(
+        request: Request, repository_id: UUID, snapshot_id: UUID, report_id: UUID
+    ) -> BlueprintQuoteResultV1:
+        ctx = await repository_context(request, repository_id)
+        body = await json_body(request, BlueprintQuoteRequestV1)
+        report = await architecture.get(ctx, repository_id, snapshot_id, report_id)
+        async with transaction(ports.factory) as session:
+            source = await locate_source(session, ctx.org_id, repository_id, snapshot_id)
+        verifier = BlueprintEvidenceVerifier(report, source, ports.source_reader)
+        match = await verifier.cite(body.evidence, exact_quote=body.exact_quote)
+        async with transaction(ports.factory) as session:
+            await require_snapshot(session, ctx, repository_id, snapshot_id)
+            if await locate_source(session, ctx.org_id, repository_id, snapshot_id) != source:
+                raise ScopeViolation("Blueprint source identity changed")
+        return BlueprintQuoteResultV1(exact_match=match is not None)
+
+    @app.post(reports_base + "/{report_id}/blueprint/verify-claim")
+    async def architecture_verify_claim(
+        request: Request, repository_id: UUID, snapshot_id: UUID, report_id: UUID
+    ) -> BlueprintClaimResultV1:
+        ctx = await repository_context(request, repository_id)
+        body = await json_body(request, BlueprintClaimRequestV1)
+        report = await architecture.get(ctx, repository_id, snapshot_id, report_id)
+        async with transaction(ports.factory) as session:
+            await require_snapshot(session, ctx, repository_id, snapshot_id)
+            source = await locate_source(session, ctx.org_id, repository_id, snapshot_id)
+        verifier = BlueprintEvidenceVerifier(report, source, ports.source_reader)
+        result = await verify_blueprint_claim(body.claim, report, verifier)
+        async with transaction(ports.factory) as session:
+            await require_snapshot(session, ctx, repository_id, snapshot_id)
+            if await locate_source(session, ctx.org_id, repository_id, snapshot_id) != source:
+                raise ScopeViolation("Blueprint source identity changed")
+        return result
+
     @app.get("/api/v1/architecture-report-templates")
     async def architecture_report_templates(request: Request) -> ArchitectureTemplatesV1:
         await principal(request)
@@ -2549,7 +2614,18 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
             lexical_limit=body.lexical_limit,
             dense_limit=body.dense_limit,
             dense_index_id=body.dense_index_id,
+            expand_graph=body.expand_graph,
         )
+        graph = None
+        if body.expand_graph and body.limit > 5:
+            try:
+                inputs = await KnowledgeGraphService(ports.factory).inputs(
+                    ctx, repository_id, snapshot_id
+                )
+            except (NoPublishedGraphError, GraphTooLargeError):
+                pass
+            else:
+                graph = inputs.build()
         async with transaction(ports.factory) as s:
             svc = HybridSearchService(
                 s,
@@ -2557,6 +2633,8 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
                     s, embedding_port=ports.embedding_port, query_embedder=ports.query_embedder
                 ),
             )
+            if graph is not None:
+                return await svc.search_hybrid(req, graph=graph)
             return await svc.search_hybrid(req)
 
     @app.post("/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/context/assemble")
@@ -3479,6 +3557,27 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
         return app.openapi_schema
 
     app.openapi = openapi  # type: ignore[method-assign]  # FastAPI custom schema hook
+
+    async def blueprint_context(ctx: Any, target: Any, selection: Any) -> str:
+        repo, snapshot = target.repository_id, target.snapshot_id
+        report = await architecture.get(ctx, repo, snapshot, selection.report_id)
+        section = next((item for item in report.sections if item.name == selection.section), None)
+        if section is None or selection.statement_index >= len(section.statements):
+            raise HTTPException(422, "Blueprint statement unavailable")
+        statement = section.statements[selection.statement_index]
+        async with transaction(ports.factory) as session:
+            await require_snapshot(session, ctx, repo, snapshot)
+            source = await locate_source(session, ctx.org_id, repo, snapshot)
+        verifier = BlueprintEvidenceVerifier(report, source, ports.source_reader)
+        refs = [await verifier.cite(ref) for ref in statement.evidence]
+        if statement.kind == "unknown" or not refs or not all(refs):
+            raise HTTPException(422, "Blueprint statement evidence is unavailable")
+        async with transaction(ports.factory) as session:
+            await require_snapshot(session, ctx, repo, snapshot)
+            if await locate_source(session, ctx.org_id, repo, snapshot) != source:
+                raise ScopeViolation("Blueprint source identity changed")
+        return "\n".join(ref for ref in refs if ref is not None)
+
     if ports.agent_event_cipher is not None:
         register_agent_routes(
             app,
@@ -3495,5 +3594,6 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
             origin=settings.origin,
             remote_targets=ports.agent_remote_targets,
             preview_links=ports.agent_preview_links,
+            blueprint_context=blueprint_context,
         )
     return app

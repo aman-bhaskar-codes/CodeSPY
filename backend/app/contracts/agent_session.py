@@ -49,10 +49,17 @@ class AgentSessionListV1(Contract):
     items: tuple[AgentSessionSummaryV1, ...]
 
 
+class BlueprintSelectionV1(Contract):
+    report_id: UUID
+    section: Annotated[str, Field(min_length=1, max_length=64)]
+    statement_index: Annotated[int, Field(ge=0, lt=8)]
+
+
 class AgentMessageRequestV1(Contract):
     text: Annotated[str, Field(min_length=1, max_length=32768)]
     context: tuple[ContextChip, ...] = Field(default=(), max_length=50)
     queue: bool = False
+    blueprint: BlueprintSelectionV1 | None = None
 
 
 class AgentApprovalDecisionV1(Contract):

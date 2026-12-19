@@ -929,6 +929,30 @@ export type BinaryTableV1 = {
 };
 
 /**
+ * BlueprintClaimResultV1
+ */
+export type BlueprintClaimResultV1 = {
+    /**
+     * Citations
+     */
+    citations?: Array<string>;
+    /**
+     * Status
+     */
+    status: 'supported' | 'unknown';
+};
+
+/**
+ * BlueprintQuoteResultV1
+ */
+export type BlueprintQuoteResultV1 = {
+    /**
+     * Exact Match
+     */
+    exact_match: boolean;
+};
+
+/**
  * BoundaryLinkV1
  */
 export type BoundaryLinkV1 = {
@@ -2896,6 +2920,10 @@ export type HybridSearchRequestV1 = {
      * Exact Limit
      */
     exact_limit?: number;
+    /**
+     * Expand Graph
+     */
+    expand_graph?: boolean;
     /**
      * Lexical Limit
      */
@@ -8724,6 +8752,120 @@ export type GetArchitectureReportApiV1RepositoriesRepositoryIdSnapshotsSnapshotI
 };
 
 export type GetArchitectureReportApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdArchitectureReportsReportIdGetResponse = GetArchitectureReportApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdArchitectureReportsReportIdGetResponses[keyof GetArchitectureReportApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdArchitectureReportsReportIdGetResponses];
+
+export type ArchitectureBlueprintApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdArchitectureReportsReportIdBlueprintGetData = {
+    body?: never;
+    path: {
+        /**
+         * Repository Id
+         */
+        repository_id: string;
+        /**
+         * Snapshot Id
+         */
+        snapshot_id: string;
+        /**
+         * Report Id
+         */
+        report_id: string;
+    };
+    query?: never;
+    url: '/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/architecture-reports/{report_id}/blueprint';
+};
+
+export type ArchitectureBlueprintApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdArchitectureReportsReportIdBlueprintGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ArchitectureBlueprintApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdArchitectureReportsReportIdBlueprintGetError = ArchitectureBlueprintApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdArchitectureReportsReportIdBlueprintGetErrors[keyof ArchitectureBlueprintApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdArchitectureReportsReportIdBlueprintGetErrors];
+
+export type ArchitectureBlueprintApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdArchitectureReportsReportIdBlueprintGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: string;
+};
+
+export type ArchitectureBlueprintApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdArchitectureReportsReportIdBlueprintGetResponse = ArchitectureBlueprintApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdArchitectureReportsReportIdBlueprintGetResponses[keyof ArchitectureBlueprintApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdArchitectureReportsReportIdBlueprintGetResponses];
+
+export type ArchitectureVerifyClaimApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdArchitectureReportsReportIdBlueprintVerifyClaimPostData = {
+    body?: never;
+    path: {
+        /**
+         * Repository Id
+         */
+        repository_id: string;
+        /**
+         * Snapshot Id
+         */
+        snapshot_id: string;
+        /**
+         * Report Id
+         */
+        report_id: string;
+    };
+    query?: never;
+    url: '/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/architecture-reports/{report_id}/blueprint/verify-claim';
+};
+
+export type ArchitectureVerifyClaimApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdArchitectureReportsReportIdBlueprintVerifyClaimPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ArchitectureVerifyClaimApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdArchitectureReportsReportIdBlueprintVerifyClaimPostError = ArchitectureVerifyClaimApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdArchitectureReportsReportIdBlueprintVerifyClaimPostErrors[keyof ArchitectureVerifyClaimApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdArchitectureReportsReportIdBlueprintVerifyClaimPostErrors];
+
+export type ArchitectureVerifyClaimApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdArchitectureReportsReportIdBlueprintVerifyClaimPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: BlueprintClaimResultV1;
+};
+
+export type ArchitectureVerifyClaimApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdArchitectureReportsReportIdBlueprintVerifyClaimPostResponse = ArchitectureVerifyClaimApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdArchitectureReportsReportIdBlueprintVerifyClaimPostResponses[keyof ArchitectureVerifyClaimApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdArchitectureReportsReportIdBlueprintVerifyClaimPostResponses];
+
+export type VerifyBlueprintQuoteApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdArchitectureReportsReportIdBlueprintVerifyQuotePostData = {
+    body?: never;
+    path: {
+        /**
+         * Repository Id
+         */
+        repository_id: string;
+        /**
+         * Snapshot Id
+         */
+        snapshot_id: string;
+        /**
+         * Report Id
+         */
+        report_id: string;
+    };
+    query?: never;
+    url: '/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/architecture-reports/{report_id}/blueprint/verify-quote';
+};
+
+export type VerifyBlueprintQuoteApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdArchitectureReportsReportIdBlueprintVerifyQuotePostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type VerifyBlueprintQuoteApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdArchitectureReportsReportIdBlueprintVerifyQuotePostError = VerifyBlueprintQuoteApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdArchitectureReportsReportIdBlueprintVerifyQuotePostErrors[keyof VerifyBlueprintQuoteApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdArchitectureReportsReportIdBlueprintVerifyQuotePostErrors];
+
+export type VerifyBlueprintQuoteApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdArchitectureReportsReportIdBlueprintVerifyQuotePostResponses = {
+    /**
+     * Successful Response
+     */
+    200: BlueprintQuoteResultV1;
+};
+
+export type VerifyBlueprintQuoteApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdArchitectureReportsReportIdBlueprintVerifyQuotePostResponse = VerifyBlueprintQuoteApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdArchitectureReportsReportIdBlueprintVerifyQuotePostResponses[keyof VerifyBlueprintQuoteApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdArchitectureReportsReportIdBlueprintVerifyQuotePostResponses];
 
 export type ArchitectureReportGraphApiV1RepositoriesRepositoryIdSnapshotsSnapshotIdArchitectureReportsReportIdGraphGetData = {
     body?: never;

@@ -21,6 +21,7 @@ from app.domain.errors import InvalidTransition, ScopeViolation
 from app.models.agent_tables import agent_approvals, agent_sessions
 from app.services.agent.audit import AuditLog
 from app.services.agent.event_log import AgentEventLog, format_ts
+from app.services.agent.wakeups import record_wakeup
 
 APPROVAL_TTL = timedelta(minutes=30)
 
@@ -113,6 +114,7 @@ class ApprovalService:
         rule: str | None = None,
         hunks: Sequence[str] | None = None,
         turn: int = 0,
+        durable_wake: bool = False,
     ) -> ApprovalRow:
         """Record the person's answer. Answering twice, or after expiry, is refused.
 
@@ -147,7 +149,7 @@ class ApprovalService:
                         else null(),
                     )
                 )
-                await self.log.append(
+                event = await self.log.append(
                     s,
                     org,
                     session,
@@ -162,6 +164,8 @@ class ApprovalService:
                     turn=turn,
                     event_key=f"approval.resolved.{approval_id}",
                 )
+                if durable_wake:
+                    await record_wakeup(s, org, session, event.seq)
                 if self.audit is not None:
                     await self.audit.append(
                         s,
