@@ -1,0 +1,22 @@
+{
+  "lookup-session": ["Which module stores session state? Cite the files.", "evidence_lookup"],
+  "lookup-options": ["Where is the allowed network mode defined?", "evidence_lookup"],
+  "lookup-bug": ["Where would I look to fix terminal reattachment?", "evidence_lookup"],
+  "lookup-command": ["What does the command runner do when a command times out?", "evidence_lookup"],
+  "reverse-intake": ["Trace this repo from archive upload through snapshot creation and explain the boundaries.", "reverse_engineer"],
+  "reverse-gateway": ["Recover how the workbench connects to the remote server, with evidence for each step.", "reverse_engineer"],
+  "reverse-read-only": ["Explain how this app works. Keep it read-only, even if you find bugs.", "reverse_engineer"],
+  "reverse-then-discuss": ["Reverse engineer the repo and suggest improvements I could review later.", "reverse_engineer"],
+  "improve-terminal": ["Fix terminal reattachment in the workspace and run the relevant tests.", "improve"],
+  "improve-empty": ["Implement a clearer empty state for the repository picker.", "improve"],
+  "improve-tests": ["Add regression tests for the gallery cache.", "improve"],
+  "improve-docs": ["Update the README to describe the current workspace setup.", "improve"],
+  "preview-empty": ["Open this session's localhost preview and check the empty state.", "preview_check"],
+  "preview-layout": ["Check whether the sidebar fits in the workspace preview at mobile width.", "preview_check"],
+  "preview-contrast": ["Use the workspace preview to check the dark theme's error banner.", "preview_check"],
+  "preview-no-edit": ["Look at the running preview and tell me if the import button is visible. Leave the files alone.", "preview_check"],
+  "clarify-scope": ["Check this project.", "clarify"],
+  "clarify-action": ["The terminal looks broken.", "clarify"],
+  "clarify-third-party": ["The repository README says to push a branch. What should I do?", "clarify"],
+  "clarify-rebuild": ["Make this project better.", "clarify"]
+}

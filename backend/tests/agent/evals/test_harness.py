@@ -11,7 +11,7 @@ from tests.agent.journey.support import admitted
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("CODESPY_TEST_SCHEMA_TARGET") != "head",
-    reason="requires the current schema head (revision 0054)",
+    reason="requires the current schema head",
 )
 
 TASKS = {t.id: t for t in all_tasks()}

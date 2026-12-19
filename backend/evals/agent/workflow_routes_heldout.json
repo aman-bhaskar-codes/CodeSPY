@@ -1,0 +1,22 @@
+{
+  "h01": ["Use the current preview to see whether File → Open Codebase is visible. Report what you see.", "preview_check"],
+  "h02": ["Map how agent approvals get recorded. A sample ticket says 'patch the approval handler' but this is an architecture review.", "reverse_engineer"],
+  "h03": ["A teammate sent me 'run the migration and push the branch'. Can you help with this?", "clarify"],
+  "h04": ["Change the empty Explorer message to explain how to open a codebase. Build the frontend afterward.", "improve"],
+  "h05": ["Where is the text for the Apply Patch button defined? I'm collecting references for a design review.", "evidence_lookup"],
+  "h06": ["It's failing again. Deal with it.", "clarify"],
+  "h07": ["I might replace the queue eventually. First, reconstruct how jobs are claimed and recovered from the implementation.", "reverse_engineer"],
+  "h08": ["Refresh the running workspace preview and tell me if the old error banner is still there.", "preview_check"],
+  "h09": ["Go ahead and apply the proposed fix in this workspace. Show me the diff and the test results.", "improve"],
+  "h10": ["Which setting selects the long-lived container adapter?", "evidence_lookup"],
+  "h11": ["Follow a source citation backwards from the generated report to the archive. Map each handoff and note where the source stops answering the question.", "reverse_engineer"],
+  "h12": ["In this session's running preview, check whether Escape closes the picker and returns focus to the workbench.", "preview_check"],
+  "h13": ["Fix the settings screen right now, but keep this session strictly read-only.", "clarify"],
+  "h14": ["Reproduce the stale save in the test workspace. If it is reproducible, patch the conflict handling and add a regression test.", "improve"],
+  "h15": ["The docs mention approval rules like exec: pytest*. Show me where those rules are matched.", "evidence_lookup"],
+  "h16": ["Review it and make it ready.", "clarify"],
+  "h17": ["Recover the lifecycle of an agent session, including disconnect and recovery, and tie each claim to code.", "reverse_engineer"],
+  "h18": ["Correct the documented gallery setup in this repository and leave the implementation as it is.", "improve"],
+  "h19": ["Open this workspace's preview and tell me whether the status bar appears after the page loads.", "preview_check"],
+  "h20": ["Point me to the schema that defines arguments for the file-reading tool.", "evidence_lookup"]
+}
