@@ -25,6 +25,10 @@ HOSTED = {
     "s3_bucket": "codespy-prod-objects",
     "aws_region": "ap-south-1",
     "sqs_queue_url": QUEUE,
+    "github_client_id": "client",
+    "github_client_secret": "not-a-real-" + "secret",
+    "grant_key": "Z2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2c=",
+    "github_allowed_ids": "101",
 }
 
 

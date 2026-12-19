@@ -14,6 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.adapters.aws_clients import aws_client
+from app.adapters.github.oauth import GitHubOAuthProvider
 from app.adapters.queue.sqs import SQSQueue
 from app.adapters.storage.local import LocalObjectStore
 from app.adapters.storage.s3 import S3ObjectStore
@@ -31,6 +32,7 @@ from app.observability import configure_logging
 from app.ports.object_store import ObjectStore
 from app.scanners.inputs import MetadataScanCapabilities, load_bundle, load_inputs
 from app.scanners.inputs import scan_defaults as scan_defaults_for
+from app.security.oauth import GrantCipher, OAuthService
 from app.settings import ServiceSettings, SettingsError
 
 ADMISSION_POLICIES = {
@@ -74,9 +76,20 @@ def readiness(factory: async_sessionmaker[AsyncSession]) -> Any:
 
 
 def build_app(settings: ServiceSettings, database: DatabaseSettings) -> FastAPI:
-    if settings.auth_mode == "github_app":
-        raise SettingsError("github_app authentication is not wired into this entrypoint yet")
     factory = build_session_factory(build_engine(database))
+    oauth = None
+    if settings.auth_mode == "github_app":
+        assert settings.github_client_id and settings.github_client_secret  # checked at startup
+        oauth = OAuthService(
+            factory,
+            GitHubOAuthProvider(
+                settings.github_client_id,
+                settings.github_client_secret.get_secret_value(),
+                settings.origin.rstrip("/") + "/api/v1/auth/github/callback",
+            ),
+            GrantCipher("grant-1", settings.grant_secret()),
+            settings.allowed_github_ids(),
+        )
     api = ApiSettings(
         environment=settings.environment,
         auth_mode=settings.auth_mode,
@@ -99,6 +112,7 @@ def build_app(settings: ServiceSettings, database: DatabaseSettings) -> FastAPI:
     ports = ApplicationPorts(
         scan_capabilities=scan_capabilities,
         scan_defaults=scan_defaults,
+        oauth=oauth,
         factory=factory,
         store=build_object_store(settings),
         readiness=readiness(factory),

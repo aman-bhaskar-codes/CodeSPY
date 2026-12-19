@@ -42,3 +42,13 @@ async def test_oauth_one_time_browser_binding_encrypted_grant_and_identity_race(
     for path in ["//evil.test", "https://evil.test", "/\\evil", "/%2f%2fevil", "/bad\nheader"]:
         with pytest.raises(ValueError):
             await service.begin(path)
+
+
+async def test_an_account_outside_the_invite_list_creates_nothing(factory):
+    service = OAuthService(factory, Provider(), GrantCipher("fixture", b"k" * 32), frozenset({7}))
+    begun = await service.begin("/")
+    with pytest.raises(OAuthRejected, match="not invited"):
+        await service.callback(begun.state, begun.browser, "fixture-code")
+    async with factory() as session:
+        for table in ("external_identities", "github_user_grants"):
+            assert await session.scalar(select(func.count()).select_from(PHASE2_TABLES[table])) == 0

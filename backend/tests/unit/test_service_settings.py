@@ -16,6 +16,10 @@ HOSTED = {
     "object_store": "s3",
     "s3_bucket": "b",
     "aws_region": "ap-south-1",
+    "github_client_id": "client",
+    "github_client_secret": "not-a-real-" + "secret",
+    "grant_key": KEY,
+    "github_allowed_ids": "101,202",
 }
 
 
@@ -39,6 +43,10 @@ def test_a_complete_hosted_configuration_is_accepted():
         ({"s3_bucket": None}, "S3_BUCKET"),
         ({"cursor_key": base64.b64encode(b"short").decode()}, "at least 32"),
         ({"cursor_key": "not base64!"}, "base64"),
+        ({"github_client_id": None}, "GITHUB_CLIENT_ID"),
+        ({"grant_key": base64.b64encode(b"short").decode()}, "exactly 32"),
+        ({"github_allowed_ids": ""}, "ALLOWED_IDS is required"),
+        ({"github_allowed_ids": "octocat"}, "numeric GitHub ids"),
     ],
 )
 def test_hosted_refuses_unsafe_or_incomplete_settings(change, message):
@@ -53,9 +61,16 @@ def test_the_environment_is_read_with_the_codespy_prefix(monkeypatch):
     assert s.origin == "http://localhost:9999" and not s.rate_limit
 
 
-def test_github_auth_stops_with_a_clear_error():
-    with pytest.raises(SettingsError, match="github_app"):
-        build_app(ServiceSettings(**HOSTED), None)  # type: ignore[arg-type]
+def test_github_sign_in_builds_with_an_invite_list(tmp_path):
+    from app.core.database_config import DatabaseSettings
+
+    db = DatabaseSettings(DATABASE_URL="postgresql://u:p@127.0.0.1:1/none")  # type: ignore[arg-type]
+    settings = ServiceSettings(
+        **{**HOSTED, "environment": "local", "object_store": "local", "object_root": tmp_path}
+    )
+    assert settings.allowed_github_ids() == frozenset({101, 202})
+    app = build_app(settings, db)
+    assert any(r.path == "/api/v1/auth/github/start" for r in app.routes)  # type: ignore[attr-defined]
 
 
 def test_a_local_app_builds_and_reports_not_ready_without_a_database(tmp_path, monkeypatch):

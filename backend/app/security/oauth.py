@@ -69,8 +69,11 @@ class OAuthService:
         factory: async_sessionmaker[AsyncSession],
         provider: OAuthProvider,
         cipher: GrantCipher,
+        allowed_subjects: frozenset[int] | None = None,
     ):
         self.factory, self.provider, self.cipher = factory, provider, cipher
+        #: Numeric GitHub ids that may sign in; ``None`` lets any GitHub account in.
+        self.allowed_subjects = allowed_subjects
 
     async def begin(self, return_path: str) -> BegunFlow:
         decoded = unquote(return_path)
@@ -138,6 +141,8 @@ class OAuthService:
         identity = await self.provider.exchange(code, verifier)
         if identity.subject <= 0 or not identity.token or len(identity.token) > 16384:
             raise OAuthRejected("invalid provider identity")
+        if self.allowed_subjects is not None and identity.subject not in self.allowed_subjects:
+            raise OAuthRejected("account not invited")
         external = PHASE2_TABLES["external_identities"]
         grants = PHASE2_TABLES["github_user_grants"]
         async with transaction(self.factory) as session:

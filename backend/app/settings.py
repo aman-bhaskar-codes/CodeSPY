@@ -48,6 +48,13 @@ class ServiceSettings(BaseSettings):
     worker_operations: str = "admission"
     #: API only: bearer token that opens ``GET /metrics`` (request counts and latency per route).
     metrics_token: SecretStr | None = Field(default=None, repr=False)
+    #: API, ``github_app`` sign-in: the App's OAuth credentials, a base64 32-byte key that
+    #: encrypts stored provider grants, and the numeric GitHub ids allowed to sign in
+    #: (comma separated). The callback is ``<origin>/api/v1/auth/github/callback``.
+    github_client_id: str | None = None
+    github_client_secret: SecretStr | None = Field(default=None, repr=False)
+    grant_key: SecretStr | None = Field(default=None, repr=False)
+    github_allowed_ids: str = ""
     #: Worker only, for ``index``: the pinned indexer and source-reader image IDs (``sha256:...``),
     #: the runtime source hash the indexer must report, and the Docker CLI and daemon socket.
     index_image: str | None = None
@@ -85,11 +92,38 @@ class ServiceSettings(BaseSettings):
                 raise SettingsError("CODESPY_OBJECT_STORE must be s3 when hosted")
             if not self.rate_limit:
                 raise SettingsError("CODESPY_RATE_LIMIT cannot be off when hosted")
+        if self.auth_mode == "github_app":
+            if not (self.github_client_id and self.github_client_secret and self.grant_key):
+                raise SettingsError(
+                    "CODESPY_GITHUB_CLIENT_ID, CODESPY_GITHUB_CLIENT_SECRET and "
+                    "CODESPY_GRANT_KEY are required for github_app"
+                )
+            self.grant_secret()
+            self.allowed_github_ids()
+            if self.environment == "hosted" and not self.allowed_github_ids():
+                raise SettingsError("CODESPY_GITHUB_ALLOWED_IDS is required when hosted")
         if self.object_store == "s3" and not (self.s3_bucket and self.aws_region):
             raise SettingsError("CODESPY_S3_BUCKET and CODESPY_AWS_REGION are required for s3")
         if self.cursor_key is not None:
             self.cursor_secret()  # fail now, not on the first page request
         return self
+
+    def grant_secret(self) -> bytes:
+        try:
+            raw = base64.b64decode(self.grant_key.get_secret_value(), validate=True)  # type: ignore[union-attr]
+        except (binascii.Error, ValueError, AttributeError):
+            raise SettingsError("CODESPY_GRANT_KEY must be base64") from None
+        if len(raw) != 32:
+            raise SettingsError("CODESPY_GRANT_KEY must decode to exactly 32 bytes")
+        return raw
+
+    def allowed_github_ids(self) -> frozenset[int] | None:
+        names = [n.strip() for n in self.github_allowed_ids.split(",") if n.strip()]
+        if not names:
+            return None
+        if not all(n.isdigit() and int(n) > 0 for n in names):
+            raise SettingsError("CODESPY_GITHUB_ALLOWED_IDS must be numeric GitHub ids")
+        return frozenset(int(n) for n in names)
 
     def cursor_secret(self) -> bytes | None:
         if self.cursor_key is None:
