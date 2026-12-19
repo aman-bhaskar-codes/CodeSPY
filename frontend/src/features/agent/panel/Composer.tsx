@@ -16,6 +16,7 @@ interface Props {
   /** In plan mode the agent reads and plans only; the hint says so. */
   planMode?: boolean;
   running: boolean;
+  buildPreviewAvailable?: boolean;
   onSend: (text: string) => Promise<void>;
   onStop: () => void;
 }
@@ -25,10 +26,13 @@ export function Composer({
   closedReason,
   planMode = false,
   running,
+  buildPreviewAvailable = false,
   onSend,
   onStop,
 }: Props) {
   const [text, setText] = useState("");
+  const [buildPreview, setBuildPreview] = useState(false);
+  const [stack, setStack] = useState("static");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const hintId = useId();
@@ -48,8 +52,13 @@ export function Composer({
     setPending(true);
     setError(null);
     try {
-      await onSend(value);
+      await onSend(
+        buildPreviewAvailable && !planMode && buildPreview
+          ? `/${stack === "full-stack" ? "build-full-stack" : "build-preview"} ${value}`
+          : value,
+      );
       setText("");
+      setBuildPreview(false);
     } catch (caught) {
       const problem = describeProblem(caught);
       setError(problem.message);
@@ -89,6 +98,30 @@ export function Composer({
       </p>
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
       <div className={styles.actions}>
+        {buildPreviewAvailable && !planMode && (
+          <label>
+            <input
+              type="checkbox"
+              checked={buildPreview}
+              disabled={disabled}
+              onChange={(event) => setBuildPreview(event.currentTarget.checked)}
+            />
+            Build and preview
+          </label>
+        )}
+        {buildPreviewAvailable && !planMode && buildPreview && (
+          <label>
+            Project stack
+            <select
+              value={stack}
+              disabled={disabled}
+              onChange={(event) => setStack(event.currentTarget.value)}
+            >
+              <option value="static">Static</option>
+              <option value="full-stack">Full stack</option>
+            </select>
+          </label>
+        )}
         <Button
           type="submit"
           intent="primary"

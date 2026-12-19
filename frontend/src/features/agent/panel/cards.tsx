@@ -5,6 +5,7 @@ import { InlineNotice } from "../../../ui/InlineNotice";
 import { StatusBadge } from "../../../ui/StatusBadge";
 import type { AgentCommands } from "../commands";
 import { describeProblem } from "../errors";
+import type { OfferedTool, WorkflowRouted } from "../protocol";
 import type {
   AgentViewModel,
   ApprovalView,
@@ -17,6 +18,7 @@ import type {
 } from "../state/viewModel";
 import { ClaimChip } from "./ClaimChip";
 import { countChanges } from "./hunks";
+import { useOpenSource } from "./openSource";
 import styles from "./AgentPanel.module.css";
 
 export function MessageItem({
@@ -79,9 +81,81 @@ const TOOL_WORDS: Record<string, string> = {
   outcome_unknown: "outcome unknown",
 };
 
+const WORKFLOW_NAMES: Record<WorkflowRouted["workflow"], string> = {
+  evidence_lookup: "Evidence lookup",
+  reverse_engineer: "Reverse engineer",
+  improve: "Improve",
+  preview_check: "Preview check",
+  clarify: "Clarify",
+};
+
+const TOOL_SOURCES: Record<OfferedTool["source"], string> = {
+  builtin: "Built-in",
+  codespy_mcp: "CodeSPY MCP",
+  workspace_preview: "Workspace preview",
+};
+
+const SKILL_LABELS: Record<string, string> = {
+  "trace-feature": "Trace a feature",
+  "build-starter": "Build a starter",
+  "fix-failing-test": "Fix a failing test",
+  "verify-ui": "Verify the UI",
+};
+
+export function WorkflowCard({ workflow }: { workflow: WorkflowRouted }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section className={styles.card} aria-label="Workflow">
+      <strong>{WORKFLOW_NAMES[workflow.workflow]}</strong>
+      {workflow.skill && (
+        <p className={styles.muted}>
+          Skill · {SKILL_LABELS[workflow.skill] ?? workflow.skill}
+        </p>
+      )}
+      {workflow.tools.length > 0 ? (
+        <div>
+          <button
+            type="button"
+            className={styles.link}
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+          >
+            Offered tools ({workflow.tools.length})
+          </button>
+          {open &&
+            Object.entries(TOOL_SOURCES).map(([source, label]) => {
+              const tools = workflow.tools.filter(
+                (tool) => tool.source === source,
+              );
+              return tools.length > 0 ? (
+                <div key={source}>
+                  <strong>{label}</strong>
+                  <ul>
+                    {tools.map((tool) => (
+                      <li key={tool.id}>
+                        <code>{tool.id}</code>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null;
+            })}
+        </div>
+      ) : (
+        <p className={styles.muted}>
+          {workflow.workflow === "preview_check"
+            ? "Preview unavailable for this turn."
+            : "No tools offered."}
+        </p>
+      )}
+    </section>
+  );
+}
+
 export function ToolCard({ tool }: { tool: ToolView }) {
   const [open, setOpen] = useState(false);
   const output = tool.stdout + tool.stderr;
+  const openSource = useOpenSource();
   return (
     <article className={styles.card} aria-label={`Tool call: ${tool.tool}`}>
       <div className={styles.cardHead}>
@@ -90,10 +164,40 @@ export function ToolCard({ tool }: { tool: ToolView }) {
           {TOOL_WORDS[tool.status] ?? tool.status}
         </StatusBadge>
       </div>
+      {tool.source && (
+        <p className={styles.muted}>{TOOL_SOURCES[tool.source]}</p>
+      )}
       {tool.argsPreview && (
         <code className={styles.args}>{tool.argsPreview}</code>
       )}
       {tool.summary && <p className={styles.muted}>{tool.summary}</p>}
+      {tool.evidence.some(
+        ({ provenance }) => provenance?.kind === "source_range",
+      ) && (
+        <ul className={styles.claims} aria-label="Tool sources">
+          {tool.evidence.map(({ evidence_id, provenance }) => {
+            if (provenance?.kind !== "source_range") return null;
+            const { path, start_line } = provenance;
+            const label = `${path}:${start_line}`;
+            return (
+              <li key={evidence_id}>
+                {openSource ? (
+                  <button
+                    type="button"
+                    className={styles.claimSource}
+                    aria-label={`Open ${label}`}
+                    onClick={() => openSource(path, start_line)}
+                  >
+                    {label}
+                  </button>
+                ) : (
+                  <code>{label}</code>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
       {output && (
         <>
           <button

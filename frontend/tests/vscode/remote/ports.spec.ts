@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { expect, test } from "@playwright/test";
 import { openWorkbench, runCommand } from "../connected/support";
 
-const CONTAINER = "codespy-remote-test-server";
+const CONTAINER = process.env.REMOTE_CONTAINER ?? "codespy-remote-test-server";
 const PORT = 3000;
 
 test.beforeAll(() => {

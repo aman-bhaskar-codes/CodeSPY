@@ -1,4 +1,7 @@
 import type { IWorkbenchConstructionOptions } from "@codingame/monaco-vscode-api";
+import { getServerProductSegment } from "@codingame/monaco-vscode-api/vscode/vs/base/common/network";
+import { URI } from "@codingame/monaco-vscode-api/vscode/vs/base/common/uri";
+import product from "@codingame/monaco-vscode-api/vscode/vs/platform/product/common/product";
 import { gatewaySocketFactory, PLACEHOLDER_TOKEN } from "./gatewaySocket";
 import { portsProvider, previewResolver } from "./previewLinks";
 
@@ -52,6 +55,7 @@ export function remoteOptions(
   | "remoteAuthority"
   | "connectionToken"
   | "webSocketFactory"
+  | "resourceUriProvider"
   | "resolveExternalUri"
   | "tunnelProvider"
 > {
@@ -62,5 +66,16 @@ export function remoteOptions(
     remoteAuthority: REMOTE_AUTHORITY,
     connectionToken: PLACEHOLDER_TOKEN,
     webSocketFactory: gatewaySocketFactory(sessionId, origin),
+    resourceUriProvider(uri) {
+      if (uri.scheme !== "vscode-remote" || uri.authority !== REMOTE_AUTHORITY)
+        return uri;
+      const target = new URL(origin ?? window.location.origin);
+      return URI.from({
+        scheme: target.protocol.slice(0, -1),
+        authority: target.host,
+        path: `/api/v1/agent-sessions/${encodeURIComponent(sessionId)}/remote/${getServerProductSegment(product)}/vscode-remote-resource`,
+        query: `path=${encodeURIComponent(uri.path)}`,
+      });
+    },
   };
 }

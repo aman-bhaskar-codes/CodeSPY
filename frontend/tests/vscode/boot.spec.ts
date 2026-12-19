@@ -33,3 +33,18 @@ test("the classic shell is chosen with ?shell=classic and the choice is remember
   await page.waitForURL((u) => u.pathname === "/");
   expect(await page.evaluate(() => localStorage.getItem("codespy.shell"))).toBe("classic");
 });
+
+test("Open Codebase explains both sources and validates a GitHub URL", async ({ page }) => {
+  await boot(page);
+  await page.keyboard.press("F1");
+  const input = page.locator(".quick-input-widget input");
+  await input.fill(">CodeSPY: Open Codebase");
+  await page.keyboard.press("Enter");
+
+  await expect(page.getByText("Copy a folder into a CodeSPY workspace. Your local files stay in place.")).toBeVisible();
+  await page.getByText("Import from GitHub", { exact: true }).click();
+  await input.fill("https://example.com/owner/repository");
+  await expect(page.getByText("Enter a URL such as https://github.com/owner/repository")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(input).toBeHidden();
+});

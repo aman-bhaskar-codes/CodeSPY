@@ -4,6 +4,9 @@ import {
 } from "@codingame/monaco-vscode-workbench-service-override";
 import { createRoot } from "react-dom/client";
 import { useEffect, useState } from "react";
+import * as vscode from "vscode";
+import { getService } from "@codingame/monaco-vscode-api";
+import { IWorkspaceContextService } from "@codingame/monaco-vscode-api/services";
 import { api } from "../../api/client";
 import { createAgentCommands } from "../../features/agent/commands";
 import { AgentPanel } from "../../features/agent/panel/AgentPanel";
@@ -13,6 +16,7 @@ import { openInWorkbench } from "./openInWorkbench";
 import { sessionFromLocation } from "../providers/sessionLocation";
 import type { AgentCommands } from "../../features/agent/commands";
 import { foldEvents } from "../../features/agent/state/reduceAgentEvent";
+import { useAgentSessions } from "../../features/agent/state/agentSessionStore";
 import "../../styles/tokens.css";
 import "../theme/bridge.css";
 
@@ -55,14 +59,44 @@ function ConnectedAgent({ sessionId }: { sessionId: string }) {
     typeof createAgentCommands
   > | null>(null);
   const [failed, setFailed] = useState(false);
+  const [remote, setRemote] = useState(false);
+  const previewLaunch = useAgentSessions(
+    (state) =>
+      Object.values(state.sessions[sessionId]?.tools ?? {})
+        .filter(
+          (tool) =>
+            (tool.tool === "start_static_preview" ||
+              tool.tool === "start_full_stack_preview") &&
+            tool.status === "ok",
+        )
+        .at(-1)?.id,
+  );
+  useEffect(() => {
+    if (!remote || !previewLaunch) return;
+    const key = `codespy.preview.opened.${sessionId}.${previewLaunch}`;
+    if (sessionStorage.getItem(key)) return;
+    sessionStorage.setItem(key, "1");
+    void import("../editors/livePreview")
+      .then(({ showLivePreview }) => showLivePreview(sessionId, 3000, "/"))
+      .catch(() => {
+        sessionStorage.removeItem(key);
+        void vscode.window.showErrorMessage(
+          "The dev server started. Open Live preview on port 3000.",
+        );
+      });
+  }, [previewLaunch, remote, sessionId]);
   useEffect(() => {
     let live = true;
-    api
-      .session()
-      .then(
-        (session) =>
-          live && setCommands(createAgentCommands(session.csrf_token)),
-      )
+    Promise.all([api.session(), getService(IWorkspaceContextService)])
+      .then(([session, workspace]) => {
+        if (!live) return;
+        setRemote(
+          workspace
+            .getWorkspace()
+            .folders.some((folder) => folder.uri.scheme === "vscode-remote"),
+        );
+        setCommands(createAgentCommands(session.csrf_token));
+      })
       .catch(() => live && setFailed(true));
     return () => {
       live = false;
@@ -78,7 +112,46 @@ function ConnectedAgent({ sessionId }: { sessionId: string }) {
     <>
       {commands ? (
         <OpenSourceContext.Provider value={openInWorkbench}>
-          <AgentPanelSlot sessionId={sessionId} commands={commands} />
+          <AgentPanelSlot
+            sessionId={sessionId}
+            commands={commands}
+            buildPreviewAvailable={remote}
+            workspaceActions={[
+              {
+                label: "New file",
+                run: () =>
+                  vscode.commands.executeCommand(
+                    "workbench.action.files.newUntitledFile",
+                  ),
+              },
+              {
+                label: "Terminal",
+                run: () =>
+                  vscode.commands.executeCommand(
+                    "workbench.action.terminal.focus",
+                  ),
+              },
+              ...(remote
+                ? [
+                    {
+                      label: "Live preview",
+                      run: async () => {
+                        const { openLivePreview } =
+                          await import("../editors/livePreview");
+                        await openLivePreview(sessionId);
+                      },
+                    },
+                    {
+                      label: "Preview ports",
+                      run: () =>
+                        vscode.commands.executeCommand(
+                          "~remote.forwardedPorts.focus",
+                        ),
+                    },
+                  ]
+                : []),
+            ]}
+          />
         </OpenSourceContext.Provider>
       ) : null}
     </>

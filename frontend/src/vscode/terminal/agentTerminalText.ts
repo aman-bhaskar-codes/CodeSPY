@@ -1,7 +1,12 @@
 import type { ToolView } from "../../features/agent/state/viewModel";
 
 /** The agent's tools that run something in the sandbox. Each run is shown as a terminal of its own. */
-export const COMMAND_TOOLS = new Set(["run_command", "run_tests"]);
+export const COMMAND_TOOLS = new Set([
+  "run_command",
+  "run_tests",
+  "start_static_preview",
+  "start_full_stack_preview",
+]);
 
 export const RED = "\x1b[31m";
 const DIM = "\x1b[2m";

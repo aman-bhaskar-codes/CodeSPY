@@ -245,3 +245,52 @@ describe("selectors", () => {
     expect(selectClaimsForFile(view, "no/such/file.py")).toEqual([]);
   });
 });
+
+it("updates one workflow row per turn and preserves the source of earlier calls", () => {
+  const { session_id, events } = RECORDED["happy-path"]!;
+  const sample = events.find((event) => event.type === "tool.call.proposed")!;
+  const route: AgentEvent = {
+    ...sample,
+    seq: 1,
+    turn: 1,
+    type: "workflow.routed",
+    payload: {
+      mode: "plan",
+      workflow: "improve",
+      tools: [{ id: "mcp_get_evidence", source: "codespy_mcp" }],
+    },
+  };
+  const call: AgentEvent = {
+    ...sample,
+    seq: 2,
+    turn: 1,
+    payload: {
+      tool_call_id: "evidence",
+      tool: "mcp_get_evidence",
+      class: "read",
+    },
+  };
+  const act: AgentEvent = {
+    ...route,
+    seq: 3,
+    payload: {
+      mode: "act",
+      workflow: "improve",
+      tools: [{ id: "apply_patch", source: "builtin" }],
+    },
+  };
+  const next: AgentEvent = {
+    ...route,
+    seq: 4,
+    turn: 2,
+    payload: { mode: "act", workflow: "clarify", tools: [] },
+  };
+  const view = foldEvents(session_id, [route, call, act, act, next]);
+  expect(view.timeline.filter(({ kind }) => kind === "workflow")).toHaveLength(
+    2,
+  );
+  expect(view.workflows[1]).toEqual(act.payload);
+  expect(view.workflows[2]).toEqual(next.payload);
+  expect(view.tools.evidence?.source).toBe("codespy_mcp");
+  expect(foldEvents(session_id, [call]).tools.evidence?.source).toBeUndefined();
+});

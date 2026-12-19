@@ -18,10 +18,21 @@ const typeLine = async (page: Page, text: string) => {
   await page.keyboard.press("Enter");
 };
 
+async function terminalCommand(page: Page, command: string) {
+  const input = page.locator(".quick-input-widget input:visible");
+  if (!(await input.isVisible())) await page.keyboard.press("F1");
+  await input.fill(`>Terminal: ${command}`, { timeout: 15_000 });
+  await page
+    .getByRole("option", { name: new RegExp(`^Terminal: ${command}(,|$)`) })
+    .first()
+    .click({ timeout: 15_000 });
+}
+
 async function startShell(page: Page, tag: string) {
-  await runCommand(page, "Terminal: Kill All Terminals"); // shells left by other tests share this server
-  await runCommand(page, "Terminal: Create New Terminal");
-  await page.keyboard.press("Enter");
+  await terminalCommand(page, "Create New Terminal");
+  const workspace = page.getByRole("option", { name: /^Workspace(,|$)/ });
+  await expect(workspace).toBeVisible({ timeout: 15_000 });
+  await workspace.click();
   await expect(page.locator(".xterm-rows").first()).toContainText(
     "/workspace",
     {
@@ -59,12 +70,15 @@ async function comeBack(page: Page, tag: string) {
   await expect
     .poll(() => read(`${tag}-after.txt`), { timeout: 30_000 })
     .not.toBe("");
-  return read(`${tag}-after.txt`);
+  const recovered = read(`${tag}-after.txt`);
+  await typeLine(page, "exit");
+  await expect(
+    page.locator(".xterm-rows:visible").filter({ hasText: `output-${tag}` }),
+  ).toHaveCount(0);
+  return recovered;
 }
 
-// KNOWN GAP (docs/acceptance/terminal.md): the shell survives on the server, but a closed tab or a browser reload does not
-// reattach it. VS Code keeps processes only for its own "Reload Window" (ShutdownReason.RELOAD).
-test.fixme("a tab that is lost without a clean shutdown finds the same shell again", async ({
+test("a tab that is lost without a clean shutdown finds the same shell again", async ({
   page,
   context,
   baseURL,
@@ -79,7 +93,7 @@ test.fixme("a tab that is lost without a clean shutdown finds the same shell aga
   expect(await comeBack(back, tag)).toBe(`${tag} ${read(`${tag}-before.txt`)}`);
 });
 
-test.fixme("a browser reload finds the same shell again", async ({
+test("a browser reload finds the same shell again", async ({
   page,
   context,
   baseURL,
@@ -89,6 +103,35 @@ test.fixme("a browser reload finds the same shell again", async ({
   await startShell(page, tag);
   await page.reload();
   expect(await comeBack(page, tag)).toBe(`${tag} ${read(`${tag}-before.txt`)}`);
+});
+
+test("Attach to Session recovers an explicitly detached shell in a new tab", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await openWorkbench(page, context, baseURL!);
+  const tag = `attach${Date.now()}`;
+  await startShell(page, tag);
+  const pid = read(`${tag}-before.txt`);
+  const url = page.url();
+  await terminalCommand(page, "Detach Session");
+  await expect(
+    page.locator(".xterm-rows:visible").filter({ hasText: `output-${tag}` }),
+  ).toHaveCount(0);
+  // The remote terminal service saves its new layout with a 500 ms debounce.
+  await page.waitForTimeout(700);
+  await page.close({ runBeforeUnload: false });
+  const back = await context.newPage();
+  await back.goto(url);
+  await back.waitForSelector('html[data-workbench="ready"]', {
+    timeout: 90_000,
+  });
+  await terminalCommand(back, "Attach to Session");
+  await back
+    .getByRole("option", { name: new RegExp(`\\b${pid}\\b`) })
+    .click({ timeout: 30_000 });
+  expect(await comeBack(back, tag)).toBe(`${tag} ${pid}`);
 });
 
 test("Reload Window keeps the same shell", async ({

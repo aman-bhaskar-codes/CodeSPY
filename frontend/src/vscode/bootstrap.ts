@@ -186,6 +186,15 @@ async function start(container: HTMLElement, options: { chat?: boolean }) {
 
   await afterInitialize();
   if (remoteState === "starting" && named) showDevEnvironmentItem();
+  if (remoteState === "ready" && named) {
+    void import("./terminal/restoreRemoteTerminals")
+      .then(({ restoreRemoteTerminals }) =>
+        restoreRemoteTerminals(named.sessionId),
+      )
+      .catch((error: unknown) =>
+        console.warn("Terminal recovery failed", error),
+      );
+  }
   if (named) {
     startSessionConnector(named.sessionId);
     startAgentDiagnostics(named.sessionId, WORKSPACE_SCHEME);

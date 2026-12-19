@@ -339,3 +339,31 @@ describe("the diff review", () => {
     ).toBeDisabled();
   });
 });
+
+it("exposes a workflow catalogue with the keyboard and keeps focus on its control", async () => {
+  const user = userEvent.setup();
+  const view = at("idle");
+  view.workflows[1] = {
+    workflow: "reverse_engineer",
+    mode: "act",
+    skill: "trace-feature",
+    tools: [{ id: "mcp_get_evidence", source: "codespy_mcp" }],
+  };
+  view.timeline.push({
+    kind: "workflow",
+    id: "1",
+    seq: view.lastSeq + 1,
+    turn: 1,
+  });
+  mount(view);
+  const workflow = screen.getByRole("region", { name: "Workflow" });
+  expect(workflow).toHaveTextContent("Reverse engineer");
+  expect(workflow).toHaveTextContent("Skill · Trace a feature");
+  const summary = within(workflow).getByText("Offered tools (1)");
+  summary.focus();
+  await user.keyboard("{Enter}");
+  expect(summary).toHaveAttribute("aria-expanded", "true");
+  expect(within(workflow).getByText("mcp_get_evidence")).toBeVisible();
+  expect(within(workflow).getByText("CodeSPY MCP")).toBeVisible();
+  expect(summary).toHaveFocus();
+});

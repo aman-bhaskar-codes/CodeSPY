@@ -4,6 +4,8 @@ import type {
   EvidenceClaim,
   EvidenceRef,
   PlanStep,
+  OfferedTool,
+  WorkflowRouted,
   SessionLimits,
   StreamReset,
   TestFailure,
@@ -43,6 +45,7 @@ export interface ToolView {
   tool: string;
   toolClass: ToolCallProposed["class"] | "unknown";
   risk?: ToolCallProposed["risk"];
+  source?: OfferedTool["source"];
   argsPreview: string;
   status: ToolStatus;
   summary: string;
@@ -130,6 +133,7 @@ export interface TerminalView {
 
 export type TimelineKind =
   | "message"
+  | "workflow"
   | "tool"
   | "approval"
   | "diff"
@@ -156,6 +160,7 @@ export interface AgentViewModel {
   turn: number;
   limits: SessionLimits | null;
   messages: Record<string, MessageView>;
+  workflows: Record<number, WorkflowRouted>;
   tools: Record<string, ToolView>;
   approvals: Record<string, ApprovalView>;
   diffs: Record<string, DiffView>;
@@ -181,6 +186,7 @@ export function emptyView(sessionId: string): AgentViewModel {
     turn: 0,
     limits: null,
     messages: {},
+    workflows: {},
     tools: {},
     approvals: {},
     diffs: {},

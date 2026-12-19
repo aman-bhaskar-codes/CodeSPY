@@ -32,6 +32,7 @@ export const AGENT_EVENT_TYPES = [
   "tool.call.output",
   "tool.call.proposed",
   "tool.call.started",
+  "workflow.routed",
   "workspace.conflict",
   "workspace.revision",
 ] as const;
@@ -80,6 +81,7 @@ export interface AgentEventPayloads {
   "tool.call.output": ToolCallOutput;
   "tool.call.proposed": ToolCallProposed;
   "tool.call.started": ToolCallStarted;
+  "workflow.routed": WorkflowRouted;
   "workspace.conflict": WorkspaceConflict;
   "workspace.revision": WorkspaceRevision;
 }
@@ -1669,6 +1671,24 @@ export interface ToolCallProposed {
 }
 export interface ToolCallStarted {
   tool_call_id: string;
+}
+export interface WorkflowRouted {
+  mode: "plan" | "act";
+  skill?: string | null;
+  /**
+   * @maxItems 100
+   */
+  tools: OfferedTool[];
+  workflow:
+    | "evidence_lookup"
+    | "reverse_engineer"
+    | "improve"
+    | "preview_check"
+    | "clarify";
+}
+export interface OfferedTool {
+  id: string;
+  source: "builtin" | "codespy_mcp" | "workspace_preview";
 }
 export interface WorkspaceConflict {
   actual_hash: string;

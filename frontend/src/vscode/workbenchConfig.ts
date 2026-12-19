@@ -44,6 +44,7 @@ export function workbenchOptions(
     | "remoteAuthority"
     | "connectionToken"
     | "webSocketFactory"
+    | "resourceUriProvider"
     | "resolveExternalUri"
     | "tunnelProvider"
   > = {},

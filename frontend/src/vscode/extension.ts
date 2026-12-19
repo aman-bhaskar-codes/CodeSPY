@@ -27,16 +27,32 @@ export function registerCore() {
       contributes: {
         commands: [
           {
+            command: "codespy.newProject",
+            title: "New Project...",
+            category: "CodeSPY",
+          },
+          {
+            command: "codespy.openCodebase",
+            title: "Open Codebase...",
+            category: "CodeSPY",
+          },
+          {
             command: "codespy.openLocalFolder",
             title: "Open Local Folder...",
             category: "CodeSPY",
           },
           {
             command: "codespy.cloneRepository",
-            title: "Clone Git Repository...",
+            title: "Import from GitHub...",
             category: "CodeSPY",
           },
         ],
+        menus: {
+          "menubar/file": [
+            { command: "codespy.newProject", group: "1_open@0" },
+            { command: "codespy.openCodebase", group: "1_open@1" },
+          ],
+        },
         themes: [
           {
             id: "CodeSPY Dark",

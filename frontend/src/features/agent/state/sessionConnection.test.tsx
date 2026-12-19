@@ -2,6 +2,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import { useMemo } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { FakeAgent } from "../fake/fakeAgent";
+import type { AgentEvent } from "../protocol";
 import { fakeEventSourceFor } from "../fake/fakeEventSource";
 import { useAgentSessions } from "./agentSessionStore";
 import { RECORDED } from "./fixtures";
@@ -146,6 +147,46 @@ describe("following a session's stream", () => {
     agent.run();
     await settle();
     expect(view().status).toBe("completed");
+    connection.close();
+  });
+
+  it("preserves the catalogue and pending approval through reconnect and reset", async () => {
+    const route: AgentEvent = {
+      ...happy.events[0]!,
+      seq: 3,
+      turn: 1,
+      type: "workflow.routed",
+      payload: {
+        workflow: "improve",
+        mode: "act",
+        tools: [{ id: "apply_patch", source: "builtin" }],
+      },
+    };
+    const history = [
+      ...happy.events.slice(0, 2),
+      route,
+      ...happy.events
+        .slice(2)
+        .map((event) => ({ ...event, seq: event.seq + 1 })),
+    ];
+    const agent = new FakeAgent(history, { gateApprovals: true });
+    const { connection } = wire(agent);
+    await connection.ready;
+    await settle();
+    agent.run();
+    await waitFor(() => expect(view().status).toBe("waiting_approval"));
+    const before = view();
+    agent.disconnectAll();
+    await settle();
+    agent.reset("replay_limit");
+    await waitFor(() => expect(view().resync).toBeNull());
+    expect(view().workflows).toEqual(before.workflows);
+    expect(
+      view().timeline.filter(({ kind }) => kind === "workflow"),
+    ).toHaveLength(1);
+    expect(selectPendingApprovals(view())).toEqual(
+      selectPendingApprovals(before),
+    );
     connection.close();
   });
 

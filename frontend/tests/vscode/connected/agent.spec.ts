@@ -1,11 +1,16 @@
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import {
   expandFolder,
+  MOD,
   fs,
   openFile,
   openWorkbench,
   runAgentScript,
   runCommand,
+  showAgent,
 } from "./support";
 
 test("the agent's whole script runs in the workbench: patch, hunk review, approval, tests; the fix lands on the server", async ({
@@ -118,4 +123,171 @@ test("a failing test run appears in the Problems panel, and a later passing run 
     "test_token_lifetime",
     { timeout: 15_000 },
   );
+});
+
+test("the Agent timeline replays the routed catalogue and pending approval after reload", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  test.skip(
+    process.env.CODESPY_ROUTING_E2E !== "1",
+    "needs the connected routing fixture",
+  );
+  test.setTimeout(180_000);
+  const vsix = process.env.CODESPY_ROUTING_VSIX;
+  const opened = await openWorkbench(page, context, baseURL!);
+  async function send(text: string) {
+    const composer = await showAgent(page);
+    await expect(
+      page.getByRole("status").filter({ hasText: /^Ready$/ }),
+    ).toBeVisible();
+    await composer.fill(text);
+    await page.getByRole("button", { name: "Send" }).click();
+  }
+
+  await send("Where is the expiry check defined?");
+  const workflows = page.getByRole("region", { name: "Workflow" });
+  const evidence = workflows.filter({ hasText: "Evidence lookup" });
+  await expect(evidence).toBeVisible();
+  const offered = evidence.getByRole("button", { name: /Offered tools/ });
+  await offered.focus();
+  await page.keyboard.press("Enter");
+  await expect(evidence.getByText("read_file", { exact: true })).toBeVisible();
+  await expect(evidence.getByText("apply_patch", { exact: true })).toHaveCount(
+    0,
+  );
+  await expect(
+    page.getByRole("button", { name: /Open .*auth\.py:/ }).first(),
+  ).toBeVisible();
+  await expect(
+    page.getByText(/The expiry and age checks are in/),
+  ).toBeVisible();
+
+  await send("Explain how the expiry checks work");
+  await expect(workflows.filter({ hasText: "Reverse engineer" })).toBeVisible();
+  await expect(page.getByText(/The expiry and age checks are in/)).toHaveCount(
+    2,
+  );
+
+  if (vsix) {
+    const container = `codespy-dev-${opened.sessionId}`;
+    const fixtureMarker = process.env.CODESPY_ROUTING_FIXTURE_MARKER;
+    if (!fixtureMarker || !/^[a-zA-Z0-9-]+$/.test(fixtureMarker))
+      throw new Error("set the owned routing fixture marker");
+    const labels = JSON.parse(
+      execFileSync(
+        "docker",
+        ["inspect", "--format", "{{json .Config.Labels}}", container],
+        { encoding: "utf8" },
+      ),
+    );
+    expect(labels["codespy.sandbox.marker"]).toBe(fixtureMarker);
+    expect(createHash("sha256").update(readFileSync(vsix)).digest("hex")).toBe(
+      "fb730ea4306d09cdc0a3aaa9e9baae28058cc97a4fbfce8b056b377a0639a9fe",
+    );
+    execFileSync("docker", [
+      "exec",
+      "-d",
+      container,
+      "python3",
+      "-m",
+      "http.server",
+      "3000",
+      "--bind",
+      "127.0.0.1",
+    ]);
+    execFileSync(
+      "docker",
+      ["exec", "-i", container, "sh", "-c", "cat > /tmp/codespy-prettier.vsix"],
+      { input: readFileSync(vsix), timeout: 30_000 },
+    );
+    execFileSync(
+      "docker",
+      [
+        "exec",
+        container,
+        "/opt/vscode-server/bin/code-server-oss",
+        "--server-data-dir",
+        "/tmp/codespy-routing-server",
+        "--install-extension",
+        "/tmp/codespy-prettier.vsix",
+      ],
+      { timeout: 60_000 },
+    );
+    await send("Check the preview on port 3000");
+    await expect(workflows.filter({ hasText: "Preview check" })).toBeVisible();
+    const preview = page.getByRole("article", {
+      name: "Tool call: inspect_session_preview",
+    });
+    await expect(preview).toContainText(
+      "Inspected initial HTML on preview port 3000.",
+    );
+    await expect(preview).toContainText("Workspace preview");
+  }
+
+  await send("Fix the token lifetime off by one");
+  await expect(
+    page.getByRole("button", { name: "Review changes" }).first(),
+  ).toBeVisible();
+  await page.reload();
+  await page.waitForSelector('html[data-workbench="ready"]', {
+    timeout: 90_000,
+  });
+  await showAgent(page);
+  await expect(workflows).toHaveCount(vsix ? 4 : 3);
+  await expect(workflows.filter({ hasText: "Improve" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /Open .*auth\.py:/ }).first(),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Review changes" }).first(),
+  ).toBeVisible();
+  expect(await fs(context, opened).read("backend/app/tokens.py")).toContain(
+    "ttl = base - 1",
+  );
+  await page.getByRole("button", { name: "Review changes" }).first().click();
+  await page.getByRole("button", { name: /^Apply \d+ of \d+/ }).click();
+  const commandApproval = page.getByRole("button", { name: "Allow once" });
+  await expect(commandApproval).toBeVisible();
+  await commandApproval.click();
+  await expect(page.getByText("All the tests pass").first()).toBeVisible();
+  expect(await fs(context, opened).read("backend/app/tokens.py")).toContain(
+    "ttl = base\n",
+  );
+
+  if (vsix) {
+    await expect(page.locator(".statusbar")).toContainText("codespy-dev");
+    if (!(await page.locator(".explorer-folders-view").isVisible())) {
+      await page.getByRole("tab", { name: /^Explorer/ }).click();
+    }
+    const workspace = page.getByRole("treeitem", {
+      name: "Workspace",
+      exact: true,
+    });
+    if ((await workspace.getAttribute("aria-expanded")) !== "true") {
+      await workspace.click();
+    }
+    const file = "routing-format.js";
+    await expect(page.getByText(file, { exact: true }).first()).toBeVisible();
+    await openFile(page, file);
+    await page.keyboard.press("F1");
+    await page
+      .locator(".quick-input-widget input")
+      .fill(">Format Document With");
+    await page
+      .getByRole("option", {
+        name: /^Format Document With/,
+      })
+      .first()
+      .click({ timeout: 15_000 });
+    await page
+      .getByRole("option", { name: /Prettier/ })
+      .first()
+      .click({ timeout: 30_000 });
+    await page.keyboard.press(`${MOD}+S`);
+    await expect
+      .poll(() => fs(context, opened).read(file))
+      .toBe("const value = { answer: 42, ok: true };\n");
+  }
 });

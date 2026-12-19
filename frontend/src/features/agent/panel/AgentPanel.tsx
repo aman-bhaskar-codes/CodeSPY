@@ -17,6 +17,7 @@ import {
   PlanCard,
   TestCard,
   ToolCard,
+  WorkflowCard,
 } from "./cards";
 import { CheckpointCard } from "./Checkpoints";
 import { Composer } from "./Composer";
@@ -48,6 +49,11 @@ interface Props {
   onReview: (patchId: string) => void;
   /** Leave this session for the sessions list, when there is one to go to. */
   onBack?: () => void;
+  buildPreviewAvailable?: boolean;
+  workspaceActions?: ReadonlyArray<{
+    label: string;
+    run: () => PromiseLike<unknown>;
+  }>;
 }
 
 /** The agent beside the code: the conversation as a timeline of messages and cards, and the message box. */
@@ -58,6 +64,8 @@ export function AgentPanel({
   commands,
   onReview,
   onBack,
+  buildPreviewAvailable,
+  workspaceActions,
 }: Props) {
   const logRef = useRef<HTMLOListElement>(null);
   const items = view?.timeline.length ?? 0;
@@ -87,6 +95,7 @@ export function AgentPanel({
   const planMode = view?.mode === "plan";
   const canSwitch = status === "idle" || status === "interrupted";
   const [modeProblem, setModeProblem] = useState<string | null>(null);
+  const [workspaceProblem, setWorkspaceProblem] = useState<string | null>(null);
   async function switchMode(mode: "plan" | "act") {
     if (mode === view?.mode) return;
     setModeProblem(null);
@@ -154,6 +163,32 @@ export function AgentPanel({
           </p>
         )}
       </header>
+      {workspaceActions?.length ? (
+        <div
+          role="group"
+          aria-label="Workspace actions"
+          className={styles.workspaceActions}
+        >
+          {workspaceActions.map(({ label, run }) => (
+            <Button
+              key={label}
+              onClick={async () => {
+                setWorkspaceProblem(null);
+                try {
+                  await run();
+                } catch {
+                  setWorkspaceProblem(`Could not open ${label.toLowerCase()}.`);
+                }
+              }}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+      ) : null}
+      {workspaceProblem && (
+        <InlineNotice tone="danger">{workspaceProblem}</InlineNotice>
+      )}
       {modeProblem && <InlineNotice tone="danger">{modeProblem}</InlineNotice>}
       {unreachable && (
         <InlineNotice tone="danger">{connection.problem}</InlineNotice>
@@ -181,6 +216,9 @@ export function AgentPanel({
           <li key={`${item.kind}:${item.id}`}>
             {item.kind === "message" && view.messages[item.id] && (
               <MessageItem message={view.messages[item.id]!} view={view} />
+            )}
+            {item.kind === "workflow" && view.workflows[item.turn] && (
+              <WorkflowCard workflow={view.workflows[item.turn]!} />
             )}
             {item.kind === "tool" && view.tools[item.id] && (
               <ToolCard tool={view.tools[item.id]!} />
@@ -226,6 +264,7 @@ export function AgentPanel({
         ))}
       </ol>
       <Composer
+        buildPreviewAvailable={buildPreviewAvailable}
         planMode={planMode}
         closedReason={closedReason}
         running={running}

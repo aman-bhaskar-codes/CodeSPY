@@ -151,6 +151,12 @@ function apply(view: AgentViewModel, event: KnownAgentEvent): AgentViewModel {
         timeline: withTimeline(view, "message", id, seq, turn),
       };
     }
+    case "workflow.routed":
+      return {
+        ...view,
+        workflows: { ...view.workflows, [turn]: event.payload },
+        timeline: withTimeline(view, "workflow", String(turn), seq, turn),
+      };
     case "tool.call.proposed": {
       const p = event.payload;
       if (view.tools[p.tool_call_id]) return view;
@@ -158,6 +164,8 @@ function apply(view: AgentViewModel, event: KnownAgentEvent): AgentViewModel {
         ...blankTool(p.tool_call_id, turn),
         tool: p.tool,
         toolClass: p.class,
+        source: view.workflows[turn]?.tools.find((tool) => tool.id === p.tool)
+          ?.source,
         risk: p.risk,
         argsPreview: p.args_preview ?? "",
       };
