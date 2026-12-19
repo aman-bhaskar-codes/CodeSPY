@@ -36,8 +36,8 @@ python scripts/host_images.py pack --out work/host-images \
 docker save -o work/host-images/host.tar codespy-host:demo
 ```
 
-Copy `work/host-web`, `work/host-images`, `infra/hosted-single` and `backend/alembic` is not needed
-(the migrations are inside `codespy-host:demo`) to the host with `scp`/`rsync`.
+Copy `work/host-web`, `work/host-images`, `infra/hosted-single` and `scripts/host_images.py` to the host
+with `rsync`. The migrations are inside `codespy-host:demo`.
 
 ## On the host
 
