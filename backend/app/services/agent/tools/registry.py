@@ -20,6 +20,7 @@ from app.ports.sandbox import (
     SandboxUnavailable,
     WorkspaceFileNotFound,
 )
+from app.services.agent.lease import AgentLeaseLost
 from app.services.agent.tools.base import Tool, ToolContext, fail
 
 logger = logging.getLogger(__name__)
@@ -30,7 +31,7 @@ TOOL_SECONDS = 20
 async def guarded(
     name: str, work: Callable[[], Awaitable[AgentToolResultV1]], seconds: float = TOOL_SECONDS
 ) -> AgentToolResultV1:
-    """Run tool work and turn every failure into a result. Never raises (but cancellation)."""
+    """Turn tool failures into results and propagate cancellation or a lost run lease."""
     try:
         async with asyncio.timeout(seconds):
             return await work()
@@ -46,6 +47,8 @@ async def guarded(
         return fail("invalid", "limit_exceeded", "The request exceeds a sandbox limit.")
     except (SandboxGone, SandboxUnavailable):
         return fail("unavailable", "sandbox_unavailable", "The sandbox is not available.")
+    except AgentLeaseLost:
+        raise
     except Exception as error:
         logger.error(
             "tool %s failed: %s", name, describe(error)

@@ -1,5 +1,19 @@
 # DE-8: ports and preview (first slice)
 
+## Live Preview in the Workbench
+
+Start a dev server in the session terminal, select **Live preview** in the Agent panel, then enter its port and optional path. The preview opens to the side of the active editor. A successful save of a text file in the workspace reloads the selected preview address. The toolbar also has a manual Refresh button and a Refresh on save switch.
+
+The embedded page uses the existing session-owned preview origin. Configure the preview server's `embed_origin` with the Workbench origin to enable embedding. The gateway adds a frame policy for that origin and issues a partitioned preview cookie. Existing browser-tab links keep their own cookie flow. Hosted wiring requires HTTPS for the preview origin and a Workbench frame policy that allows the preview host.
+
+### Agent build and preview
+
+In an Act-mode dev workspace, select **Build and preview** before sending a project request. This enables a dedicated launch tool for the turn. The agent creates a static app under `public/`, requests approval for edits and launch, and starts a Python server on the container loopback at port 3000. The IDE receives the startup result, shows it in the Agent terminal, and opens the side preview after an HTTP readiness check. The server runs in the dev sandbox until stopped or the sandbox is released.
+
+Choose **Full stack** to build a Python standard-library backend and a browser frontend. The backend entry point is `server.py` and listens on container loopback port 8001. The frontend serves `public/` on port 3000 and forwards GET and POST requests under `/api/` to the backend. The launcher checks the frontend and the API through the frontend before opening the preview. The Agent terminal shows both startup results. SQLite can keep data in the workspace.
+
+When the browser action image is configured, the agent can run approved browser batches after launch. The isolated Chromium renderer receives the preview HTML, and GET and POST requests under `/api/` go through a bounded bridge to the same session preview. The agent receives the first failed assertion and the visible page text, so it can prepare a repair for approval and rerun the checks. External browser requests remain blocked. Frontend saves take effect on the next batch. Saving a change to server.py restarts the backend automatically.
+
 Status: **partial** (2026-12-01). Code: `backend/app/services/preview.py` (signed codes and cookies), `backend/app/api/preview_app.py` (the preview server),
 `backend/app/api/preview_link_route.py` (API), `DevContainerSandbox.port_target` and `exec_bridge.py` (container port to host socket),
 `frontend/src/vscode/remote/previewLinks.ts` (Ports view and link opening), `scripts/agent_local.py --preview-container/--preview-port`.

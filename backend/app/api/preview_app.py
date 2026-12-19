@@ -15,7 +15,7 @@ import re
 import time
 from collections.abc import Callable
 from typing import Protocol
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from uuid import UUID
 
 import httpx
@@ -26,12 +26,14 @@ from app.services.preview import COOKIE_NAME, COOKIE_SECONDS, PreviewGrant, Prev
 from fastapi import FastAPI, Request, WebSocket
 from fastapi.responses import HTMLResponse, RedirectResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
+from starlette.middleware.base import RequestResponseEndpoint
 
 HOST = re.compile(r"^([0-9a-f]{12})-(\d{1,5})\.(.+)$")
 METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 IDLE_SECONDS = 30 * 60
 CLOSE_REFUSED = 1008
 CLOSE_UNAVAILABLE = 4409
+EMBED_COOKIE = "__Host-cs_preview_embed"
 
 
 class PortTargets(Protocol):
@@ -62,11 +64,30 @@ def create_preview_app(
     *,
     domain: str,
     secure_cookie: bool = False,
+    embed_origin: str | None = None,
     now: Callable[[], float] = time.time,
     idle_s: float = IDLE_SECONDS,
 ) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     used: dict[str, float] = {}  # one-time codes already traded, until they would have expired
+    if embed_origin and not re.fullmatch(r"https?://[a-zA-Z0-9.-]+(?::[0-9]+)?", embed_origin):
+        raise ValueError("preview embed_origin must be a single HTTP origin")
+    if (
+        embed_origin
+        and not secure_cookie
+        and (
+            domain != "localhost"
+            or urlsplit(embed_origin).hostname not in {"localhost", "127.0.0.1"}
+        )
+    ):
+        raise ValueError("embedded previews require HTTPS outside local development")
+    frame_policy = f"frame-ancestors {embed_origin}" if embed_origin else "frame-ancestors 'none'"
+
+    @app.middleware("http")
+    async def restrict_embedding(request: Request, call_next: RequestResponseEndpoint) -> Response:
+        response = await call_next(request)
+        response.headers.append("Content-Security-Policy", frame_policy)
+        return response
 
     def parse_host(host: str | None) -> tuple[str, int] | None:
         match = HOST.match((host or "").split(":")[0].lower())
@@ -76,12 +97,16 @@ def create_preview_app(
         return (match.group(1), port) if 1024 <= port <= 65535 else None
 
     def grant_from_cookie(cookies: dict[str, str], host: tuple[str, int]) -> PreviewGrant | None:
-        grant = signer.read_cookie(cookies.get(COOKIE_NAME, ""))
+        token = cookies.get(EMBED_COOKIE) if embed_origin else None
+        grant = signer.read_cookie(token or cookies.get(COOKIE_NAME, ""))
         if grant is None or short_id(grant.session) != host[0] or grant.port != host[1]:
             return None
         return grant
 
     async def enter(request: Request, host: tuple[str, int]) -> Response:
+        embedded = request.headers.get("sec-fetch-dest") == "iframe"
+        if embedded and not embed_origin:
+            return _page(403, "Embedded preview unavailable", "Open this port in a browser tab.")
         grant = signer.read_code(request.query_params.get("code", ""))
         for jti, expires in list(used.items()):
             if expires < now():
@@ -105,14 +130,17 @@ def create_preview_app(
         response.headers["Cache-Control"] = "no-store"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.set_cookie(
-            COOKIE_NAME,
+            EMBED_COOKIE if embedded else COOKIE_NAME,
             signer.cookie(grant),
             max_age=COOKIE_SECONDS,
             httponly=True,
-            samesite="lax",
-            secure=secure_cookie,
+            samesite="none" if embedded else "lax",
+            secure=embedded or secure_cookie,
             path="/",
         )
+        if embedded:
+            # Starlette delegates Partitioned to Python 3.14's cookie implementation.
+            response.headers["Set-Cookie"] += "; Partitioned"
         return response
 
     @app.api_route("/{path:path}", methods=METHODS)
@@ -142,7 +170,7 @@ def create_preview_app(
             if k.lower() not in DROP_REQUEST - {"cookie", "authorization", "origin", "referer"}
         }
         if "cookie" in headers:
-            rest = _without_cookie(headers["cookie"], COOKIE_NAME)
+            rest = _without_cookie(_without_cookie(headers["cookie"], COOKIE_NAME), EMBED_COOKIE)
             if rest:
                 headers["cookie"] = rest
             else:
@@ -192,6 +220,8 @@ def create_preview_app(
         ]
         response.headers.setdefault("cross-origin-resource-policy", "same-origin")
         response.headers.setdefault("referrer-policy", "no-referrer")
+        if EMBED_COOKIE in request.cookies:
+            response.headers["Cache-Control"] = "no-store"
         return response
 
     @app.websocket("/{path:path}")

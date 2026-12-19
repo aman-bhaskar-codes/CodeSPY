@@ -1,0 +1,139 @@
+"""Approved, bounded browser interactions with a copied session preview."""
+
+import hashlib
+import json
+from typing import Any, Literal, Protocol
+from uuid import UUID
+
+import httpx
+from pydantic import Field, model_validator
+
+from app.contracts.agent_tools import AgentToolArgs, AgentToolResultV1
+from app.domain.scope import TenantContext
+from app.services.agent.tools.base import ToolContext, fail, succeed
+from app.services.agent.tools.exec_tools import ExecPlan, ExecTool
+from app.services.agent.tools.preview import PortTarget, PreviewUnavailableError, fetch_preview
+
+
+class BrowserAction(AgentToolArgs):
+    action: Literal[
+        "observe", "click", "fill", "filter", "reload", "assert_visible", "assert_hidden"
+    ]
+    role: Literal["button", "textbox", "combobox", "checkbox", "listitem", "heading"] | None = None
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    value: str | None = Field(default=None, max_length=256)
+
+    @model_validator(mode="after")
+    def validate_target(self) -> "BrowserAction":
+        targeted = self.action not in {"reload", "observe"}
+        if targeted != (self.role is not None and self.name is not None):
+            raise ValueError("Targeted actions need an exact accessible role and name")
+        if not targeted and (self.role is not None or self.name is not None):
+            raise ValueError("Reload and observe take no target")
+        if (self.action in {"fill", "filter"}) != (self.value is not None):
+            raise ValueError("Only fill and filter take a value")
+        return self
+
+
+class BrowserActionsArgs(AgentToolArgs):
+    actions: list[BrowserAction] = Field(min_length=1, max_length=12)
+
+
+class BrowserActionsRenderer(Protocol):
+    async def run(
+        self, html: bytes, actions: list[BrowserAction], *, uds: str | None = None
+    ) -> dict[str, Any]: ...
+
+
+class SessionBrowserActions(ExecTool):
+    name = "run_session_browser_actions"
+    source = "workspace_preview"
+    description = (
+        "With approval, run a short sequence of accessible browser actions on the preview port "
+        "named by the user. Filter selects an option by exact label or value. "
+        "Observe returns visible page text."
+    )
+    args_model = BrowserActionsArgs
+    timeout_seconds = 40
+    max_argument_bytes = 8192
+
+    def __init__(
+        self,
+        target: PortTarget,
+        renderer: BrowserActionsRenderer,
+        identity: TenantContext,
+        session_id: UUID,
+        port: int,
+        *,
+        live: bool = False,
+    ) -> None:
+        self.target, self.renderer, self.identity = target, renderer, identity
+        self.session_id, self.port = session_id, port
+        self.live = live
+
+    async def prepare(
+        self, ctx: ToolContext, args: BrowserActionsArgs
+    ) -> ExecPlan | AgentToolResultV1:
+        actions = json.dumps([action.model_dump(exclude_none=True) for action in args.actions])
+        if len(actions) > 1800:
+            return fail("invalid", "browser_actions_too_long", "Shorten the browser action batch.")
+        return ExecPlan(
+            argv=(actions,),
+            cwd=".",
+            timeout_s=40,
+            env={},
+            shell=False,
+            risk="medium",
+            display=f"Interactive preview on port {self.port}: {actions}",
+            rule_key="session_browser_actions",
+        )
+
+    async def run_plan(self, ctx: ToolContext, plan: ExecPlan) -> AgentToolResultV1:
+        try:
+            html = await fetch_preview(self.target, self.identity, self.session_id, self.port)
+            if isinstance(html, AgentToolResultV1):
+                return html
+            args = BrowserActionsArgs.model_validate_json('{"actions":' + plan.argv[0] + "}")
+            if self.live:
+                target = await self.target(self.identity.org_id, self.session_id, self.port)
+                if target is None or not target.uds:
+                    raise PreviewUnavailableError
+                evidence = await self.renderer.run(html, args.actions, uds=target.uds)
+            else:
+                evidence = await self.renderer.run(html, args.actions)
+        except (httpx.HTTPError, PreviewUnavailableError):
+            return fail(
+                "unavailable", "browser_actions_failed", "The isolated browser could not finish."
+            )
+        page_text = evidence["text"]
+        if self.live and evidence.get("apiResponses"):
+            requests = "; ".join(
+                f"{method} {path} → HTTP {status}"
+                for method, path, status in evidence["apiResponses"]
+            )
+            page_text += "\nAPI responses: " + requests
+        if (failure := evidence.get("failure")) is not None:
+            action = args.actions[failure["index"]]
+            where = f" on {action.role} {action.name!r}" if action.name else ""
+            result = succeed(
+                page_text,
+                summary=f"Browser check failed at step {failure['index'] + 1}: "
+                f"{action.action}{where}.",
+            )
+            return result.model_copy(
+                update={"status": "invalid", "error_code": "browser_check_failed"}
+            )
+        return succeed(
+            page_text,
+            summary=(
+                f"Completed {len(evidence['outcomes'])} browser actions on port {self.port}. "
+                f"Blocked requests: {evidence['blocked']}."
+            ),
+            data={
+                "port": self.port,
+                "html_sha256": hashlib.sha256(html).hexdigest(),
+                "browser_actions": evidence["outcomes"],
+                "blocked_requests": evidence["blocked"],
+                "page_errors": evidence["errors"],
+            },
+        )

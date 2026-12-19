@@ -180,7 +180,10 @@ def register_remote_gateway(
             if len(body) > MAX_REQUEST_BYTES:
                 return refused(413, "too_large")
         authority = "server" if target.uds else f"{target.host}:{target.port}"
-        url = f"http://{authority}/{version}/{path}"
+        # The remote host accepts this resource handler without a product segment.
+        # Browser and source-built server can have different quality labels for the same commit.
+        upstream_path = path if path == "vscode-remote-resource" else f"{version}/{path}"
+        url = f"http://{authority}/{upstream_path}"
         headers = {k: v for k, v in request.headers.items() if k.lower() not in DROP_REQUEST}
         http = new_client(target)
         try:

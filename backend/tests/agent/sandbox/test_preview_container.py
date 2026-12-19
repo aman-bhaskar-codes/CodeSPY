@@ -95,3 +95,22 @@ async def test_a_dev_server_in_the_container_is_previewed_behind_the_one_time_li
         assert await harness.sandbox.port_target(spec.org_id, spec.session_id, 3000) is None
     finally:
         await harness.close()
+
+
+async def test_isolated_chromium_renders_preview_without_running_page_scripts():
+    import os
+
+    from app.adapters.sandbox.preview_browser import DockerPreviewRenderer
+
+    browser_image = os.environ.get("CODESPY_PREVIEW_BROWSER_TEST_IMAGE")
+    if not browser_image:
+        pytest.skip("set CODESPY_PREVIEW_BROWSER_TEST_IMAGE to the built preview browser image")
+    html = (
+        b"<h1>Expected content</h1>"
+        b"<script>document.querySelector('h1').textContent = 'changed by script'</script>"
+        b'<iframe src="http://127.0.0.1:3000/forbidden"></iframe>'
+    )
+    async with asyncio.timeout(20):
+        result = await DockerPreviewRenderer(browser_image).render(html)
+    assert b"<h1>Expected content</h1>" in result
+    assert b"<h1>changed by script</h1>" not in result

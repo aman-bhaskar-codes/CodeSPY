@@ -4,7 +4,7 @@ from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from app.contracts.agent_events import EvidenceRef, ToolClass, ToolStatus
+from app.contracts.agent_events import EvidenceRef, ToolClass, ToolSource, ToolStatus
 from app.contracts.agent_tools import (
     MAX_RESULT_CONTENT_BYTES,
     AgentToolArgs,
@@ -89,6 +89,7 @@ class Tool:
     description: ClassVar[str]
     args_model: ClassVar[type[AgentToolArgs]]
     tool_class: ClassVar[ToolClass] = "read"
+    source: ClassVar[ToolSource] = "builtin"
     #: Largest argument string the registry accepts for this tool.
     max_argument_bytes: ClassVar[int] = 16 * 1024
     #: How long one run may take before it is stopped.

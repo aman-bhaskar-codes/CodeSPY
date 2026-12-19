@@ -18,7 +18,7 @@ import contextlib
 import json
 import secrets
 import shutil
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from uuid import UUID
 
@@ -35,6 +35,7 @@ from app.contracts.workspace import (
     SnapshotRefV1,
     WorkspaceRevisionV1,
 )
+from app.domain.errors import InvalidTransition, ScopeViolation
 from app.domain.scope import TenantContext
 from app.ports.git_source import GitSources
 from app.ports.remote import RemoteTarget
@@ -166,8 +167,9 @@ class DevContainerSandbox(DockerSandbox):
         self, handle: SandboxHandleV1, request: ExecRequestV1
     ) -> AsyncIterator[ExecChunkV1]:
         await self._check_home(self._resolve(handle))
-        async for chunk in super()._exec(handle, request):
-            yield chunk
+        async with contextlib.aclosing(super()._exec(handle, request)) as stream:
+            async for chunk in stream:
+                yield chunk
 
     async def processes(self, handle: SandboxHandleV1) -> list[dict[str, object]]:
         """What runs in the session's container (pid, parent, name, argv)."""
@@ -686,10 +688,22 @@ class DevContainerSandbox(DockerSandbox):
 class DevContainerTargets:
     """``RemoteTargets`` for the gateway: the VS Code server in the session's dev container."""
 
-    def __init__(self, sandbox: DevContainerSandbox) -> None:
+    def __init__(
+        self,
+        sandbox: DevContainerSandbox,
+        open_workspace: Callable[[TenantContext, UUID], Awaitable[object]] | None = None,
+    ) -> None:
         self._sandbox = sandbox
+        self._open_workspace = open_workspace
 
     async def resolve(self, ctx: TenantContext, session_id: UUID) -> RemoteTarget | None:
+        target = await self._sandbox.remote_target(ctx.org_id, session_id)
+        if target is not None or self._open_workspace is None:
+            return target
+        try:
+            await self._open_workspace(ctx, session_id)
+        except (InvalidTransition, ScopeViolation, SandboxUnavailable, SandboxLimit):
+            return None
         return await self._sandbox.remote_target(ctx.org_id, session_id)
 
 

@@ -128,6 +128,33 @@ def test_a_link_opens_once_then_the_cookie_serves_and_the_dev_server_sees_none_o
     assert w.targets.calls[-1] == (w.org, w.session, PORT)
 
 
+def test_embedded_preview_is_limited_to_the_workbench_and_uses_a_partitioned_cookie(
+    upstream_socket,
+):
+    w = World(upstream_socket)
+    headers = {"Sec-Fetch-Dest": "iframe"}
+    params = {"code": w.code()}
+    blocked = w.client().get("/__codespy/enter", params=params, headers=headers)
+    assert blocked.status_code == 403
+    assert blocked.headers["content-security-policy"] == "frame-ancestors 'none'"
+
+    origin = "https://ide.example.test"
+    app = create_preview_app(
+        w.signer, w.targets, domain=DOMAIN, secure_cookie=True, embed_origin=origin
+    )
+    client = TestClient(app, base_url=f"https://{w.host()}", follow_redirects=False)
+    opened = client.get("/__codespy/enter", params=params, headers=headers)
+    assert opened.status_code == 303
+    cookie = opened.headers["set-cookie"]
+    assert cookie.startswith("__Host-cs_preview_embed=")
+    assert all(flag in cookie for flag in ("HttpOnly", "SameSite=none", "Secure", "Partitioned"))
+    reply = client.get("/page", headers=headers)
+    assert reply.status_code == 200
+    assert reply.headers["content-security-policy"] == f"frame-ancestors {origin}"
+    assert reply.headers["cache-control"] == "no-store"
+    assert "__Host-cs_preview_embed" not in reply.json()["headers"].get("cookie", "")
+
+
 def test_a_code_works_once_for_its_own_session_and_port_only_and_expires(upstream_socket):
     clock = [1000.0]
     w = World(upstream_socket, lambda: clock[0])

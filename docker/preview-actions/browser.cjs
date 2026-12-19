@@ -1,0 +1,156 @@
+"use strict";
+
+const { chromium } = require("playwright-core");
+const http = require("node:http");
+const readline = require("node:readline");
+const { once } = require("node:events");
+
+async function run() {
+  const lines = readline.createInterface({ input: process.stdin })[Symbol.asyncIterator]();
+  const first = await lines.next();
+  if (first.done || first.value.length > 150_000) throw new Error("input limit");
+  const { html, actions, live } = JSON.parse(first.value);
+  // Serialize API exchanges so each response is paired with its request.
+  let pending = Promise.resolve();
+  const apiResponses = [];
+  function api(request, response) {
+    pending = pending.then(async () => {
+      const chunks = [];
+      let size = 0;
+      for await (const chunk of request) {
+        size += chunk.length;
+        if (size > 65_536) {
+          response.writeHead(413).end();
+          return;
+        }
+        chunks.push(chunk);
+      }
+      process.stdout.write(JSON.stringify({
+        method: request.method, path: request.url,
+        body: Buffer.concat(chunks).toString("base64"),
+      }) + "\n");
+      const reply = JSON.parse((await lines.next()).value);
+      if (apiResponses.length < 12) apiResponses.push([request.method, request.url.split("?")[0], reply.status]);
+      response.writeHead(reply.status, { "Content-Type": "application/json" })
+        .end(Buffer.from(reply.body, "base64"));
+    }).catch(() => response.writeHead(502).end());
+  }
+  const server = http.createServer((request, response) => {
+    if (live && request.url.startsWith("/api/") && ["GET", "POST"].includes(request.method)) {
+      api(request, response);
+      return;
+    }
+    if (request.method !== "GET" || request.url !== "/") {
+      response.writeHead(404).end();
+      return;
+    }
+    response.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy": "sandbox allow-scripts allow-same-origin; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'" + (live ? "; connect-src 'self'" : ""),
+    }).end(Buffer.from(html, "base64"));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = "http://127.0.0.1:" + server.address().port + "/";
+  let browser;
+  try {
+    browser = await chromium.launch({
+      executablePath: "/usr/bin/chromium",
+      chromiumSandbox: true,
+      args: ["--disable-setuid-sandbox", "--disable-background-networking"],
+    });
+    const context = await browser.newContext({
+      acceptDownloads: false,
+      serviceWorkers: "block",
+      permissions: [],
+    });
+    let blocked = 0;
+    let errors = 0;
+    await context.route("**/*", (route) => {
+      const request = route.request();
+      if (request.url() === address && request.method() === "GET" && request.isNavigationRequest()) {
+        return route.continue();
+      }
+      if (live && request.url().startsWith(address + "api/") &&
+          ["GET", "POST"].includes(request.method()) && !request.isNavigationRequest()) {
+        return route.continue();
+      }
+      blocked += 1;
+      return route.abort();
+    });
+    await context.routeWebSocket(/.*/, (socket) => {
+      blocked += 1;
+      return socket.close();
+    });
+    const page = await context.newPage();
+    const apiInFlight = new Set();
+    const track = (request) => {
+      if (live && request.url().startsWith(address + "api/")) apiInFlight.add(request);
+    };
+    page.on("request", track);
+    page.on("requestfinished", (request) => apiInFlight.delete(request));
+    page.on("requestfailed", (request) => apiInFlight.delete(request));
+    async function settleApi() {
+      if (!live) return;
+      for (let attempt = 0; attempt < 50; attempt++) {
+        await page.waitForTimeout(50);
+        if (apiInFlight.size === 0) return;
+      }
+      throw new Error("preview API did not settle");
+    }
+    const devtools = await context.newCDPSession(page);
+    devtools.on("Log.entryAdded", ({ entry }) => {
+      if (entry.source === "security" && entry.text.includes("Content Security Policy")) {
+        blocked += 1;
+      }
+    });
+    await devtools.send("Log.enable");
+    context.on("page", (opened) => {
+      if (opened !== page) void opened.close().catch(() => undefined);
+    });
+    page.on("pageerror", () => { errors += 1; });
+    page.on("dialog", (dialog) => { void dialog.dismiss().catch(() => undefined); });
+    page.setDefaultTimeout(2500);
+    await page.goto(address, { waitUntil: "domcontentloaded", timeout: 3000 });
+    const outcomes = [];
+    let failure = null;
+    for (const action of actions) {
+      try {
+        if (page.url() !== address) throw new Error("navigation blocked");
+        if (action.action === "reload") {
+          await page.reload({ waitUntil: "domcontentloaded", timeout: 3000 });
+        } else if (action.action !== "observe") {
+          const target = page.getByRole(action.role, { name: action.name, exact: true });
+          if (action.action === "click") await target.click();
+          else if (action.action === "fill") await target.fill(action.value);
+          else if (action.action === "filter") {
+            const value = await target.evaluate((select, requested) => {
+              const options = Array.from(select.options);
+              return (options.find((option) => option.label === requested)
+                ?? options.find((option) => option.value === requested))?.value ?? null;
+            }, action.value);
+            if (value === null) throw new Error("filter option missing");
+            await target.selectOption({ value });
+          }
+          else if (action.action === "assert_visible") await target.waitFor({ state: "visible" });
+          else if (action.action === "assert_hidden") await target.waitFor({ state: "hidden" });
+          else throw new Error("unsupported action");
+        }
+        if (["click", "reload", "filter"].includes(action.action)) await settleApi();
+        outcomes.push(action.action);
+      } catch {
+        failure = { index: outcomes.length, action: action.action, role: action.role, name: action.name };
+        break;
+      }
+    }
+    const text = (await page.locator("body").innerText()).slice(0, 8192);
+    process.stdout.write(JSON.stringify({ outcomes, blocked, errors, text, failure, apiResponses }) + "\n");
+    await lines.return();
+    process.stdin.pause();
+  } finally {
+    try { if (browser) await browser.close(); }
+    finally { server.close(); }
+  }
+}
+
+run().catch(() => { process.exitCode = 1; });
