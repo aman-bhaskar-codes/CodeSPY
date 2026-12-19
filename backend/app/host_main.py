@@ -16,6 +16,7 @@ import uvicorn
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.adapters.queue.memory import MemoryQueue
 from app.core.database_config import DatabaseSettings
 from app.main import build_app, build_object_store
 from app.observability import configure_logging
@@ -25,6 +26,8 @@ from app.services.agent.runtime import AgentRuntime, AgentRuntimeSettings, build
 from app.services.agent.workflow_shadow import classify_locally
 from app.settings import ServiceSettings, SettingsError
 from app.source_read.adapter import DockerSourceReader
+from app.worker_main import build_worker
+from app.worker_main import run as run_worker
 
 
 def check_host_settings(service: ServiceSettings, agent: AgentRuntimeSettings) -> None:
@@ -43,6 +46,8 @@ def check_host_settings(service: ServiceSettings, agent: AgentRuntimeSettings) -
         raise SettingsError("the scripted model is for tests; choose a real model")
     if not service.source_reader_image:
         raise SettingsError("CODESPY_SOURCE_READER_IMAGE is required")
+    if "investigation" in service.worker_operations.split(","):
+        raise SettingsError("investigation needs Bedrock and is not run by the single host")
 
 
 def build_reader(service: ServiceSettings) -> DockerSourceReader:
@@ -90,6 +95,9 @@ async def serve() -> None:
     app = build_host_app(service, agent, DatabaseSettings())
     runtime: AgentRuntime = app.state.agent_runtime
     assert runtime.worker is not None
+    # Intake, admission and analysis share this process: wake-ups pass through memory, and the
+    # recovery worker re-queues whatever a restart loses.
+    jobs = build_worker(service, app.state.session_factory, queue=MemoryQueue())
     port = int(os.environ.get("CODESPY_HOST_PORT", "8000"))
     server = uvicorn.Server(
         uvicorn.Config(
@@ -109,6 +117,7 @@ async def serve() -> None:
         asyncio.create_task(server.serve()),
         asyncio.create_task(runtime.worker.serve(stop)),
         asyncio.create_task(runtime.retention.run_forever()),
+        asyncio.create_task(run_worker(jobs, service, stop)),
     ]
 
     async def shutdown() -> None:

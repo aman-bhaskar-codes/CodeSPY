@@ -136,6 +136,7 @@ def build_app(
     )
     app = create_app(api, ports)
     app.state.agent_runtime = runtime
+    app.state.session_factory = factory
     return app
 
 

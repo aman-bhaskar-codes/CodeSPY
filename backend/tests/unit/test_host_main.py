@@ -21,6 +21,7 @@ BASE = {
     "grant_key": "Z2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2c=",
     "github_allowed_ids": "101",
     "source_reader_image": "reader:1",
+    "admission_image": "sha256:" + "a" * 64,
 }
 
 
@@ -81,3 +82,10 @@ def test_build_app_serves_the_agent_routes_only_with_a_runtime(tmp_path):
     assert any("agent-sessions" in p for p in paths(on))
     assert not any("agent-sessions" in p for p in paths(off))
     assert on.state.agent_runtime is runtime and off.state.agent_runtime is None
+
+
+def test_the_host_does_not_run_bedrock_investigation(tmp_path, monkeypatch):
+    monkeypatch.setenv("CODESPY_HOST_ALLOW_SCRIPTED", "1")
+    monkeypatch.setenv("CODESPY_WORKER_OPERATIONS", "admission,investigation")
+    with pytest.raises(SettingsError, match="Bedrock"):
+        check_host_settings(settings(tmp_path), agent())
