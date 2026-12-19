@@ -1,6 +1,7 @@
 """Select pinned, built-in instructions without changing tool authority."""
 
 import re
+from dataclasses import dataclass
 from functools import lru_cache
 
 from app.agents.prompts import PromptError, load_prompt
@@ -13,12 +14,71 @@ DIGESTS = {
 }
 
 
+@dataclass(frozen=True)
+class Skill:
+    """One bundled skill: its pinned text and what its front matter declares.
+
+    ``tools`` can only narrow what a session offers; ``verify`` lists commands that show the work
+    is done (the runner reports a result as unverified when they did not pass).
+    """
+
+    name: str
+    description: str
+    body: str
+    tools: tuple[str, ...] = ()
+    verify: tuple[str, ...] = ()
+
+
+def _front_matter(text: str) -> tuple[dict[str, str | tuple[str, ...]], str]:
+    parts = text.split("---", 2)
+    if len(parts) < 3 or parts[0].strip():
+        raise PromptError("a skill starts with front matter")
+    fields: dict[str, str | tuple[str, ...]] = {}
+    key = ""
+    for line in parts[1].strip().splitlines():
+        if line.startswith("  - ") and key:
+            current = fields[key]
+            fields[key] = (*(current if isinstance(current, tuple) else ()), line[4:].strip())
+        elif ":" in line and not line.startswith(" "):
+            key, _, value = line.partition(":")
+            key = key.strip()
+            fields[key] = value.strip() or ()
+        else:
+            raise PromptError(f"unreadable front matter line: {line[:40]!r}")
+    return fields, parts[2].strip()
+
+
+def _as_tuple(value: str | tuple[str, ...]) -> tuple[str, ...]:
+    return value if isinstance(value, tuple) else ()
+
+
 @lru_cache(maxsize=len(DIGESTS))
-def load_workflow_skill(name: str) -> str:
+def load_skill_definition(name: str) -> Skill:
+    if name not in DIGESTS:
+        raise PromptError(f"unknown skill {name[:64]!r}")
     asset = load_prompt(name, "v1")
     if asset.digest != DIGESTS[name]:
         raise PromptError(f"bundled skill {name} differs from its pinned revision")
-    return asset.text("SKILL.md").split("---", 2)[2].strip()
+    fields, body = _front_matter(asset.text("SKILL.md"))
+    if fields.get("name") != name or not isinstance(fields.get("description"), str):
+        raise PromptError(f"skill {name} must declare its own name and a description")
+    return Skill(
+        name,
+        str(fields["description"]),
+        body,
+        _as_tuple(fields.get("tools", ())),
+        _as_tuple(fields.get("verify", ())),
+    )
+
+
+def load_workflow_skill(name: str) -> str:
+    return load_skill_definition(name).body
+
+
+def skill_catalogue() -> str:
+    """The names and descriptions the model sees, so it can ask for a skill by name."""
+    lines = [f"- {n}: {load_skill_definition(n).description}" for n in sorted(DIGESTS)]
+    return "Skills you can load with load_skill:\n" + "\n".join(lines)
 
 
 def workflow_skill_name(

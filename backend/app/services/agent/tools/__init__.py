@@ -10,6 +10,7 @@ from app.services.agent.tools.kg_tools import graph_tools
 from app.services.agent.tools.plan_tools import ProposePlan
 from app.services.agent.tools.registry import ToolRegistry
 from app.services.agent.tools.search_tools import FindSymbol, SearchSemantic
+from app.services.agent.tools.skill_tools import LoadSkill
 from app.services.agent.tools.workspace_tools import Glob, Grep, ListDir, ReadFile
 from app.services.agent.workflow_shadow import WorkflowRoute
 
@@ -35,7 +36,7 @@ def read_tools() -> ToolRegistry:
 
 def main_agent_reads() -> list[Tool]:
     """The read tools the main agent has: the explorer's tools and the way to start an explorer."""
-    return [*read_tools().tools(), DelegateExplore()]
+    return [*read_tools().tools(), DelegateExplore(), LoadSkill()]
 
 
 def edit_tools() -> ToolRegistry:

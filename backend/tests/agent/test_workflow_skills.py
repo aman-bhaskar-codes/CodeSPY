@@ -17,7 +17,7 @@ def test_guides_are_loaded_only_for_matching_workflows_and_tools():
 
 
 def test_modified_bundled_instruction_is_refused(monkeypatch):
-    workflow_skills.load_workflow_skill.cache_clear()
+    workflow_skills.load_skill_definition.cache_clear()
     monkeypatch.setitem(workflow_skills.DIGESTS, "trace-feature", "0" * 64)
     with pytest.raises(PromptError, match="pinned revision"):
         workflow_skills.workflow_skill("reverse_engineer", "Trace the entry point")

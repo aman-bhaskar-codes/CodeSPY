@@ -26,7 +26,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.agents.prompts import load_prompt
-from app.agents.workflow_skills import load_workflow_skill, workflow_skill_name
+from app.agents.workflow_skills import load_workflow_skill, skill_catalogue, workflow_skill_name
 from app.contracts.agent_events import AgentEventV1
 from app.contracts.agent_tools import AgentToolResultV1
 from app.contracts.workspace import SandboxSpecV1
@@ -94,6 +94,7 @@ from app.services.agent.tools.preview import (
 )
 from app.services.agent.tools.registry import ToolRegistry, guarded
 from app.services.agent.tools.runners import event_payload
+from app.services.agent.tools.skill_tools import LoadSkill
 from app.services.agent.tools.start_preview import (
     BUILD_PREVIEW_PREFIX,
     FULL_STACK_PREVIEW_PREFIX,
@@ -837,6 +838,8 @@ class SessionRunner:
         )
         if run.skill:
             system += "\n\n" + load_workflow_skill(run.skill)
+        if run.registry.tool(LoadSkill.name) is not None:
+            system += "\n\n" + skill_catalogue()
         if run.registry.tool(StartFullStackPreview.name) is not None:
             system += (
                 "\n\nThe user chose Full-stack Build and Preview. Create server.py with a "
