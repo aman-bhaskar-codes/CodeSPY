@@ -24,6 +24,7 @@ from app.scanners.docker import DockerController
 from app.scanners.ownership import ScannerOwnership
 from app.services.agent.runtime import AgentRuntime, AgentRuntimeSettings, build_agent_runtime
 from app.services.agent.workflow_shadow import classify_locally
+from app.services.extensions.wiring import gallery_from_environment, keyed_gallery_app
 from app.settings import ServiceSettings, SettingsError
 from app.source_read.adapter import DockerSourceReader
 from app.worker_main import build_worker
@@ -113,8 +114,24 @@ async def serve() -> None:
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(sig, stop.set)
+    servers = [server]
+    configured = gallery_from_environment()
+    if configured is not None and configured[1] is not None:
+        # The dev containers' editor servers install extensions from here, outside the sign-in.
+        # They reach the host through Docker's gateway address, so it listens on all interfaces:
+        # the host's firewall must not open this port to the internet (see the runbook).
+        servers.append(
+            uvicorn.Server(
+                uvicorn.Config(
+                    keyed_gallery_app(configured[0], configured[1]),
+                    host="0.0.0.0",  # noqa: S104
+                    port=int(os.environ.get("CODESPY_GALLERY_PORT", "8011")),
+                    access_log=False,
+                )
+            )
+        )
     tasks = [
-        asyncio.create_task(server.serve()),
+        *(asyncio.create_task(s.serve()) for s in servers),
         asyncio.create_task(runtime.worker.serve(stop)),
         asyncio.create_task(runtime.retention.run_forever()),
         asyncio.create_task(run_worker(jobs, service, stop)),
@@ -122,13 +139,15 @@ async def serve() -> None:
 
     async def shutdown() -> None:
         await stop.wait()
-        server.should_exit = True
+        for s in servers:
+            s.should_exit = True
 
     tasks.append(asyncio.create_task(shutdown()))
     try:
         done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         stop.set()
-        server.should_exit = True
+        for s in servers:
+            s.should_exit = True
         for task in done:
             task.result()  # surface a crash
     finally:

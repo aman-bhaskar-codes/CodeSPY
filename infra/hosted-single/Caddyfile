@@ -1,0 +1,42 @@
+# The demo host's web server. One site, one certificate: {$CODESPY_HOST} is the sslip.io name
+# (for example 203-0-113-10.sslip.io), and Caddy gets and renews its certificate by itself.
+# Static files come from the merged web build (scripts/build_host_web.py); /api goes to the
+# host process on loopback (WebSockets for the terminal and the editor gateway pass through).
+{$CODESPY_HOST} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	# The API and the sign-in callback. The host process trusts X-Forwarded-* from loopback only.
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8000 {
+			flush_interval -1
+		}
+	}
+
+	# The workbench build. Its policy is looser than the classic shell's (workers, wasm); it has
+	# not been exercised under a strict policy yet, so only framing and objects are restricted.
+	handle /vscode.html {
+		header Content-Security-Policy "frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
+		header Cache-Control "no-cache"
+		root * /srv/codespy/web
+		file_server
+	}
+
+	# Everything else is the classic shell and the hashed assets shared by both builds, under the
+	# policy recorded in docs/acceptance/content-security-policy.md.
+	handle {
+		header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+		@assets path /assets/* /fonts/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		header /index.html Cache-Control "no-cache"
+		root * /srv/codespy/web
+		try_files {path} /index.html
+		file_server
+	}
+}
