@@ -7,7 +7,8 @@ not support conditional writes stops startup rather than failing on the first up
 """
 
 import asyncio
-from typing import Any
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI
 from sqlalchemy import text
@@ -33,6 +34,9 @@ from app.ports.object_store import ObjectStore
 from app.scanners.inputs import MetadataScanCapabilities, load_bundle, load_inputs
 from app.scanners.inputs import scan_defaults as scan_defaults_for
 from app.security.oauth import GrantCipher, OAuthService
+
+if TYPE_CHECKING:
+    from app.services.agent.runtime import AgentRuntime
 from app.settings import ServiceSettings, SettingsError
 
 ADMISSION_POLICIES = {
@@ -75,8 +79,16 @@ def readiness(factory: async_sessionmaker[AsyncSession]) -> Any:
     return ready
 
 
-def build_app(settings: ServiceSettings, database: DatabaseSettings) -> FastAPI:
+def build_app(
+    settings: ServiceSettings,
+    database: DatabaseSettings,
+    *,
+    agent: Callable[[async_sessionmaker[AsyncSession]], "AgentRuntime"] | None = None,
+) -> FastAPI:
+    """The API. With ``agent`` (the single-host deployment), the agent runtime is built over the
+    same database factory and its commands, event cipher and gateway targets are served."""
     factory = build_session_factory(build_engine(database))
+    runtime = agent(factory) if agent is not None else None
     oauth = None
     if settings.auth_mode == "github_app":
         assert settings.github_client_id and settings.github_client_secret  # checked at startup
@@ -118,8 +130,13 @@ def build_app(settings: ServiceSettings, database: DatabaseSettings) -> FastAPI:
         readiness=readiness(factory),
         cursor_secret=settings.cursor_secret(),
         admission_policy=ADMISSION_POLICIES[settings.admission_policy](),
+        agent_event_cipher=runtime.cipher if runtime else None,
+        agent_commands=runtime.commands if runtime else None,
+        agent_remote_targets=runtime.remote_targets if runtime else None,
     )
-    return create_app(api, ports)
+    app = create_app(api, ports)
+    app.state.agent_runtime = runtime
+    return app
 
 
 def create_app_from_env() -> FastAPI:
