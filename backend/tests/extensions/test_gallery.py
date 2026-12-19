@@ -183,6 +183,26 @@ def test_a_pinned_version_is_the_only_version_served_and_a_bad_upstream_package_
     assert client(poisoned).get(f"{PREFIX}/assets/acme/tool/1.2.3/{ASSET_VSIX}").status_code == 502
 
 
+def test_a_changed_pin_takes_precedence_over_the_cached_version_index():
+    expected = vsix()
+    expected_hash = hashlib.sha256(expected).hexdigest()
+    pinned = CuratedExtension("acme.tool", version="1.2.3", sha256=expected_hash)
+    gallery, upstream = make(
+        (pinned,), {"acme.tool": (UpstreamVersion("1.2.3", "Tool", "", True), expected)}
+    )
+    old_package = vsix(publisher="other")
+    old_hash = hashlib.sha256(old_package).hexdigest()
+    gallery._store.put("index/acme.tool@1.2.3", old_hash.encode())
+    gallery._store.put(f"sha256/{old_hash}", old_package)
+    gallery._store.put(f"sha256/{expected_hash}", old_package)
+
+    response = client(gallery).get(f"{PREFIX}/assets/acme/tool/1.2.3/{ASSET_VSIX}")
+
+    assert response.status_code == 200
+    assert response.content == expected
+    assert upstream.fetches == 1
+
+
 def test_every_route_asks_the_caller_first_and_bad_queries_are_rejected():
     http = client(make()[0], allow=False)
     assert http.post(f"{PREFIX}/extensionquery", json=QUERY).status_code == 401

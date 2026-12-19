@@ -267,10 +267,10 @@ class Gallery:
         if ext is None or (ext.version is not None and ext.version != version):
             return None
         index_key = f"index/{ext.id}@{version}"
-        known = self._store.get(index_key)
+        known = ext.sha256.lower().encode() if ext.sha256 else self._store.get(index_key)
         if known is not None:
-            data = self._store.get(f"sha256/{known.decode()}")
-            if data is not None:
+            data = self._store.get(f"sha256/{known.decode(errors='replace')}")
+            if data is not None and hashlib.sha256(data).hexdigest().encode() == known:
                 return data
         data = await self._upstream.fetch(ext.id, version)
         check_package(data, ext, version)
