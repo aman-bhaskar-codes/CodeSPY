@@ -6,7 +6,7 @@ services:
     environment:
       POSTGRES_USER: p2_admin
       POSTGRES_PASSWORD: ${CODESPY_TEST_ADMIN_PASSWORD:?generated test password required}
-    ports: ["127.0.0.1:55433:5432"]
+    ports: ["127.0.0.1:${CODESPY_TEST_PORT:-55433}:5432"]
     tmpfs: ["/var/lib/postgresql/data"]
     labels:
       codespy.phase2.marker: ${CODESPY_TEST_MARKER:?ownership marker required}

@@ -1,1 +1,9 @@
-alert_email = "you@example.com"
+# Example values for local review. This file is not loaded automatically.
+region            = "ap-south-1"
+name              = "codespy-demo"
+alert_email       = "you@example.com"
+budget_usd        = 25
+vpc_cidr          = "10.20.0.0/16"
+cpu_architecture  = "ARM64"
+image_tag         = "unset"
+api_desired_count = 0
