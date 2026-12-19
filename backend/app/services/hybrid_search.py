@@ -10,6 +10,7 @@ from app.contracts.chunking import ChunkKind
 from app.contracts.search import (
     DenseSearchRequestV1,
     ExactSearchRequestV1,
+    ExactSearchType,
     HybridSearchHitV1,
     HybridSearchRequestV1,
     HybridSearchResponseV1,
@@ -18,6 +19,8 @@ from app.contracts.search import (
 from app.domain.errors import ScopeViolation
 from app.models.phase2_tables import PHASE2_TABLES
 from app.services.dense_search import DenseSearchService
+from app.services.graph_retrieval import DIRECT_LIMIT, RESULT_LIMIT, graph_neighbors
+from app.services.knowledge_graph.projection import KgGraph
 from app.services.lexical_search import LexicalSearchService
 from app.services.retrieval_authority import require_retrieval_source
 from app.services.retrieval_selection import resolve_lexical_set
@@ -39,7 +42,9 @@ class HybridSearchService:
         self.lexical_service = lexical_service or LexicalSearchService(session)
         self.dense_service = dense_service or DenseSearchService(session)
 
-    async def search_hybrid(self, request: HybridSearchRequestV1) -> HybridSearchResponseV1:
+    async def search_hybrid(
+        self, request: HybridSearchRequestV1, *, graph: KgGraph | None = None
+    ) -> HybridSearchResponseV1:
         t0 = time.perf_counter()
         if request.scope is None:
             raise ValueError("scope is required for hybrid search")
@@ -66,18 +71,18 @@ class HybridSearchService:
         exact_req = ExactSearchRequestV1(
             scope=request.scope,
             query=request.query,
-            limit=request.exact_limit,
+            limit=min(20, request.exact_limit) if request.expand_graph else request.exact_limit,
         )
         lexical_req = LexicalSearchRequestV1(
             scope=request.scope,
             query=request.query,
-            limit=request.lexical_limit,
+            limit=min(20, request.lexical_limit) if request.expand_graph else request.lexical_limit,
         )
         dense_req = DenseSearchRequestV1(
             scope=request.scope,
             query=request.query,
             index_id=request.dense_index_id,
-            limit=request.dense_limit,
+            limit=min(20, request.dense_limit) if request.expand_graph else request.dense_limit,
         )
 
         exact_res = await self.lexical_service.search_exact(exact_req)
@@ -144,6 +149,8 @@ class HybridSearchService:
             reverse=True,
         )
 
+        limit = min(request.limit, RESULT_LIMIT) if request.expand_graph else request.limit
+
         # Step 4: Deduplicate and near-duplicate suppression
         final_hits: list[HybridSearchHitV1] = []
         seen_spans: dict[str, list[tuple[int, int, ChunkKind]]] = {}
@@ -196,8 +203,13 @@ class HybridSearchService:
                     modality_ranks=ranks[cid],
                 )
             )
-            if len(final_hits) >= request.limit:
+            if len(final_hits) >= limit:
                 break
+
+        if request.expand_graph and graph is not None and limit > DIRECT_LIMIT:
+            final_hits = await self._expand(
+                request, graph, final_hits, limit, resolved.materialization_hash
+            )
 
         await require_retrieval_source(self.session, request.scope)
         exec_ms = round((time.perf_counter() - t0) * 1000, 2)
@@ -213,3 +225,80 @@ class HybridSearchService:
             else "partial",
             execution_ms=exec_ms,
         )
+
+    async def _expand(
+        self,
+        request: HybridSearchRequestV1,
+        graph: KgGraph,
+        hits: list[HybridSearchHitV1],
+        limit: int,
+        materialization_hash: str,
+    ) -> list[HybridSearchHitV1]:
+        assert request.scope is not None
+        direct = hits[:DIRECT_LIMIT]
+        by_span = {
+            (node.file_path, node.qualified_name, node.range.start_line): node.id
+            for node in graph.nodes.values()
+            if node.range and not node.stale
+        }
+        modules = {
+            node.file_path: node.id
+            for node in graph.nodes.values()
+            if node.kind == "module" and not node.stale
+        }
+        seeds = [
+            by_span.get((hit.file_path, hit.qualified_name, hit.start_line), "")
+            if hit.qualified_name
+            else modules.get(hit.file_path, "")
+            for hit in direct
+        ]
+        seen = {(hit.file_id, hit.start_byte, hit.end_byte) for hit in direct}
+        expanded: list[HybridSearchHitV1] = []
+        for node, edge, rank in graph_neighbors(graph, seeds):
+            assert node.range is not None and node.file_path is not None
+            symbol = node.kind != "module"
+            query = node.qualified_name if symbol else node.file_path
+            if not 1 <= len(query) <= 256:
+                continue
+            candidates = await self.lexical_service.search_exact(
+                ExactSearchRequestV1(
+                    scope=request.scope,
+                    query=query,
+                    search_type=ExactSearchType.QUALIFIED_NAME
+                    if symbol
+                    else ExactSearchType.FILE_PATH,
+                    limit=8,
+                )
+            )
+            for hit in candidates.hits:
+                if (
+                    hit.file_path != node.file_path
+                    or hit.file_id != node.evidence.file_id
+                    or hit.chunk_set_id != request.scope.chunk_set_id
+                    or hit.materialization_hash != materialization_hash
+                    or (symbol and hit.qualified_name != node.qualified_name)
+                    or not hit.start_line <= node.range.start_line <= hit.end_line
+                ):
+                    continue
+                span = (hit.file_id, hit.start_byte, hit.end_byte)
+                if span in seen:
+                    continue
+                seen.add(span)
+                modality = f"graph:{edge.kind}"
+                expanded.append(
+                    HybridSearchHitV1(
+                        **hit.model_dump(exclude={"score", "match_reasons"}),
+                        score=0,
+                        match_modalities=(modality,),
+                        modality_ranks={modality: rank},
+                    )
+                )
+                break
+            if len(direct) + len(expanded) >= limit:
+                break
+        tail = [
+            hit
+            for hit in hits[DIRECT_LIMIT:]
+            if (hit.file_id, hit.start_byte, hit.end_byte) not in seen
+        ]
+        return (direct + expanded + tail)[:limit]

@@ -211,6 +211,7 @@ class HybridSearchRequestV1(SelectionRequestV1):
     lexical_limit: int = Field(default=30, ge=1, le=100)
     dense_limit: int = Field(default=30, ge=1, le=100)
     dense_index_id: UUID | None = None
+    expand_graph: bool = False
 
 
 class HybridSearchHitV1(BaseModel):

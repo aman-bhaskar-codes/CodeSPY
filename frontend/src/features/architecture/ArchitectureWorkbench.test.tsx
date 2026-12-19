@@ -299,6 +299,52 @@ describe("ArchitectureWorkbench", () => {
 });
 
 describe("statementText", () => {
+  it("sends a selected Blueprint statement to a Plan-mode Improve session", async () => {
+    vi.spyOn(api, "architectureNarrative").mockRejectedValue(
+      new ApiError(404, "narrative_not_found"),
+    );
+    mount({ status: shards("succeeded", true), latest: ref });
+    const sessionId = "10000000-0000-4000-8000-000000000004";
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({ id: sessionId }))
+      .mockResolvedValueOnce(
+        Response.json({ code: "evidence_unavailable" }, { status: 422 }),
+      );
+
+    const overview = await screen.findByRole("region", { name: "Overview" });
+    fireEvent.click(
+      within(overview).getByRole("button", { name: "Select for Improve" }),
+    );
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Improve instruction" }),
+      {
+        target: { value: "Clarify module responsibilities" },
+      },
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start Improve in Plan mode" }),
+    );
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toMatchObject({
+      repository_id: repo,
+      snapshot_id: snapshot,
+      mode: "plan",
+    });
+    expect(fetch.mock.calls[1][0]).toBe(
+      `/api/v1/agent-sessions/${sessionId}/messages`,
+    );
+    expect(JSON.parse(String(fetch.mock.calls[1][1]?.body))).toEqual({
+      text: "Improve the project: Clarify module responsibilities",
+      blueprint: {
+        report_id: reportId,
+        section: "overview",
+        statement_index: 1,
+      },
+    });
+    expect(await screen.findByText(/evidence_unavailable/)).toBeInTheDocument();
+  });
+
   it("fills parameters, marks missing ones and falls back for unknown codes", () => {
     const base = {
       kind: "derivation" as const,
