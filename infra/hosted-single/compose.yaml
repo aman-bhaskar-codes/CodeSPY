@@ -1,0 +1,59 @@
+# The demo host: Postgres, the CodeSPY host process and Caddy, on one machine.
+# Everything uses the host's network so Caddy reaches the API on 127.0.0.1:8000, the API reaches
+# Postgres on 127.0.0.1:5432 and the dev containers reach the extension gallery through Docker's
+# gateway address. The firewall must expose only 80 and 443 (and 22 from the owner's address).
+# Run from this directory with: docker compose --env-file /srv/codespy/host.env up -d
+name: codespy
+services:
+  postgres:
+    image: pgvector/pgvector@sha256:7b822b0aac60967beb1ea5e576b8602c94c300a157d187f385ae3e0da199b90a
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      POSTGRES_DB: codespy
+      POSTGRES_USER: codespy_admin
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?set in host.env}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    command: ["postgres", "-c", "listen_addresses=127.0.0.1"]
+    volumes:
+      - /srv/codespy/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U codespy_admin -d codespy"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  host:
+    image: codespy-host:demo
+    restart: unless-stopped
+    network_mode: host
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: /srv/codespy/host.env
+    group_add:
+      - "${DOCKER_GID:?set in host.env}"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # The same absolute paths inside and outside: the sandboxes are started on the host daemon,
+      # which resolves bind mounts on the host.
+      - /srv/codespy/sandbox:/srv/codespy/sandbox
+      - /srv/codespy/objects:/srv/codespy/objects
+      - /srv/codespy/gallery:/srv/codespy/gallery
+
+  caddy:
+    image: caddy@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+    restart: unless-stopped
+    network_mode: host
+    depends_on: [host]
+    environment:
+      CODESPY_HOST: ${CODESPY_HOST:?set in host.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - /srv/codespy/web:/srv/codespy/web:ro
+      - /srv/codespy/caddy-data:/data
