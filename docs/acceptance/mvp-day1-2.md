@@ -140,3 +140,13 @@ repository.
 
 Not covered: the Reverse engineer button itself (the script publishes the Blueprint without a model), a live model reading a real
 repository, and joining this step to the browser-repair demo into one recording.
+
+## Day 3: per-skill replays
+
+`backend/tests/agent/journey/test_skill_replays.py` replays each of the eight bundled skills as a recorded session on PostgreSQL: the
+scripted model loads the skill by name, the next model request must carry its pinned text (and its verification line) as the tool's answer,
+a skill that names a test run has the agent run it, and no approval card, error or patch appears. A deliberately wrong expectation made all
+eight fail, so the check is not vacuous. With the rest of `tests/agent` and `tests/security`: 966 passed, 162 skipped, 0 failed.
+
+Not covered: that a real model chooses the right skill or follows it (needs a live run), and a skill's effect on a repository beyond
+loading and verifying.
