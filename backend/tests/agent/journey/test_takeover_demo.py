@@ -171,3 +171,30 @@ async def test_a_push_still_waits_for_the_person_while_the_agent_drives(factory,
     await world.say("Push it")
     assert await world.status() == "waiting_approval"
     assert "approval.requested" in await world.types()
+
+
+def preview_turns():
+    return [
+        ScriptedTurn(text="Starting it.", tool_calls=[call("p1", "start_static_preview")]),
+        ScriptedTurn(text="It is up."),
+    ]
+
+
+async def preview_world(factory, tmp_path, *, drives: bool):
+    world = await build_world(factory, tmp_path, preview_turns(), mode="act")
+    world.deps.preview_target = object()  # the preview tools are offered only where a target exists
+    world.sandbox.script_all(lambda request, files: ScriptedExec(stdout="listening\n"))
+    if drives:
+        await world.commands.set_take_over(world.ctx, world.session.id, True)
+    await world.say("/build-preview Build and show me a page.")
+    return world
+
+
+async def test_a_static_preview_starts_unattended_only_while_the_agent_drives(factory, tmp_path):
+    driven = await preview_world(factory, tmp_path, drives=True)
+    events = await driven.events()
+    assert "approval.requested" not in [e.type for e in events]
+    assert [e.payload["status"] for e in events if e.type == "tool.call.completed"] == ["ok"]
+
+    asked = await preview_world(factory, tmp_path, drives=False)
+    assert "approval.requested" in [e.type for e in await asked.events()]

@@ -1255,6 +1255,7 @@ class SessionRunner:
             if (
                 isinstance(tool, (SessionBrowserActions, StartStaticPreview))
                 and decision.verdict != "deny"
+                and not run.policy.take_over  # the person handed the session over (see policy.py)
             ):
                 decision = Decision("ask", "preview execution needs approval")
             intent = {

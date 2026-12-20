@@ -34,10 +34,10 @@ TAKE_OVER_COMMANDS = (
     "go test*",
     "cargo test*",
     "cargo check*",
-    # Fixed tools, not commands the model writes: the session's own preview servers and its browser
-    # check, all inside the session's sandbox. Without them the agent cannot show or test its work.
+    # Fixed tools, not commands the model writes: the session's static preview server (it only
+    # serves public/) and its browser check, inside the session's sandbox. The full-stack preview
+    # runs the server the agent wrote, so it still asks.
     "start_static_preview",
-    "start_full_stack_preview",
     "session_browser_actions",
 )
 #: A command containing one of these is never run by the take-over list; it waits for a person.
