@@ -25,7 +25,7 @@ Ranked by how much each hurts the demo. Items 1, 2, 3, 4 and 6 are fixed (4: a b
    allowed in plain words ("Always allow browser checks in this session").
 7. **Fixed (database files and `__pycache__` are out of the Explorer by default). The seeded workspace shows `tasks.db`** in the Explorer. The agent's SQLite file is data, not
    source; hide it by default or let the starter project add it to `.gitignore`.
-8. **Status bar shows a warning count of 1 during the second approval** with no way to see what it
+8. **Fixed (a failed tool call no longer counts once a later call of the same tool goes through; the replay demo now ends with No Problems in the status bar). Status bar shows a warning count of 1 during the second approval** with no way to see what it
    is from the demo layout. Its cause was not looked into.
 
 Not checked here: dark/light contrast with axe, keyboard order of the approval queue, a narrow

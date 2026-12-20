@@ -311,5 +311,13 @@ test("New Project admits a blank workspace and Gemini tests a full-stack app, re
   await expect(
     preview.getByRole("checkbox", { name: "Control beta", exact: true }),
   ).toBeVisible();
+  // The failed first browser check was repeated after the patch and passed: it is no longer a problem.
+  const problems = page.locator('[id="status.problems"]');
+  console.log(
+    `status bar problems: ${await problems.getAttribute("aria-label").catch(() => "(none)")}`,
+  );
+  await expect(problems).toHaveAttribute("aria-label", /No Problems/, {
+    timeout: 15_000,
+  });
   if (process.env.CODESPY_RECORD_DEMO === "1") await page.waitForTimeout(2500);
 });
