@@ -103,3 +103,12 @@ The image `codespy-host:demo` was built for arm64 and run against a throwaway Po
 Not verified in the rehearsal: Caddy with a real certificate, a real sign-in, `/health/ready`, an
 upload through admission, a session container started through the socket, `docker compose up` itself
 (the Mac cannot run host networking the way the Linux host does).
+
+Session container check (same day): from `codespy-host:demo` (non-root, read-only root, all
+capabilities dropped, Docker socket and the sandbox root mounted at the same absolute path) the
+dev-container sandbox started a per-session container from `codespy-sandbox:dev`, ran commands in
+it as uid 65534 in `/workspace`, wrote a file that appeared in the mounted root, found no network
+(an outbound fetch failed), and removed the container afterwards. This used a script, not the
+full API. On the Mac the socket needed `--group-add 0`; on the Linux host use the `docker` group
+id (`DOCKER_GID`). The universal dev image, the egress modes, previews and the editor server were
+not exercised.
