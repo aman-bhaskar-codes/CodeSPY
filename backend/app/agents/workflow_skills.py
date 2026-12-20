@@ -11,6 +11,10 @@ DIGESTS = {
     "build-starter": "4c408cb516b0662571099705810a411973884cc01fa8189581a7351ea29c2997",
     "fix-failing-test": "78b00539d19aae9d44fb0351aeeb5495b4555be84a50fe4cc7ecc8cf28e0a63a",
     "verify-ui": "5d7c21c98afb1035f23a6f053eed122601dc9cda7f693b84b8622987a08b7a9b",
+    "add-fullstack-feature": "94f51cf8f9f498fb3110182e4c415b245c1e31560f52a1058e0fa37de1366308",
+    "write-tests": "ea1728fbda8c46646c68751ffc77de913b9ee97575387c39e1a36af999c55b76",
+    "research-and-cite": "a7ea7e3bf59c48addcc821757dd799c1427b6ee9c1d760ba985e91d5fd545a40",
+    "review-changes": "decbe58e14b98f7fedb11bcf41ef6537363902240d0ba8f05d83bf77821b7d2c",
 }
 
 
