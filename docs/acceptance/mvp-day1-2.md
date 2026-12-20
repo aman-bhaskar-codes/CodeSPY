@@ -166,3 +166,17 @@ expectations), 162 skipped; after updating those three, they and the new tests p
 
 Not done: the check proves the quote is in the lines, not that the claim follows from it; no browser replay shows the chips with a
 recorded model; the `trace-feature` skill text does not yet tell the model to cite (changing a pinned skill needs a new version).
+
+### Cited claims: skill version and browser check
+
+The `trace-feature` skill is now at `v2` (`v1` stays on disk unchanged; `VERSIONS` in `workflow_skills.py` selects it and the pinned digest
+was updated): it tells the model to record each finding with `cite_claim` and to fix or drop a claim that comes back contradicted. The
+local demo model cites two findings for a read-only question, one of them wrong on purpose. A connected Chrome test
+("a reverse-engineering answer shows its citations ...", needs `CODESPY_ROUTING_E2E=1 AGENT_WORKFLOW_ROUTING=local`) passed: the answer
+lists one verified and one contradicted citation, and the status bar shows the warning for the contradicted one. Backend `tests/unit`,
+`tests/agent` and `tests/security`: 1140 passed, 162 skipped, 0 failed; ruff, mypy and the security inventory are clean.
+
+**Found, not fixed (predates this work):** the connected test "the Agent timeline replays the routed catalogue and pending approval after
+reload" fails after the page reload, and failed the same way on commit `f36b23d`, before the Day 3 agent UI work: the secondary side bar
+comes back open and empty ("Drag a view here to display") and toggling it does not fill it. A person who reloads the workbench sees an empty
+Agent panel. The test is skipped unless the routing fixture is set, which is why it went unnoticed.

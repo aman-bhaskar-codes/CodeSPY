@@ -130,10 +130,36 @@ class DemoAgentModel:
         if "propose_plan" not in tool_names and "apply_patch" not in tool_names:
             if since == 0:
                 text, calls = self._decide(tag, 0, last, shows)
+            elif since == 1:
+                # Two findings, cited. The second overreaches on purpose: the server must catch it.
+                text, calls = (
+                    "Citing what I found.",
+                    [
+                        _call(
+                            f"{tag}c",
+                            "cite_claim",
+                            text="is_expired treats a token as expired only after its expiry",
+                            path=AUTH_FILE,
+                            start_line=4,
+                            end_line=8,
+                            quote="if now > exp:",
+                        ),
+                        _call(
+                            f"{tag}d",
+                            "cite_claim",
+                            text="too_old already includes the boundary",
+                            path=AUTH_FILE,
+                            start_line=19,
+                            end_line=20,
+                            quote="age >= limit",
+                        ),
+                    ],
+                )
             else:
                 text, calls = (
                     f"The expiry and age checks are in `{AUTH_FILE}`. "
-                    f"The boundary tests are in `{TEST_FILE}`.",
+                    f"The boundary tests are in `{TEST_FILE}`. "
+                    "One of my two citations did not hold: `too_old` uses `>`, not `>=`.",
                     [],
                 )
         elif "propose_plan" in tool_names and since == 1:

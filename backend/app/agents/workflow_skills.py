@@ -7,7 +7,7 @@ from functools import lru_cache
 from app.agents.prompts import PromptError, load_prompt
 
 DIGESTS = {
-    "trace-feature": "7799cabc6c485f65d93871a6b56d62e019fba2af3d6443f952a4b0edd9833a1f",
+    "trace-feature": "10a60885116b3243d4b044ab229c85dad426d63ba9d20c92ea100b4069901e3d",
     "build-starter": "4c408cb516b0662571099705810a411973884cc01fa8189581a7351ea29c2997",
     "fix-failing-test": "78b00539d19aae9d44fb0351aeeb5495b4555be84a50fe4cc7ecc8cf28e0a63a",
     "verify-ui": "5d7c21c98afb1035f23a6f053eed122601dc9cda7f693b84b8622987a08b7a9b",
@@ -16,6 +16,9 @@ DIGESTS = {
     "research-and-cite": "a7ea7e3bf59c48addcc821757dd799c1427b6ee9c1d760ba985e91d5fd545a40",
     "review-changes": "decbe58e14b98f7fedb11bcf41ef6537363902240d0ba8f05d83bf77821b7d2c",
 }
+
+#: The revision a skill is read from; one not listed is at v1. Old versions stay on disk.
+VERSIONS = {"trace-feature": "v2"}
 
 
 @dataclass(frozen=True)
@@ -60,7 +63,7 @@ def _as_tuple(value: str | tuple[str, ...]) -> tuple[str, ...]:
 def load_skill_definition(name: str) -> Skill:
     if name not in DIGESTS:
         raise PromptError(f"unknown skill {name[:64]!r}")
-    asset = load_prompt(name, "v1")
+    asset = load_prompt(name, VERSIONS.get(name, "v1"))
     if asset.digest != DIGESTS[name]:
         raise PromptError(f"bundled skill {name} differs from its pinned revision")
     fields, body = _front_matter(asset.text("SKILL.md"))

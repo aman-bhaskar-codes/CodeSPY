@@ -169,7 +169,6 @@ test("the Agent timeline replays the routed catalogue and pending approval after
   await expect(page.getByText(/The expiry and age checks are in/)).toHaveCount(
     2,
   );
-
   if (vsix) {
     const container = `codespy-dev-${opened.sessionId}`;
     const fixtureMarker = process.env.CODESPY_ROUTING_FIXTURE_MARKER;
@@ -311,4 +310,42 @@ test("the Agent Sessions view groups sessions, shows the last reply and says not
   await expect(
     finished.getByRole("listitem").first().getByRole("button").first(),
   ).not.toHaveText(/^\s*$/);
+});
+
+test("a reverse-engineering answer shows its citations as the server checked them, and a contradicted one is a problem", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  test.skip(
+    process.env.CODESPY_ROUTING_E2E !== "1",
+    "needs the connected routing fixture",
+  );
+  await openWorkbench(page, context, baseURL!);
+  const composer = await showAgent(page);
+  await composer.fill("Explain how the expiry checks work");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(
+    page
+      .getByRole("region", { name: "Workflow" })
+      .filter({ hasText: "Reverse engineer" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(/The expiry and age checks are in/),
+  ).toBeVisible();
+  // Each answer carries the citations the server checked against the code.
+  const cited = page
+    .getByRole("list", { name: "Evidence for this answer" })
+    .last();
+  await expect(cited.getByRole("listitem")).toHaveCount(2);
+  await expect(cited).toContainText("is_expired treats a token as expired");
+  await expect(cited).toContainText(/verified/i);
+  await expect(cited).toContainText("too_old already includes the boundary");
+  await expect(cited).toContainText(/contradicted/i);
+  // The contradicted one is also reported as a problem, and the verified one is not.
+  await expect(page.locator('[id="status.problems"]')).toHaveAttribute(
+    "aria-label",
+    /Warning/,
+    { timeout: 15_000 },
+  );
 });
