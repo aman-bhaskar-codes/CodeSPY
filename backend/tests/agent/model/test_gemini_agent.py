@@ -4,7 +4,7 @@ import json
 
 import httpx
 import pytest
-from app.adapters.model.gemini_agent import GeminiAgentModel, GeminiPrices, build_body
+from app.adapters.model.gemini_agent import GeminiAgentModel, GeminiPrices, _contents, build_body
 from app.ports.agent_model import (
     Finished,
     ModelMessage,
@@ -446,3 +446,21 @@ async def test_a_timeout_is_retried_once_and_reported_as_a_timeout():
     with pytest.raises(ModelUnavailable) as raised:
         await collect(model(timeout, retries=1, sleep=sleep), ask())
     assert raised.value.code == "model_timeout" and waits == [1.0]
+
+
+def test_a_request_never_ends_with_the_models_own_turn():
+    messages = (
+        ModelMessage("user", "Make a page."),
+        ModelMessage("assistant", "I made it."),
+    )
+    contents = _contents(messages)
+    assert [c["role"] for c in contents] == ["user", "model", "user"]
+    assert contents[-1]["parts"] == [{"text": "Continue."}]
+    # a turn that ends with a tool result already ends with the user role: nothing is added
+    call = ModelToolCall("c1", "list_dir", "{}")
+    done = (
+        ModelMessage("user", "Look."),
+        ModelMessage("assistant", "", (call,)),
+        ModelMessage("tool", "ok", tool_call_id="c1"),
+    )
+    assert [c["role"] for c in _contents(done)] == ["user", "model", "user"]

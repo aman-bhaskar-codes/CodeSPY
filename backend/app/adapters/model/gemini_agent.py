@@ -75,6 +75,9 @@ def _thinking(model: str, level: str) -> dict[str, Any]:
     return {"thinkingLevel": level}
 
 
+CONTINUE_TEXT = "Continue."
+
+
 def _contents(messages: tuple[ModelMessage, ...]) -> list[dict[str, Any]]:
     """The conversation as Gemini contents: tool results grouped, roles merged where they repeat."""
     names: dict[str, str] = {}
@@ -112,6 +115,10 @@ def _contents(messages: tuple[ModelMessage, ...]) -> list[dict[str, Any]]:
             add("model", parts)
         else:
             add("user", [{"text": message.text}] if message.text else [])
+    if contents and contents[-1]["role"] == "model":
+        # Gemini refuses a request that ends with the model's own turn (the done-gate sends an agent back to
+        # verify after it has answered in text); the instruction itself is in the system prompt.
+        add("user", [{"text": CONTINUE_TEXT}])
     return contents
 
 
