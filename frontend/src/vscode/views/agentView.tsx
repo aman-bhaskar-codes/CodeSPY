@@ -102,6 +102,17 @@ function ConnectedAgent({ sessionId }: { sessionId: string }) {
     drivesRef.current = drives;
   }, [drives]);
   useEffect(() => {
+    // Follow-mode: the person's own typing or clicking pauses the agent's moves for a moment.
+    const watch = vscode.window.onDidChangeTextEditorSelection((event) => {
+      if (
+        event.kind === vscode.TextEditorSelectionChangeKind.Keyboard ||
+        event.kind === vscode.TextEditorSelectionChangeKind.Mouse
+      )
+        bridge.userActive();
+    });
+    return () => watch.dispose();
+  }, [bridge]);
+  useEffect(() => {
     // Calls that were already in the log when the switch went on are marked seen, never replayed.
     for (const tool of Object.values(tools ?? {}))
       void bridge.handleCall({

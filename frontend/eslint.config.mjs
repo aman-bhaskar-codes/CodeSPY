@@ -9,6 +9,8 @@ export default tseslint.config(
       ".venv/**",
       ".tools/**",
       "dist/**",
+      "dist-vscode/**",
+      "test-results*/**",
       "coverage/**",
       "playwright-report/**",
       "test-results/**",

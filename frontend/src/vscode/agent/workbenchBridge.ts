@@ -107,6 +107,8 @@ export interface BridgeOptions {
   maxPerWindow?: number;
   windowMs?: number;
   now?: () => number;
+  /** After the person types or clicks in the editor, moves wait this long (follow-mode). */
+  pauseAfterUserMs?: number;
   onError?: (error: unknown) => void;
 }
 
@@ -120,6 +122,8 @@ export interface ToolCallRef {
 export interface WorkbenchBridge {
   handle(event: AgentEvent): Promise<boolean>;
   handleCall(call: ToolCallRef): Promise<boolean>;
+  /** The person is working in the editor: skip moves for a moment so the agent never takes their cursor. */
+  userActive(): void;
   /** Forget which calls were seen (a new session). */
   reset(): void;
 }
@@ -130,7 +134,12 @@ export function createWorkbenchBridge(options: BridgeOptions): WorkbenchBridge {
   const max = options.maxPerWindow ?? 20;
   const windowMs = options.windowMs ?? 10_000;
   const now = options.now ?? Date.now;
+  const pauseMs = options.pauseAfterUserMs ?? 3000;
+  let pausedUntil = 0;
   return {
+    userActive() {
+      pausedUntil = now() + pauseMs;
+    },
     reset() {
       seen.clear();
       stamps.length = 0;
@@ -162,6 +171,7 @@ export function createWorkbenchBridge(options: BridgeOptions): WorkbenchBridge {
       const action = parseWorkbenchAction(call.argsPreview);
       if (!action) return false;
       const t = now();
+      if (t < pausedUntil) return false; // the person is working in the editor
       while (stamps.length > 0 && t - stamps[0] > windowMs) stamps.shift();
       if (stamps.length >= max) return false;
       stamps.push(t);

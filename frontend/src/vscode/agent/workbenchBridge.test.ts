@@ -170,6 +170,27 @@ describe("the bridge", () => {
     ).toBe(true);
   });
 
+  it("waits while the person is typing, then follows again", async () => {
+    const h = handlers();
+    let t = 1000;
+    const bridge = createWorkbenchBridge({
+      enabled: () => true,
+      handlers: h,
+      now: () => t,
+    });
+    bridge.userActive();
+    t = 2500; // 1.5 s after the last keystroke
+    expect(
+      await bridge.handle(proposed("a", { action: "show_problems" })),
+    ).toBe(false);
+    expect(h.showProblems).not.toHaveBeenCalled();
+    t = 4500; // more than 3 s after
+    expect(
+      await bridge.handle(proposed("b", { action: "show_problems" })),
+    ).toBe(true);
+    expect(h.showProblems).toHaveBeenCalledTimes(1);
+  });
+
   it("reports a failing handler without throwing", async () => {
     const h = handlers();
     h.showTerminal.mockRejectedValue(new Error("no terminal"));

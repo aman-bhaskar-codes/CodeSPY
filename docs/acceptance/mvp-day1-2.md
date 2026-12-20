@@ -1,0 +1,53 @@
+# MVP four-day plan: Day 1 and Day 2 acceptance record (2026-12-20)
+
+Branch `feat/git-readiness`, local commits only after `27b5a3d` (not pushed). Commits carry only the owner's name.
+"Verified" means a command ran and passed here; "built" means code and tests exist but the thing was not run end to end.
+
+## Gate numbers (Mac, arm64, PostgreSQL 16 from the owned harness)
+
+| Gate | Result |
+|---|---|
+| `ruff format --check .` | 1409 files formatted |
+| `ruff check .`, `mypy backend/app` (503 files), security inventory | clean, clean, baseline matches |
+| Backend `tests/agent` + `tests/unit` with the agent journey suite at schema head | 983 passed, 161 skipped |
+| Frontend `tsc -b`, `eslint` (src, tests), `vitest` (83 files) | clean, clean, 505 passed |
+| Connected browser spec `takeover-demo.spec.ts` (real Chrome, local API, demo agent) | 2 passed, three fresh stacks |
+| Not re-run in this record | the other connected specs, the Playwright axe spec, retrieval and phase suites outside `agent` and `unit`, the Gemini live evals |
+
+`prettier --check` fails on 38 older files under `frontend/src` (generated SDK, theme JSON, several older tests, and the generated agent fixture, which must stay as the generator wrote it). CI does not run it on the frontend. `eslint` ran out of memory locally on the git-ignored `dist-vscode` build output; it is now in the ignore list.
+
+## Plan tasks against evidence
+
+| Task | State | Evidence or gap |
+|---|---|---|
+| 1.0a tokenizer cache | verified | script, tests skip with a reason |
+| 1.0b migration chain | verified | 3 passed on a fresh cluster; also migrated to head on a fresh cluster with `roles.sql` |
+| 1.0c `demo_browser_repair.py --replay` | **not done** | replaced by the backend journey `test_takeover_demo.py` and the browser spec; the script and the recorded live-Gemini fixture were not promoted |
+| 1.1 baseline numbers | partly | table above; connected specs not run one by one |
+| 1.2 take-over policy and `workbench_action` | verified | policy, tool, endpoint, audit; `run_tests` allowlist bug fixed on Day 2 |
+| 1.3 skills manifest, loader, `load_skill` | verified | 8 pinned skills; routing evals only collected, not re-scored |
+| 1.4 research service | **partly** | `fetch_page` + `web_search` + `web_fetch` run in the host process; no separate research container, no SearXNG service in compose, no live search run |
+| 1.5 screenshots and UI punch list | **not done** | |
+| 1.6 hosted-single compose | built and rehearsed | image builds, migrates, starts, restarts; no SearXNG; `compose up` itself, Caddy TLS and sign-in unverified |
+| 1.7 agent worker in the host | done differently | `app.host_main` runs API, agent runtime, worker, retention; not a `worker_main` operation |
+| 2.1 bridge | built, partly verified | open file and terminal verified in Chrome; reveal range, diff, problems, preview handlers untested in a browser; follow-mode pause (3 s after the person types or clicks) added in the audit, unit-tested only |
+| 2.2 Agent drives toggle, Stop | verified in Chrome | Stop retry fixed; the 1 s acknowledgement is not measured (the spec allows 5 s) |
+| 2.3 done-gate | verified | counts only a green `run_tests` receipt; skill `verify:` lines are advisory |
+| 2.4 skills | built | four skills; no replay run per skill |
+| 2.5 research tools | built | injection test is at the tool layer; no model resistance test |
+| 2.6 approvals queue, per-file review, errors | built | vitest only; no axe, no connected spec, no browser look |
+| 2.7 Gemini states | built | stand-in responses; real 429 body shape unconfirmed; no live call |
+| 2.8 composed-stack rehearsal | partly | image, Postgres, migrations, admission, session container verified separately on the Mac; never as one `compose up` |
+
+## Defects found by running things (all fixed)
+
+`run_tests` still asked while the agent drove; Stop could leave Agent drives on; `roles.sql` lacked the `p2_*` roles the migrations grant to; a container restart stopped on the worker's exclusive workspace marker; `eslint` could not lint with a local build present.
+
+## Known risks going into Day 3
+
+- Eight local commits are unpushed; CI has not seen them. The last CI fix (`27b5a3d`) was pushed; its result was not read.
+- `take_over` is read untyped on the client because the generated SDK has no field for it.
+- Error kinds in the panel are matched by code prefix; the server has no formal list.
+- The host rehearsal could not exercise Linux host networking, Caddy certificates or the real GitHub sign-in.
+- The default entry (`/` or `/vscode.html`) is undecided, and the workbench has not been run under a strict CSP.
+- Live Gemini has not been run since Day 1 changes; the free tier lets Google use content, so use synthetic repositories only.
