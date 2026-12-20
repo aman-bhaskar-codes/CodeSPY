@@ -63,6 +63,16 @@ test("a New Project: the agent builds a minimal website, runs it and tests it on
     seen.push(...(await response.json()).items);
     return seen;
   };
+  const timeline = () =>
+    seen
+      .slice(-25)
+      .map((event) => {
+        const { tool, status, code, stop_reason: stop } = event.payload;
+        return [event.seq, event.type, tool, status, code, stop]
+          .filter((part) => part !== undefined)
+          .join(" ");
+      })
+      .join("\n");
   await expect
     .poll(
       async () => {
@@ -89,7 +99,11 @@ test("a New Project: the agent builds a minimal website, runs it and tests it on
       },
       { timeout: 420_000, intervals: [3_000] },
     )
-    .toBe(true);
+    .toBe(true)
+    .catch((error) => {
+      console.log(`last events before the failure:\n${timeline()}`);
+      throw error;
+    });
 
   expect(await files.read("public/index.html")).toContain("Hello from CodeSPY");
   await expect(page.getByRole("button", { name: "Allow once" })).toHaveCount(0);
