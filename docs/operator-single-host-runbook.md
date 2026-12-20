@@ -79,3 +79,27 @@ enabled on this host (`CODESPY_WORKER_OPERATIONS=admission`).
 
 None of this has been run end to end: the compose file and the Caddyfile only pass their tools' syntax
 checks; the image, the migrations on a fresh database and a real sign-in are untested.
+
+
+## Rehearsal findings (2026-12-20, on the Mac, no AWS)
+
+The image `codespy-host:demo` was built for arm64 and run against a throwaway Postgres 16 with
+`roles.sql` and the migrations. What this found, all fixed in the files here:
+
+- The migrations grant to `p2_api`, `p2_broker` and `p2_operator` without checking that they exist;
+  `roles.sql` now creates them as inert, login-less roles. With them, `alembic upgrade head` reached
+  `0066_agent_wakeup_delivery` (105 tables) as `codespy_migrate`.
+- The migration refuses a database that is not on loopback: run it with the host network (as in
+  step 55 above), never over a published port or another machine.
+- The worker claims its workspace under `CODESPY_SANDBOX_ROOT` exclusively, so a container restart
+  stopped on the previous start's marker. The host process now clears `admission/` and `analysis/`
+  there at start. The source reader keeps its own ownership record tied to its image id: when you
+  load a different source-reader image, remove `<sandbox root>/agent-source-reader` first (it
+  refuses a foreign image on purpose).
+- Behind the proxy the sign-in start answers a redirect; `/docs` exists on the process but Caddy only
+  forwards `/api/*`, so it is not reachable from outside. Health is `/health/live` and
+  `/health/ready` on the process (not routed by Caddy).
+
+Not verified in the rehearsal: Caddy with a real certificate, a real sign-in, `/health/ready`, an
+upload through admission, a session container started through the socket, `docker compose up` itself
+(the Mac cannot run host networking the way the Linux host does).

@@ -10,6 +10,7 @@ queues and a separate worker fleet), and it refuses to start without an invite l
 
 import asyncio
 import os
+import shutil
 import signal
 
 import uvicorn
@@ -69,6 +70,24 @@ def build_reader(service: ServiceSettings) -> DockerSourceReader:
     )
 
 
+def clear_worker_workspaces(service: ServiceSettings) -> None:
+    """Remove the worker's ownership workspaces left by an earlier start of this process.
+
+    Each worker start claims its workspace exclusively (two runners must never share one), so a
+    restart of the container would otherwise stop on the previous start's marker. On this host the
+    process is the only user of the sandbox root, and its admission and analysis containers are
+    short-lived, so a stale workspace holds nothing worth keeping. Only plain directories directly
+    under the root are removed; a link is refused.
+    """
+    root = service.sandbox_root.resolve()
+    for name in ("admission", "analysis"):
+        path = root / name
+        if path.is_symlink():
+            raise SettingsError(f"{path} must not be a link")
+        if path.is_dir():
+            shutil.rmtree(path)
+
+
 def build_host_app(
     service: ServiceSettings, agent: AgentRuntimeSettings, database: DatabaseSettings
 ) -> FastAPI:
@@ -98,6 +117,7 @@ async def serve() -> None:
     assert runtime.worker is not None
     # Intake, admission and analysis share this process: wake-ups pass through memory, and the
     # recovery worker re-queues whatever a restart loses.
+    clear_worker_workspaces(service)
     jobs = build_worker(service, app.state.session_factory, queue=MemoryQueue())
     port = int(os.environ.get("CODESPY_HOST_PORT", "8000"))
     server = uvicorn.Server(

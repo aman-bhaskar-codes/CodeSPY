@@ -89,3 +89,25 @@ def test_the_host_does_not_run_bedrock_investigation(tmp_path, monkeypatch):
     monkeypatch.setenv("CODESPY_WORKER_OPERATIONS", "admission,investigation")
     with pytest.raises(SettingsError, match="Bedrock"):
         check_host_settings(settings(tmp_path), agent())
+
+
+def test_a_restart_clears_the_workers_stale_workspaces_but_nothing_else(tmp_path):
+    from types import SimpleNamespace
+
+    from app.host_main import clear_worker_workspaces
+    from app.settings import SettingsError
+
+    root = tmp_path / "sandbox"
+    for name in ("admission", "analysis", "agent-source-reader"):
+        (root / name).mkdir(parents=True)
+        (root / name / "ownership.json").write_text("{}")
+    clear_worker_workspaces(SimpleNamespace(sandbox_root=root))
+    assert not (root / "admission").exists() and not (root / "analysis").exists()
+    assert (root / "agent-source-reader" / "ownership.json").exists()
+    clear_worker_workspaces(SimpleNamespace(sandbox_root=root))  # nothing to clear: still fine
+
+    (tmp_path / "elsewhere").mkdir()
+    (root / "admission").symlink_to(tmp_path / "elsewhere")
+    with pytest.raises(SettingsError):
+        clear_worker_workspaces(SimpleNamespace(sandbox_root=root))
+    assert (tmp_path / "elsewhere").exists()
