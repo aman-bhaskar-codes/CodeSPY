@@ -311,7 +311,9 @@
       "payload": {
         "patch_id": "patch1",
         "decision": "applied",
-        "hunks_applied": ["h1"],
+        "hunks_applied": [
+          "h1"
+        ],
         "by": "user"
       }
     },
@@ -324,7 +326,9 @@
       "turn": 1,
       "payload": {
         "revision": 1,
-        "changed_paths": ["backend/app/auth.py"],
+        "changed_paths": [
+          "backend/app/auth.py"
+        ],
         "author": "agent",
         "checkpoint_id": "cp1"
       }

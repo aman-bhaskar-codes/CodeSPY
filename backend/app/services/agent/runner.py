@@ -59,6 +59,7 @@ from app.services.agent.control import (
     SessionRow,
     finish_cancelled_session,
 )
+from app.services.agent.done_gate import DoneGate
 from app.services.agent.event_log import AgentEventLog
 from app.services.agent.explorer import Explorer
 from app.services.agent.journal import AgentJournal
@@ -170,6 +171,8 @@ class _Run:
     skill: str | None = None
     routing_revision: int = 0
     routed_payload: dict[str, Any] | None = None
+    #: Set while Agent drives is on: verify-before-done and per-turn ceilings.
+    gate: DoneGate | None = None
 
 
 class _Parked(Exception):  # noqa: N818 -- control flow, not an error
@@ -361,6 +364,7 @@ class SessionRunner:
             policy=self.d.policy.with_rules(
                 await self.d.approvals.session_rules(org, session_id)
             ).with_take_over(take_over),
+            gate=DoneGate() if take_over else None,
             graph=graph is not None,
             binary=binary is not None,
             workflow=workflow,
@@ -374,11 +378,30 @@ class SessionRunner:
             while True:
                 if (halt := await self._should_stop(run, step)) is not None:
                     return halt
+                if run.gate is not None and (hit := run.gate.ceiling_hit(step)) is not None:
+                    return await self._ceiling(run, hit)
                 turn_record = await self._model_step(run, step)
                 if isinstance(turn_record, RunOutcome):
                     return turn_record
                 calls = turn_record["tool_calls"]
                 if not calls:
+                    if run.gate is not None:
+                        decision = run.gate.at_finish()
+                        if decision.kind == "repair":
+                            step += 1
+                            continue
+                        if decision.kind == "unverified":
+                            await self._emit(
+                                run,
+                                "error",
+                                {
+                                    "code": "unverified_result",
+                                    "message": decision.message,
+                                    "retryable": False,
+                                    "scope": "turn",
+                                },
+                                key=f"error.unverified_result.{run.turn}",
+                            )
                     await self._finish(run)
                     return RunOutcome("finished")
                 for call in calls:
@@ -513,6 +536,26 @@ class SessionRunner:
                 await run.control.set_status(org, sid, "idle", turn=run.turn, reason=reason)
                 return RunOutcome("limit", reason)
         return None
+
+    async def _ceiling(self, run: _Run, reason: str) -> RunOutcome:
+        """An Agent-drives turn used up its steps, tool calls or time: stop, say which, stay resumable."""
+        await self._emit(
+            run,
+            "error",
+            {
+                "code": reason,
+                "message": "The agent stopped this turn because it reached its "
+                + reason.removeprefix("turn_").replace("_", " ")
+                + ". Send a message to continue.",
+                "retryable": False,
+                "scope": "turn",
+            },
+            key=f"error.{reason}.{run.turn}",
+        )
+        await run.control.set_status(
+            run.ctx.org_id, run.row.id, "idle", turn=run.turn, reason=reason
+        )
+        return RunOutcome("limit", reason)
 
     async def _killed(self, run: _Run, why: str) -> RunOutcome:
         """An administrator stopped sessions: say so, record it, and leave the session resumable."""
@@ -840,6 +883,8 @@ class SessionRunner:
             system += "\n\n" + load_workflow_skill(run.skill)
         if run.registry.tool(LoadSkill.name) is not None:
             system += "\n\n" + skill_catalogue()
+        if run.gate is not None and run.gate.note:
+            system += "\n\n" + run.gate.note
         if run.registry.tool(StartFullStackPreview.name) is not None:
             system += (
                 "\n\nThe user chose Full-stack Build and Preview. Create server.py with a "
@@ -916,11 +961,12 @@ class SessionRunner:
         eid = f"tool:{call.id}"
         phases = await self.d.journal.phases(org, sid, eid)
         if "receipt" in phases:
-            await self._completed(
-                run,
-                call,
-                AgentToolResultV1.model_validate_json(json.dumps(phases["receipt"]["result"])),
+            replayed = AgentToolResultV1.model_validate_json(
+                json.dumps(phases["receipt"]["result"])
             )
+            if run.gate is not None:
+                run.gate.observe(call.name, replayed)
+            await self._completed(run, call, replayed)
             return
         if call.name == ProposePlan.name and run.workflow in (None, "improve"):
             await self._plan(run, call, phases)
@@ -1437,6 +1483,8 @@ class SessionRunner:
             "tool",
             {"result": result.model_dump(mode="json")},
         )
+        if run.gate is not None:
+            run.gate.observe(call.name, result)
         await self._completed(run, call, result)
         await self._meter_sandbox(run, call, result)
         await self._limits(run, 0, f"tool:{call.id}")
