@@ -65,6 +65,7 @@ from app.services.agent.explorer import Explorer
 from app.services.agent.journal import AgentJournal
 from app.services.agent.lease import AgentLeaseLost, AgentRunLease, run_lease
 from app.services.agent.limits import LimitService, ModelMeter
+from app.services.agent.model_states import describe_model_failure
 from app.services.agent.policy import Decision, PolicyV1
 from app.services.agent.tools import read_tools, tools_for_mode
 from app.services.agent.tools.base import Tool, ToolContext, fail, succeed
@@ -659,6 +660,7 @@ class SessionRunner:
             try:
                 record = await self._while_active(run, self._call_model(run, request, message_id))
             except ModelUnavailable as unavailable:
+                state = describe_model_failure(unavailable.code, unavailable.retryable)
                 if limits is not None:
                     await limits.release(org, sid, eid)
                 await self._emit(
@@ -666,8 +668,8 @@ class SessionRunner:
                     "error",
                     {
                         "code": unavailable.code,
-                        "message": "The model could not answer. Try again.",
-                        "retryable": unavailable.retryable,
+                        "message": state.message,
+                        "retryable": state.retryable,
                         "scope": "turn",
                     },
                     key=f"error.model.{eid}",

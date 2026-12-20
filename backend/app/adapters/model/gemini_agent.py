@@ -11,8 +11,10 @@ the call's opaque ``provider_state``, which the loop journals and returns unchan
 per profile (``thinkingLevel`` for 3.x and later, a budget of 0 for 2.5-class models that allow it).
 """
 
+import asyncio
+import contextlib
 import json
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote
@@ -146,6 +148,9 @@ class GeminiAgentModel:
         client: httpx.AsyncClient | None = None,
         base_url: str = GEMINI_HOST,
         timeout_s: float = 120.0,
+        retries: int = 2,
+        max_wait_s: float = 20.0,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         if not api_key.get_secret_value():
             raise ValueError("a Gemini API key is required")
@@ -157,6 +162,10 @@ class GeminiAgentModel:
         self._client = client
         self._owns_client = client is None
         self._timeout = httpx.Timeout(timeout_s, connect=10.0)
+        #: Retries before the first byte of an answer, for throttling and transient trouble only.
+        self._retries = max(0, retries)
+        self._max_wait = max_wait_s
+        self._sleep = sleep
 
     def stream(self, request: ModelRequest) -> AsyncIterator[ModelEvent]:
         return self._stream(request)
@@ -175,6 +184,28 @@ class GeminiAgentModel:
         return self._client
 
     async def _stream(self, request: ModelRequest) -> AsyncIterator[ModelEvent]:
+        """One answer, retrying a transient failure that happens before anything was streamed.
+
+        A retry never happens after the first event: the loop would then show half of one answer
+        and half of another. Quota exhaustion and every non-retryable failure are not retried, and a
+        wait the provider asks for that is longer than ``max_wait_s`` ends the retries too.
+        """
+        for attempt in range(self._retries + 1):
+            started = False
+            try:
+                async for event in self._attempt(request):
+                    started = True
+                    yield event
+                return
+            except ModelUnavailable as failure:
+                if started or not failure.retryable or attempt == self._retries:
+                    raise
+                wait = failure.retry_after if failure.retry_after is not None else 2.0**attempt
+                if wait > self._max_wait:
+                    raise
+                await self._sleep(wait)
+
+    async def _attempt(self, request: ModelRequest) -> AsyncIterator[ModelEvent]:
         model = self._models.get(request.profile, self._models["agent"])
         try:
             body = build_body(request, model, self._thinking)
@@ -199,7 +230,7 @@ class GeminiAgentModel:
                 timeout=self._timeout,
             ) as response:
                 if response.status_code >= 300:
-                    raise self._failure(response.status_code)
+                    raise await self._failure(response)
                 buffer = ""
                 async for chunk in response.aiter_text():
                     received += len(chunk)
@@ -261,14 +292,58 @@ class GeminiAgentModel:
         )
 
     @staticmethod
-    def _failure(status: int) -> ModelUnavailable:
+    async def _failure(response: httpx.Response) -> ModelUnavailable:
+        """The failure for an HTTP status. Only a bounded part of the body is read, and nothing of it
+        (it can echo the request) is kept except whether the quota is spent and how long to wait."""
+        status = response.status_code
         if status in (401, 403):
             return ModelUnavailable("model_authentication", retryable=False)
         if status == 429:
-            return ModelUnavailable("model_rate_limited", retryable=True)
+            quota, wait = await _throttle_details(response)
+            if quota:
+                return ModelUnavailable("model_quota_exhausted", retryable=False)
+            return ModelUnavailable("model_rate_limited", retryable=True, retry_after=wait)
         if status >= 500:
-            return ModelUnavailable("model_unavailable", retryable=True)
+            return ModelUnavailable(
+                "model_unavailable", retryable=True, retry_after=_header_wait(response)
+            )
         return ModelUnavailable("model_request_rejected", retryable=False)
+
+
+def _header_wait(response: httpx.Response) -> float | None:
+    raw = response.headers.get("retry-after", "")
+    try:
+        return max(0.0, float(raw))
+    except ValueError:
+        return None
+
+
+async def _throttle_details(response: httpx.Response) -> tuple[bool, float | None]:
+    """Whether a 429 means the quota for the period is spent (waiting seconds will not help), and
+    the wait the provider suggested. Per-minute limits are retryable; per-day limits and a limit of
+    zero (a tier without that model) are not."""
+    wait = _header_wait(response)
+    try:
+        body = json.loads((await response.aread())[:8192])
+        error = body["error"]
+    except (ValueError, KeyError, TypeError):
+        return False, wait
+    quota = False
+    for detail in error.get("details", []) if isinstance(error, dict) else []:
+        if not isinstance(detail, dict):
+            continue
+        for violation in detail.get("violations", []) or []:
+            ident = str(violation.get("quotaId", "")) if isinstance(violation, dict) else ""
+            if "PerDay" in ident:
+                quota = True
+        delay = str(detail.get("retryDelay", ""))
+        if delay.endswith("s"):
+            with contextlib.suppress(ValueError):
+                wait = float(delay[:-1])
+    message = str(error.get("message", "")) if isinstance(error, dict) else ""
+    if "limit: 0" in message:
+        quota = True
+    return quota, wait
 
 
 def _event_end(buffer: str) -> tuple[int, int] | None:

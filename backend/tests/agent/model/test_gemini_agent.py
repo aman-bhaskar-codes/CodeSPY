@@ -317,3 +317,113 @@ async def test_the_signature_of_a_call_is_kept_as_its_provider_state():
     events = await collect(model(handler), ask())
     calls = [e.call for e in events if isinstance(e, ToolCallRequested)]
     assert [c.provider_state for c in calls] == ["SIG-1", None]
+
+
+def _slept():
+    waits: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    return waits, sleep
+
+
+def _ok() -> httpx.Response:
+    return httpx.Response(
+        200,
+        content=sse(
+            {
+                "candidates": [{"content": {"parts": [{"text": "hi"}]}, "finishReason": "STOP"}],
+                "usageMetadata": {"promptTokenCount": 3, "candidatesTokenCount": 1},
+            }
+        ),
+    )
+
+
+async def test_a_rate_limit_is_retried_within_the_budget_and_then_answers():
+    waits, sleep = _slept()
+    answers = iter([httpx.Response(429, headers={"retry-after": "3"}), _ok()])
+    events = await collect(model(lambda _: next(answers), sleep=sleep), ask())
+    assert [type(e) for e in events] == [TextDelta, Finished] and waits == [3.0]
+
+
+async def test_retries_stop_at_the_budget_and_the_last_failure_is_reported():
+    waits, sleep = _slept()
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        return httpx.Response(503)
+
+    with pytest.raises(ModelUnavailable) as raised:
+        await collect(model(handler, retries=2, sleep=sleep), ask())
+    assert raised.value.code == "model_unavailable" and len(calls) == 3 and waits == [1.0, 2.0]
+
+
+async def test_a_spent_quota_is_not_retried():
+    waits, sleep = _slept()
+    calls = []
+    body = {
+        "error": {
+            "message": "Quota exceeded",
+            "details": [
+                {"violations": [{"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}
+            ],
+        }
+    }
+
+    def handler(request):
+        calls.append(1)
+        return httpx.Response(429, json=body)
+
+    with pytest.raises(ModelUnavailable) as raised:
+        await collect(model(handler, sleep=sleep), ask())
+    assert (raised.value.code, raised.value.retryable) == ("model_quota_exhausted", False)
+    assert len(calls) == 1 and waits == []
+
+
+async def test_a_tier_with_no_quota_for_the_model_is_not_retried():
+    body = {"error": {"message": "Quota exceeded for metric ... limit: 0, model: x"}}
+    with pytest.raises(ModelUnavailable) as raised:
+        await collect(model(lambda _: httpx.Response(429, json=body)), ask())
+    assert raised.value.code == "model_quota_exhausted"
+
+
+async def test_a_wait_longer_than_the_cap_ends_the_retries():
+    waits, sleep = _slept()
+    body = {"error": {"details": [{"retryDelay": "55s"}]}}
+    with pytest.raises(ModelUnavailable) as raised:
+        await collect(model(lambda _: httpx.Response(429, json=body), sleep=sleep), ask())
+    assert raised.value.code == "model_rate_limited" and waits == []
+    assert raised.value.retry_after == 55.0
+
+
+async def test_a_failure_after_part_of_an_answer_is_never_retried():
+    waits, sleep = _slept()
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        first = (
+            b"data: "
+            + json.dumps({"candidates": [{"content": {"parts": [{"text": "half"}]}}]}).encode()
+            + b"\r\n\r\n"
+        )
+        return httpx.Response(200, content=first + sse({"error": {"code": 500}}))
+
+    seen = []
+    with pytest.raises(ModelUnavailable):
+        async for event in model(handler, sleep=sleep).stream(ask()):
+            seen.append(event)
+    assert len(calls) == 1 and waits == [] and len(seen) == 1
+
+
+async def test_a_timeout_is_retried_once_and_reported_as_a_timeout():
+    waits, sleep = _slept()
+
+    def timeout(_):
+        raise httpx.ReadTimeout("slow")
+
+    with pytest.raises(ModelUnavailable) as raised:
+        await collect(model(timeout, retries=1, sleep=sleep), ask())
+    assert raised.value.code == "model_timeout" and waits == [1.0]

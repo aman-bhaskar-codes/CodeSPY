@@ -90,6 +90,13 @@ class AgentModelPort(Protocol):
 class ModelUnavailable(Exception):  # noqa: N818 -- public contract name
     """The model could not answer (transport, throttling, policy). The loop reports it and stops."""
 
-    def __init__(self, code: str = "model_unavailable", retryable: bool = True) -> None:
+    def __init__(
+        self,
+        code: str = "model_unavailable",
+        retryable: bool = True,
+        retry_after: float | None = None,
+    ) -> None:
         super().__init__(code)
         self.code, self.retryable = code, retryable
+        #: Seconds the provider asked us to wait, when it said (a hint for the retry budget).
+        self.retry_after = retry_after
