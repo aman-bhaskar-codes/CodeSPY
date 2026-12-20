@@ -82,6 +82,18 @@ export interface SessionSummary {
   cost_micros_settled: number;
   repository_id?: string;
   snapshot_id?: string;
+  /** The start of the agent's latest reply. */
+  last_message?: string;
+  /** What the session waits on when it is waiting for the person. */
+  waiting?: SessionWaiting | null;
+}
+
+export interface SessionWaiting {
+  approval_id: string;
+  kind: "tool_call" | "patch" | "plan" | "publish";
+  title: string;
+  detail?: string;
+  risk?: "low" | "medium" | "high" | null;
 }
 
 /** The person's sessions, newest first; optionally only those on one repository. */

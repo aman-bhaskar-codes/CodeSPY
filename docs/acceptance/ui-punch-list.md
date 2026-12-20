@@ -18,12 +18,12 @@ Ranked by how much each hurts the demo. Items 1, 2, 3, 4 and 6 are fixed (4: a b
 4. **Fixed. The approval summary is the raw JSON batch.** "Allow run_session_browser_actions?" followed by
    a one-line JSON array is hard to judge. Render the browser batch as a short list
    ("fill Task, click Add task, assert Trial alpha visible, ...").
-5. **Two things ask for attention at once.** The "port 3000 is available" notification covers the
+5. **Fixed (a new port is listed without a pop-up in a dev environment). Two things ask for attention at once.** The "port 3000 is available" notification covers the
    composer while an approval waits. Suppress that toast while an approval is pending, or place it
    away from the panel.
 6. **Fixed. Both "Always allow" rules say "session"** in a small grey line below the buttons. Say what is
    allowed in plain words ("Always allow browser checks in this session").
-7. **The seeded workspace shows `tasks.db`** in the Explorer. The agent's SQLite file is data, not
+7. **Fixed (database files and `__pycache__` are out of the Explorer by default). The seeded workspace shows `tasks.db`** in the Explorer. The agent's SQLite file is data, not
    source; hide it by default or let the starter project add it to `.gitignore`.
 8. **Status bar shows a warning count of 1 during the second approval** with no way to see what it
    is from the demo layout. Its cause was not looked into.

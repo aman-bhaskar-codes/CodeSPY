@@ -17,7 +17,14 @@ export const configurationDefaults: Record<string, unknown> = {
   "terminal.integrated.gpuAcceleration": "off",
   "terminal.integrated.scrollback": 10000,
   "terminal.integrated.defaultProfile.linux": "bash",
-  "files.exclude": { "**/.codespy": true },
+  // Data the app writes while it runs is not source: out of the Explorer, still on disk and in Search if asked.
+  "files.exclude": {
+    "**/.codespy": true,
+    "**/*.db": true,
+    "**/*.sqlite": true,
+    "**/*.sqlite3": true,
+    "**/__pycache__": true,
+  },
 };
 
 /**
@@ -32,6 +39,8 @@ export const remoteConfigurationDefaults: Record<string, unknown> = {
   "git.confirmSync": true,
   "git.enableSmartCommit": false,
   "git.openRepositoryInParentFolders": "never",
+  // A port the app opens is listed under Ports without a pop-up over the agent panel while it asks for an answer.
+  "remote.portsAttributes": { "*": { onAutoForward: "silent" } },
 };
 
 export function workbenchOptions(

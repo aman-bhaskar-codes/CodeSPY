@@ -4,31 +4,28 @@ import {
 } from "@codingame/monaco-vscode-workbench-service-override";
 import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { api } from "../../api/client";
 import {
+  createAgentCommands,
   listAgentSessions,
+  startAgentSession,
   type SessionSummary,
 } from "../../features/agent/commands";
 import { workbenchUrl } from "../open/openFolder";
 import sessionsIcon from "../theme/sessions.svg?url";
 import "../../styles/tokens.css";
 import "../theme/bridge.css";
+import { SessionManager } from "./SessionManager";
 import { toRows, type SessionRow } from "./sessionRows";
 
 const REFRESH_MS = 10_000;
 
-const BADGE_COLOUR: Record<SessionRow["badge"], string> = {
-  "needs approval": "var(--cs-warning)",
-  running: "var(--cs-action)",
-  idle: "var(--cs-muted)",
-  stopped: "var(--cs-muted)",
-  failed: "var(--cs-danger)",
-};
-
-/** Every session the person has, as a list; choosing one reloads the workbench onto it. */
+/** Every session the person has, in sections; choosing one reloads the workbench onto it. */
 function Sessions() {
   const [items, setItems] = useState<SessionSummary[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [loadedAt, setLoadedAt] = useState(0);
+  const [csrf, setCsrf] = useState<string | null>(null);
   const load = useCallback(() => {
     listAgentSessions().then(
       (list) => {
@@ -42,11 +39,36 @@ function Sessions() {
   useEffect(() => {
     load();
     const timer = window.setInterval(load, REFRESH_MS);
+    api.session().then(
+      (session) => setCsrf(session.csrf_token),
+      () => setCsrf(null),
+    );
     return () => window.clearInterval(timer);
   }, [load]);
 
   const current = new URLSearchParams(window.location.search).get("session");
   const rows = items ? toRows(items, loadedAt) : [];
+  const needing = rows.filter((row) => row.group === "needs you").length;
+  useEffect(() => {
+    // Seen from any tab or panel: the page title says how many sessions need the person.
+    const base = document.title.replace(/^\(\d+\) /, "");
+    document.title = needing > 0 ? `(${needing}) ${base}` : base;
+  }, [needing]);
+
+  const open = (row: SessionRow) => {
+    if (row.target)
+      window.location.assign(
+        workbenchUrl(
+          {
+            sessionId: row.target.sessionId,
+            repositoryId: row.target.repositoryId,
+            snapshotId: row.target.snapshotId,
+          },
+          window.location.href,
+        ),
+      );
+  };
+  const here = rows.find((row) => row.id === current)?.target ?? null;
   return (
     <div
       style={{
@@ -64,71 +86,46 @@ function Sessions() {
           No agent sessions yet.
         </p>
       )}
-      <ul role="list" style={{ listStyle: "none", margin: 0, padding: 0 }}>
-        {rows.map((row) => (
-          <li key={row.id}>
-            <button
-              type="button"
-              disabled={!row.target}
-              aria-current={row.id === current ? "true" : undefined}
-              onClick={() => {
-                if (row.target)
-                  window.location.assign(
-                    workbenchUrl(
-                      {
-                        sessionId: row.target.sessionId,
-                        repositoryId: row.target.repositoryId,
-                        snapshotId: row.target.snapshotId,
-                      },
-                      window.location.href,
+      <SessionManager
+        rows={rows}
+        current={current}
+        onOpen={open}
+        onAnswer={async (row, decision) => {
+          if (!csrf || !row.waiting) throw new Error("not ready");
+          await createAgentCommands(csrf).answerApproval(
+            row.id,
+            row.waiting.approvalId,
+            decision === "approved"
+              ? { decision, scope: "once" }
+              : { decision },
+          );
+          load();
+        }}
+        onNew={
+          here && csrf
+            ? () => {
+                startAgentSession(
+                  csrf,
+                  here.repositoryId,
+                  here.snapshotId,
+                ).then(
+                  (started) =>
+                    window.location.assign(
+                      workbenchUrl(
+                        {
+                          sessionId: started.id,
+                          repositoryId: here.repositoryId,
+                          snapshotId: here.snapshotId,
+                        },
+                        window.location.href,
+                      ),
                     ),
-                  );
-              }}
-              style={{
-                display: "block",
-                width: "100%",
-                textAlign: "left",
-                padding: "6px 12px",
-                background:
-                  row.id === current
-                    ? "var(--vscode-list-inactiveSelectionBackground, transparent)"
-                    : "transparent",
-                border: 0,
-                color: "inherit",
-                font: "inherit",
-                cursor: row.target ? "pointer" : "default",
-              }}
-            >
-              <span
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  gap: 8,
-                }}
-              >
-                <span
-                  style={{
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  {row.title}
-                </span>
-                <span
-                  style={{
-                    color: BADGE_COLOUR[row.badge],
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  {row.badge}
-                </span>
-              </span>
-              <span style={{ color: "var(--cs-muted)" }}>{row.detail}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
+                  () => setFailed(true),
+                );
+              }
+            : undefined
+        }
+      />
     </div>
   );
 }

@@ -111,3 +111,21 @@ announcement and left the run silently waiting. The count is now kept in the rec
 Checked: backend tests for the picture checks, the store and the route; frontend tests including an axe pass; the recorded demo passes
 and its spec opens the pictures and checks they decode. Not checked: a person looking at a picture in the open filmstrip (the spec
 asserts it decodes, the recording ends before the click), contrast, 390 px layout, live Gemini runs.
+
+## Day 3: agent manager (agent UI, phase D)
+
+The Agent Sessions view is now a manager. Sessions sit in sections by what they need from the person ("needs you", "running",
+"finished"; empty sections are left out), each row shows the start of the agent's last reply, cost and age, and a line at the top says
+how many need the person (the page title carries the count too, so it shows from any tab). A session waiting for the person lists what
+it asks, in words (a browser check as numbered steps). A low-risk tool call can be allowed once or denied from the list; everything
+else (file changes, a plan, publishing, a medium or high risk tool) says "Open to review" and opens the session, so nothing with
+consequences is answered without reading it in the panel. "New session" starts another session on the current repository and snapshot.
+
+Backend: `GET /agent-sessions` items gain `last_message` and `waiting` (approval id, kind, title, detail, risk), read from the session's
+events and open approvals for sessions that are waiting only (`test_session_manager_summary.py`).
+Also from the punch list: a newly opened port is listed without a pop-up over the panel (item 5), and database files are out of the
+Explorer by default (item 7). Item 8 (warning count in the status bar) was not looked into.
+
+Checked: vitest (rows, sections, inline answers, axe), backend journey tests on PostgreSQL, and the connected Agent Sessions spec on the
+real stack. Not checked: answering a waiting session inline on the real stack (covered by unit tests only), a push notification when the
+tab is in the background, limits on parallel sessions, contrast, 390 px.

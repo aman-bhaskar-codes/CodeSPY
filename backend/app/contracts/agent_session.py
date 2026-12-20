@@ -40,6 +40,17 @@ class AgentTakeOverRequestV1(Contract):
     enabled: bool
 
 
+class AgentSessionWaitingV1(Contract):
+    """What a session waiting for the person is waiting on, in words and with its risk."""
+
+    approval_id: Annotated[str, Field(max_length=128)]
+    kind: Literal["tool_call", "patch", "plan", "publish"]
+    title: Annotated[str, Field(max_length=120)]
+    detail: Annotated[str, Field(max_length=2048)] = ""
+    #: The tool's risk for a tool call; the manager decides inline only when it is low.
+    risk: Literal["low", "medium", "high"] | None = None
+
+
 class AgentSessionSummaryV1(Contract):
     id: UUID
     status: SessionStatus
@@ -49,6 +60,9 @@ class AgentSessionSummaryV1(Contract):
     cost_micros_settled: int = Field(ge=0)
     repository_id: UUID
     snapshot_id: UUID
+    #: The start of the agent's latest reply, so a list shows where each session stands.
+    last_message: Annotated[str, Field(max_length=200)] = ""
+    waiting: AgentSessionWaitingV1 | None = None
 
 
 class AgentSessionListV1(Contract):

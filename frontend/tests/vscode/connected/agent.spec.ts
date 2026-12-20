@@ -291,3 +291,24 @@ test("the Agent timeline replays the routed catalogue and pending approval after
       .toBe("const value = { answer: 42, ok: true };\n");
   }
 });
+
+test("the Agent Sessions view groups sessions, shows the last reply and says nothing needs the person", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await openWorkbench(page, context, baseURL!);
+  await runAgentScript(page);
+  await page.getByRole("tab", { name: /Agent Sessions/ }).click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "need" }),
+  ).toContainText("Nothing needs you.", { timeout: 20_000 });
+  const finished = page.getByRole("region", { name: "finished" });
+  await expect(finished).toBeVisible();
+  await expect(finished.getByRole("listitem").first()).toContainText(
+    /\$\d\.\d\d/,
+  );
+  await expect(
+    finished.getByRole("listitem").first().getByRole("button").first(),
+  ).not.toHaveText(/^\s*$/);
+});
