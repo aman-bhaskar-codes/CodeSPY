@@ -12,6 +12,7 @@ import { createAgentCommands } from "../../features/agent/commands";
 import { AgentPanel } from "../../features/agent/panel/AgentPanel";
 import { AgentPanelSlot } from "../../features/agent/slots";
 import { OpenSourceContext } from "../../features/agent/panel/openSource";
+import { AfterServices } from "./afterServices";
 import { openInWorkbench } from "./openInWorkbench";
 import { AgentDrivesControl } from "../agent/AgentDrivesControl";
 import {
@@ -248,7 +249,11 @@ registerCustomView({
     const root = createRoot(container);
     const named = sessionFromLocation(window.location.search);
     if (named) {
-      root.render(<ConnectedAgent sessionId={named.sessionId} />);
+      root.render(
+        <AfterServices>
+          <ConnectedAgent sessionId={named.sessionId} />
+        </AfterServices>,
+      );
       return { dispose: () => root.unmount() };
     }
     root.render(

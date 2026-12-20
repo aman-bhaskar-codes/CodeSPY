@@ -26,6 +26,22 @@ test("the agent's whole script runs in the workbench: patch, hunk review, approv
   await expect(page.getByText(/\$0\.\d\d of \$5\.00/).first()).toBeVisible();
 });
 
+test("the Agent view is still there after the workbench is reloaded with the side bar open", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await openWorkbench(page, context, baseURL!);
+  await showAgent(page);
+  await page.reload();
+  await page.waitForSelector('html[data-workbench="ready"]', {
+    timeout: 90_000,
+  });
+  await expect(page.getByPlaceholder(/Ask the agent/)).toBeVisible({
+    timeout: 15_000,
+  });
+});
+
 test("Source Control lists the agent's changes and opens a diff against the starting snapshot", async ({
   page,
   context,
