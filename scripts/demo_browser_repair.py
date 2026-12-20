@@ -137,6 +137,15 @@ load();
 </script></body></html>
 """
 
+
+def line_of(fragment: str) -> int:
+    return next(
+        number
+        for number, text in enumerate(INDEX_HTML.splitlines(), start=1)
+        if fragment in text
+    )
+
+
 FIX_SEARCH = 'if (filter.value === "Open" && task.done) continue;'
 FIX_REPLACE = 'if (filter.value === "open" && task.done) continue;'
 
@@ -217,6 +226,31 @@ class ReplayModel:
                 [("run_session_browser_actions", {"actions": FAILING_BATCH})],
             ),
             (
+                "Before changing anything, I'll trace the filter and record what I find.",
+                [
+                    (
+                        "cite_claim",
+                        {
+                            "text": "The Open option's value is the lowercase string open",
+                            "path": "public/index.html",
+                            "start_line": line_of('<option value="open">'),
+                            "end_line": line_of('<option value="open">'),
+                            "quote": '<option value="open">Open</option>',
+                        },
+                    ),
+                    (
+                        "cite_claim",
+                        {
+                            "text": "The list compares the filter with the capitalised string Open",
+                            "path": "public/index.html",
+                            "start_line": line_of('filter.value === "Open"'),
+                            "end_line": line_of('filter.value === "Open"'),
+                            "quote": 'filter.value === "Open"',
+                        },
+                    ),
+                ],
+            ),
+            (
                 "The Open option's value is lowercase but the page compares with `Open`, so nothing is hidden. Fixing the comparison.",
                 [
                     (
@@ -241,6 +275,9 @@ class ReplayModel:
                 [("run_session_browser_actions", {"actions": PASSING_BATCH})],
             ),
         ]
+        # A stack without citations (an older fixture) skips the tracing step.
+        if "cite_claim" not in offered:
+            script = [step for step in script if step[1][0][0] != "cite_claim"]
         if since < len(script) and script[since][1][0][0] in offered:
             text, calls = script[since]
         else:
@@ -656,6 +693,7 @@ def run_stack(args) -> int:
             else:
                 raise RuntimeError("the local stack did not start")
             found = dict(pair.split("=", 1) for pair in ids.read_text().split())
+            env["CODESPY_DEMO_CITES"] = "0" if args.live else "1"
             env.update(
                 REPOSITORY=found["CODESPY_E2E_REPOSITORY"],
                 SNAPSHOT=found["CODESPY_E2E_SNAPSHOT"],

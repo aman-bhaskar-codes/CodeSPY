@@ -180,3 +180,12 @@ lists one verified and one contradicted citation, and the status bar shows the w
 reload" fails after the page reload, and failed the same way on commit `f36b23d`, before the Day 3 agent UI work: the secondary side bar
 comes back open and empty ("Drag a view here to display") and toggling it does not fill it. A person who reloads the workbench sees an empty
 Agent panel. The test is skipped unless the routing fixture is set, which is why it went unnoticed.
+
+### Joined demo: build, break, trace with citations, fix, prove
+
+`scripts/demo_browser_repair.py --replay [--record]` now has one continuous story: the agent builds the task tracker, starts the preview, shows
+the Open filter failing in a browser, traces the filter and cites two findings (the option's lowercase value, and the capitalised comparison in the
+page; the server checks both against the file), patches, and proves the fix with a second browser batch. The connected spec asserts both
+citations appear under the final answer as verified, none contradicted, and that the status bar ends on "No Problems". It passed in 1.2 minutes
+(`CODESPY_DEMO_CITES=1` is set in replay mode only, so live runs are not held to the scripted citations). `--record` writes the video to
+`work/demo-browser-repair-results/*/video.webm` (git-ignored).

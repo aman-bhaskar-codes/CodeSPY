@@ -311,6 +311,16 @@ test("New Project admits a blank workspace and Gemini tests a full-stack app, re
   await expect(
     preview.getByRole("checkbox", { name: "Control beta", exact: true }),
   ).toBeVisible();
+  if (process.env.CODESPY_DEMO_CITES === "1") {
+    // The recorded turns trace the filter before patching: both findings are checked against the page.
+    const cited = page
+      .getByRole("list", { name: "Evidence for this answer" })
+      .last();
+    await expect(cited.getByRole("listitem")).toHaveCount(2);
+    await expect(cited).toContainText("lowercase string open");
+    await expect(cited).toContainText("capitalised string Open");
+    await expect(cited).not.toContainText(/contradicted/i);
+  }
   // The failed first browser check was repeated after the patch and passed: it is no longer a problem.
   const problems = page.locator('[id="status.problems"]');
   console.log(
