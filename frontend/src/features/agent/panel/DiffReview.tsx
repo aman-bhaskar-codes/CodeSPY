@@ -95,6 +95,18 @@ function ReviewBody({
     });
   }
 
+  function setFile(path: string, on: boolean) {
+    setAccepted((before) => {
+      const next = new Set(before);
+      for (const { file, hunk } of hunks) {
+        if (file.path !== path) continue;
+        if (on) next.add(hunk.hunk_id);
+        else next.delete(hunk.hunk_id);
+      }
+      return next;
+    });
+  }
+
   function move(step: number) {
     const index = hunks.findIndex((h) => h.hunk.hunk_id === selected);
     const next = hunks[(index + step + hunks.length) % hunks.length];
@@ -128,41 +140,77 @@ function ReviewBody({
 
   return (
     <div className={styles.review} onKeyDown={onKeyDown}>
-      <ul className={styles.hunks} aria-label="Hunks">
-        {hunks.map(({ file, hunk }) => (
-          <li
-            key={hunk.hunk_id}
-            data-selected={hunk.hunk_id === selected || undefined}
-          >
-            <label>
-              <input
-                type="checkbox"
-                ref={(el) => {
-                  if (el) boxes.current.set(hunk.hunk_id, el);
-                }}
-                checked={accepted.has(hunk.hunk_id)}
-                onChange={(event) =>
-                  setHunk(hunk.hunk_id, event.target.checked)
-                }
-                onFocus={() => setSelected(hunk.hunk_id)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    setHunk(hunk.hunk_id, true);
-                  } else if (
-                    event.key === "Delete" ||
-                    event.key === "Backspace"
-                  ) {
-                    event.preventDefault();
-                    setHunk(hunk.hunk_id, false);
-                  }
-                }}
-              />{" "}
-              Apply <code>{file.path}</code>{" "}
-              <span className={styles.header}>{hunkHeader(hunk)}</span>
-            </label>
-          </li>
-        ))}
+      <ul className={styles.files} aria-label="Files">
+        {diff.files
+          .filter((file) => (file.hunks ?? []).length > 0)
+          .map((file) => {
+            const ids = (file.hunks ?? []).map((h) => h.hunk_id);
+            const on = ids.filter((id) => accepted.has(id)).length;
+            return (
+              <li key={file.path} className={styles.file}>
+                <div className={styles.fileHeader}>
+                  <code>{file.path}</code>
+                  <span className={styles.header}>
+                    {file.change}, {on} of {ids.length} applied
+                  </span>
+                  <Button
+                    disabled={on === ids.length}
+                    onClick={() => setFile(file.path, true)}
+                  >
+                    Accept {file.path}
+                  </Button>
+                  <Button
+                    disabled={on === 0}
+                    onClick={() => setFile(file.path, false)}
+                  >
+                    Leave out {file.path}
+                  </Button>
+                </div>
+                <ul
+                  className={styles.hunks}
+                  aria-label={`Hunks in ${file.path}`}
+                >
+                  {(file.hunks ?? []).map((hunk) => (
+                    <li
+                      key={hunk.hunk_id}
+                      className={styles.hunk}
+                      data-selected={hunk.hunk_id === selected || undefined}
+                    >
+                      <label>
+                        <input
+                          type="checkbox"
+                          ref={(el) => {
+                            if (el) boxes.current.set(hunk.hunk_id, el);
+                          }}
+                          checked={accepted.has(hunk.hunk_id)}
+                          onChange={(event) =>
+                            setHunk(hunk.hunk_id, event.target.checked)
+                          }
+                          onFocus={() => setSelected(hunk.hunk_id)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") {
+                              event.preventDefault();
+                              setHunk(hunk.hunk_id, true);
+                            } else if (
+                              event.key === "Delete" ||
+                              event.key === "Backspace"
+                            ) {
+                              event.preventDefault();
+                              setHunk(hunk.hunk_id, false);
+                            }
+                          }}
+                        />{" "}
+                        Apply <code>{file.path}</code>{" "}
+                        <span className={styles.header}>
+                          {hunkHeader(hunk)}
+                        </span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            );
+          })}
       </ul>
       {current && preview && (
         <div className={styles.pane}>

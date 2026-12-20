@@ -533,14 +533,104 @@ export function PlanCard({ plan }: { plan: PlanView }) {
   );
 }
 
+/** What kind of trouble an error code is, in words, and what the person can do about it. */
+export function errorKind(error: ErrorView): { title: string; next: string } {
+  if (error.code === "model_quota_exhausted")
+    return {
+      title: "Model quota used up",
+      next: "Waiting will not help. Try after the quota resets, or use another key or model.",
+    };
+  if (error.code === "model_authentication")
+    return {
+      title: "Model key refused",
+      next: "The owner needs to check the model key.",
+    };
+  if (error.code.startsWith("model_"))
+    return {
+      title: "Model unavailable",
+      next: error.retryable
+        ? "Send your message again in a moment."
+        : "Start a new session or rephrase.",
+    };
+  if (error.code.startsWith("tool_") || error.code.includes("unavailable"))
+    return {
+      title: "Tool unavailable",
+      next: "The agent continues without it, or ask again later.",
+    };
+  if (error.code === "outcome_unknown" || error.code.includes("unknown"))
+    return {
+      title: "Outcome unknown",
+      next: "Check the files and the terminal before trusting the last step.",
+    };
+  if (error.code.endsWith("_ceiling") || error.code === "unverified_result")
+    return {
+      title: "Stopped before finishing",
+      next: "Read what was done, then continue or take over.",
+    };
+  return {
+    title: "Something went wrong",
+    next: error.retryable ? "You can try again." : "Start a new turn.",
+  };
+}
+
 export function ErrorCard({ error }: { error: ErrorView }) {
+  const kind = errorKind(error);
   return (
     <InlineNotice tone="danger">
-      {error.message}{" "}
+      <strong>{kind.title}.</strong> {error.message}{" "}
       <span className={styles.muted}>
-        ({error.code}
-        {error.retryable ? ", you can try again" : ""})
+        {kind.next} ({error.code})
       </span>
     </InlineNotice>
+  );
+}
+
+function approvalLabel(approval: ApprovalView, view: AgentViewModel): string {
+  if (approval.kind === "patch") {
+    const files = view.diffs[approval.ref]?.files.length ?? 0;
+    return `Review changes to ${files} ${files === 1 ? "file" : "files"}`;
+  }
+  if (approval.kind === "plan") return "Approve the plan";
+  if (approval.kind === "publish") return "Approve publishing";
+  const tool = view.tools[approval.ref];
+  return tool ? `Allow ${tool.tool}` : "Allow a command";
+}
+
+/** The answers the agent is waiting for, in one place with a jump to each. */
+export function ApprovalQueue({
+  view,
+  pending,
+}: {
+  view: AgentViewModel;
+  pending: ApprovalView[];
+}) {
+  if (pending.length === 0) return null;
+  return (
+    <nav className={styles.approval} aria-label="Waiting for you">
+      <p className={styles.approvalTitle}>
+        <strong>
+          {pending.length === 1
+            ? "1 answer needed"
+            : `${pending.length} answers needed`}
+        </strong>
+      </p>
+      <ul>
+        {pending.map((approval) => (
+          <li key={approval.id}>
+            <a
+              href={`#approval-${approval.id}`}
+              onClick={(event) => {
+                event.preventDefault();
+                document
+                  .getElementById(`approval-${approval.id}`)
+                  ?.scrollIntoView?.({ block: "center" });
+              }}
+            >
+              {approvalLabel(approval, view)}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
   );
 }

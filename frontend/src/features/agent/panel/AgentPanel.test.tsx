@@ -9,6 +9,7 @@ import { foldEvents } from "../state/reduceAgentEvent";
 import type { AgentViewModel } from "../state/viewModel";
 import { AgentLog } from "./AgentLog";
 import { AgentPanel } from "./AgentPanel";
+import { ErrorCard, errorKind } from "./cards";
 import { DiffReview } from "./DiffReview";
 
 afterEach(cleanup);
@@ -367,4 +368,73 @@ it("exposes a workflow catalogue with the keyboard and keeps focus on its contro
   expect(within(workflow).getByText("mcp_get_evidence")).toBeVisible();
   expect(within(workflow).getByText("CodeSPY MCP")).toBeVisible();
   expect(summary).toHaveFocus();
+});
+
+describe("the approvals queue and the file-level review", () => {
+  it("lists what the agent waits for and keeps working with the cards", () => {
+    mount(at("patch"));
+    const queue = screen.getByRole("navigation", { name: "Waiting for you" });
+    expect(queue).toHaveTextContent(/answer(s)? needed/);
+    expect(within(queue).getAllByRole("link").length).toBeGreaterThan(0);
+  });
+
+  it("shows no queue when nothing waits", () => {
+    mount(at("idle"));
+    expect(
+      screen.queryByRole("navigation", { name: "Waiting for you" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("accepts or leaves out every hunk of one file at once", async () => {
+    const user = userEvent.setup();
+    const diff = at("patch").diffs["patch1"]!;
+    const onDecide = vi.fn().mockResolvedValue(undefined);
+    render(
+      <DiffReview open diff={diff} onClose={vi.fn()} onDecide={onDecide} />,
+    );
+    const file = diff.files[0]!.path;
+    await user.click(screen.getByRole("button", { name: `Leave out ${file}` }));
+    const left = diff.files[0]!.hunks!.length;
+    expect(
+      screen.getByRole("button", {
+        name: new RegExp(`^Apply ${3 - left} of 3`),
+      }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: `Accept ${file}` }));
+    expect(
+      screen.getByRole("button", { name: "Apply 3 of 3 hunks" }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("error states", () => {
+  const base = { seq: 1, scope: "turn", turn: 1, message: "m" } as const;
+
+  it("tells quota, key, tool, unknown outcome and ceiling apart", () => {
+    const title = (code: string, retryable = true) =>
+      errorKind({ ...base, code, retryable }).title;
+    expect(title("model_quota_exhausted", false)).toBe("Model quota used up");
+    expect(title("model_authentication", false)).toBe("Model key refused");
+    expect(title("model_timeout")).toBe("Model unavailable");
+    expect(title("tool_unavailable")).toBe("Tool unavailable");
+    expect(title("outcome_unknown")).toBe("Outcome unknown");
+    expect(title("turn_step_ceiling", false)).toBe("Stopped before finishing");
+    expect(title("zzz")).toBe("Something went wrong");
+  });
+
+  it("does not suggest waiting when the quota is spent", () => {
+    render(
+      <ErrorCard
+        error={{
+          ...base,
+          code: "model_quota_exhausted",
+          retryable: false,
+          message: "Quota used.",
+        }}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Waiting will not help",
+    );
+  });
 });

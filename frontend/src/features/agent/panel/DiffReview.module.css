@@ -12,12 +12,27 @@
   flex-direction: column;
   gap: 6px;
 }
-.hunks li {
+.files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.fileHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.hunk {
   padding: 4px 8px;
   border: 1px solid var(--cs-border);
   border-radius: var(--cs-radius);
 }
-.hunks li[data-selected] {
+.hunk[data-selected] {
   border-color: var(--cs-action);
 }
 .header {

@@ -4,6 +4,7 @@ import {
   changedPaths,
   WorkspaceFilesDialog,
 } from "../files/WorkspaceFilesDialog";
+import { selectPendingApprovals } from "../state/selectors";
 import { Button } from "../../../ui/Button";
 import { InlineNotice } from "../../../ui/InlineNotice";
 import type { AgentCommands } from "../commands";
@@ -11,6 +12,7 @@ import type { ConnectionStatus } from "../state/sessionConnection";
 import type { AgentViewModel } from "../state/viewModel";
 import {
   ApprovalCard,
+  ApprovalQueue,
   DiffCard,
   ErrorCard,
   MessageItem,
@@ -198,6 +200,9 @@ export function AgentPanel({
           Reconnecting… (last event {connection.lastSeq})
         </InlineNotice>
       )}
+      {view && (
+        <ApprovalQueue view={view} pending={selectPendingApprovals(view)} />
+      )}
       <ol
         ref={logRef}
         className={styles.timeline}
@@ -213,7 +218,10 @@ export function AgentPanel({
           </li>
         )}
         {view?.timeline.map((item) => (
-          <li key={`${item.kind}:${item.id}`}>
+          <li
+            key={`${item.kind}:${item.id}`}
+            id={item.kind === "approval" ? `approval-${item.id}` : undefined}
+          >
             {item.kind === "message" && view.messages[item.id] && (
               <MessageItem message={view.messages[item.id]!} view={view} />
             )}
