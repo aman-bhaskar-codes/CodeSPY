@@ -9,7 +9,13 @@ from typing import Annotated, Any
 
 from pydantic import Field, model_validator
 
-from app.contracts.agent_events import EvidenceRef, TestFailure, ToolClass, ToolStatus
+from app.contracts.agent_events import (
+    EvidenceClaim,
+    EvidenceRef,
+    TestFailure,
+    ToolClass,
+    ToolStatus,
+)
 from app.domain.scope import Contract
 
 MAX_RESULT_CONTENT_BYTES = 32 * 1024
@@ -58,6 +64,8 @@ class AgentToolResultV1(Contract):
     error_code: Annotated[str, Field(max_length=64, pattern=r"^[a-z0-9_]+$")] | None = None
     #: Set by the test tool when it understood the runner's report.
     tests: TestSummaryV1 | None = None
+    #: Set by ``cite_claim``: the claim the runner announces as an ``evidence.claim`` event.
+    claim: EvidenceClaim | None = None
     #: Pictures kept apart from the event log and the receipt; only their count is announced.
     frames: tuple[ToolFrameV1, ...] = Field(default=(), max_length=12)
 

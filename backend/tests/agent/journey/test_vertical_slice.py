@@ -778,6 +778,7 @@ async def test_plan_mode_offers_no_edit_or_exec_tools_and_refuses_them_if_asked(
         "git_diff",
         "delegate_explore",
         "load_skill",
+        "cite_claim",
         "propose_plan",
     }
     assert await world.status() == "idle"  # no approval was asked for

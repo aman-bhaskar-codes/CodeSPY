@@ -150,3 +150,19 @@ eight fail, so the check is not vacuous. With the rest of `tests/agent` and `tes
 
 Not covered: that a real model chooses the right skill or follows it (needs a live run), and a skill's effect on a repository beyond
 loading and verifying.
+
+## Day 3: cited, checked claims (reverse engineering)
+
+Finding: the agent event contract and the panel already had cited claims (`evidence.claim`, claim chips, contradicted claims as problems),
+but nothing in the agent loop ever produced one, so a reverse-engineering answer had no checked citations.
+
+Added the read-class tool `cite_claim` (no approval): the model states a finding with a file, a line range and a short exact quote. The
+server reads those lines from the workspace and checks the quote (whitespace-insensitive): found, *verified*; file or lines missing or
+quote not in them, *contradicted* (also a Problems entry); no quote, *unverified*. Credential files cannot be cited. The runner announces the
+claim as `evidence.claim`, tells the model the verdict as the tool's answer, and the next assistant message carries the claim ids so the
+panel shows them under that answer. Tests: `test_cited_claims.py` (four verdicts, the answer's claim ids, a refused credentials file) and
+the three tool-list tests now expect `cite_claim`. The full `tests/agent` plus `tests/security` run gave 965 passed, 3 failed (the tool-list
+expectations), 162 skipped; after updating those three, they and the new tests pass together (61 passed). The full suite was not re-run after that edit.
+
+Not done: the check proves the quote is in the lines, not that the claim follows from it; no browser replay shows the chips with a
+recorded model; the `trace-feature` skill text does not yet tell the model to cite (changing a pinned skill needs a new version).

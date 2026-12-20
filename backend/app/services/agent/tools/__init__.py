@@ -2,6 +2,7 @@
 
 from app.services.agent.tools.base import Tool
 from app.services.agent.tools.binary_tools import binary_tools
+from app.services.agent.tools.claim_tools import CiteClaim
 from app.services.agent.tools.edit_tools import ApplyPatch, CreateFile, DeletePath, MovePath
 from app.services.agent.tools.exec_tools import RunCommand, RunTests
 from app.services.agent.tools.explore_tools import DelegateExplore
@@ -36,7 +37,7 @@ def read_tools() -> ToolRegistry:
 
 def main_agent_reads() -> list[Tool]:
     """The read tools the main agent has: the explorer's tools and the way to start an explorer."""
-    return [*read_tools().tools(), DelegateExplore(), LoadSkill()]
+    return [*read_tools().tools(), DelegateExplore(), LoadSkill(), CiteClaim()]
 
 
 def edit_tools() -> ToolRegistry:

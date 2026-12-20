@@ -18,7 +18,7 @@ import dataclasses
 import json
 import logging
 from collections.abc import Awaitable, Callable, Coroutine
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal, TypeVar
 from uuid import UUID, uuid4
 
@@ -182,6 +182,8 @@ class _Run:
     routed_payload: dict[str, Any] | None = None
     #: Set while Agent drives is on: verify-before-done and per-turn ceilings.
     gate: DoneGate | None = None
+    #: Claims cited since the last assistant message; the next message announces them.
+    cited: list[str] = field(default_factory=list)
 
 
 class _Parked(Exception):  # noqa: N818 -- control flow, not an error
@@ -708,10 +710,12 @@ class SessionRunner:
                     "cache_read_tokens": usage["cache_read_tokens"],
                     "cache_write_tokens": usage["cache_write_tokens"],
                 },
+                "claims": [{"claim_id": claim_id} for claim_id in run.cited[:50]],
             },
             key=f"message.completed.{message_id}",
             parent=f"message:{message_id}",
         )
+        run.cited.clear()
         await self._limits(run, step, eid)
         return record
 
@@ -1582,6 +1586,15 @@ class SessionRunner:
                 event_payload(call.id, result.tests),
                 key=f"test.result.{call.id}",
             )
+        if result.claim is not None:
+            await self._emit(
+                run,
+                "evidence.claim",
+                result.claim.model_dump(mode="json", by_alias=True, exclude_none=True),
+                key=f"evidence.claim.{call.id}",
+                parent=f"tool_call:{call.id}",
+            )
+            run.cited.append(result.claim.claim_id)
 
     async def _checkpoint(self, run: _Run, revision: Any, label: str) -> None:
         """Checkpoint the workspace after an agent revision (once per revision, replays included)."""
