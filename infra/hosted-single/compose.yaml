@@ -45,6 +45,8 @@ services:
       - /srv/codespy/sandbox:/srv/codespy/sandbox
       - /srv/codespy/objects:/srv/codespy/objects
       - /srv/codespy/gallery:/srv/codespy/gallery
+      # The browser-check seccomp profile: the Docker client reads it here before starting the container.
+      - /srv/codespy/images:/srv/codespy/images:ro
 
   # Web research for Agent drives sessions. The same pinned image and settings as the development
   # stack; only the host's loopback reaches it. Set AGENT_SEARXNG_URL=http://127.0.0.1:8888 in host.env.

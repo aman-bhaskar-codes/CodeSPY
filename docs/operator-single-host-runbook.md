@@ -32,7 +32,10 @@ python scripts/build_host_web.py --out work/host-web
 python scripts/host_images.py pack --out work/host-images \
   --image CODESPY_ADMISSION_IMAGE=<admission image id> \
   --image CODESPY_SOURCE_READER_IMAGE=<source reader image id> \
-  --image AGENT_SANDBOX_IMAGE=codespy-dev-universal:dev
+  --image AGENT_SANDBOX_IMAGE=codespy-dev-universal:dev \
+  --image AGENT_PREVIEW_BROWSER_IMAGE=codespy-preview-browser:local \
+  --image AGENT_BROWSER_ACTIONS_IMAGE=codespy-preview-actions:local
+cp docker/preview-actions/seccomp.json work/host-images/preview-actions-seccomp.json
 docker save -o work/host-images/host.tar codespy-host:demo
 ```
 
@@ -77,8 +80,21 @@ enabled on this host (`CODESPY_WORKER_OPERATIONS=admission`).
 
 ## Not verified
 
-None of this has been run end to end: the compose file and the Caddyfile only pass their tools' syntax
-checks; the image, the migrations on a fresh database and a real sign-in are untested.
+The compose file and the Caddyfile pass their tools' checks (`docker compose config`, `caddy validate`
+with the pinned image). The example environment, filled in, is accepted by the host process's own
+startup checks (`backend/tests/unit/test_host_env_example.py` keeps it so). Not verified: `compose up` on
+Linux with host networking, a certificate from Caddy, a real GitHub sign-in, an upload through admission.
+
+## Owner checklist (the owner runs AWS and holds every secret)
+
+1. Instance (Graviton, ap-south-1), Elastic IP, security group open on 80 and 443 only (and 22 from your
+   address), disk of at least 60 GB. Docker and the compose plugin installed. Note the Elastic IP.
+2. GitHub App with the callback above; note its client id and secret and the numeric ids of invited accounts.
+3. A Gemini API key from a billing-disabled project (the free tier lets Google use the content: synthetic
+   repositories only).
+4. On the Mac: the build steps above, then `rsync` to the host. Fill `host.env`; every `CHANGE_ME` is a
+   value you generate or are issued (`openssl rand -base64 32` for the keys).
+5. Run the host steps in order. Run the checks after start before inviting anyone. Tear down on 27 Dec.
 
 
 ## Rehearsal findings (2026-12-20, on the Mac, no AWS)
