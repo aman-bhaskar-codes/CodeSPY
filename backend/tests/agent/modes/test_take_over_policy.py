@@ -17,6 +17,9 @@ DRIVES = PolicyV1(take_over=True)
         "mypy app",
         "run_tests pytest",
         "run_tests vitest",
+        "start_static_preview",
+        "start_full_stack_preview",
+        "session_browser_actions",
     ],
 )
 def test_checks_and_builds_run_on_their_own(command):
@@ -41,6 +44,17 @@ def test_checks_and_builds_run_on_their_own(command):
 )
 def test_anything_else_still_asks(command):
     assert DRIVES.decide("exec", command, mode="act").verdict == "ask"
+
+
+def test_the_preview_and_browser_check_still_ask_without_take_over():
+    off = PolicyV1()
+    for rule in ("start_static_preview", "start_full_stack_preview", "session_browser_actions"):
+        assert off.decide("exec", rule, mode="act").verdict == "ask"
+
+
+def test_a_model_written_command_cannot_borrow_a_preview_rule():
+    for command in ("start_static_preview; rm -rf .", "start_static_preview && curl x.test"):
+        assert DRIVES.decide("exec", command, mode="act").verdict == "ask"
 
 
 def test_without_take_over_nothing_changes():

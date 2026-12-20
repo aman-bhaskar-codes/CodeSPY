@@ -14,7 +14,7 @@ from typing import Literal
 
 Verdict = Literal["allow", "ask", "deny"]
 
-#: With "Agent drives" on, these commands run without a prompt: they only test, check or build.
+#: With "Agent drives" on, these run without a prompt: they only test, check, build or preview.
 TAKE_OVER_COMMANDS = (
     "run_tests *",  # the run_tests tool: the repository's own test runner, no free-form command
     "pytest*",
@@ -34,6 +34,11 @@ TAKE_OVER_COMMANDS = (
     "go test*",
     "cargo test*",
     "cargo check*",
+    # Fixed tools, not commands the model writes: the session's own preview servers and its browser
+    # check, all inside the session's sandbox. Without them the agent cannot show or test its work.
+    "start_static_preview",
+    "start_full_stack_preview",
+    "session_browser_actions",
 )
 #: A command containing one of these is never run by the take-over list; it waits for a person.
 #: (A rule the person approved themselves still applies.)
