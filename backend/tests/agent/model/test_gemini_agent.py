@@ -208,6 +208,25 @@ async def test_failures_are_reported_without_the_key_or_the_body(status, code, r
     assert KEY not in str(raised.value) and KEY not in repr(raised.value)
 
 
+async def test_a_rejected_request_logs_where_it_went_wrong_and_nothing_else(caplog):
+    message = (
+        "Invalid JSON payload received. Unknown name 'x' "
+        "at 'tools[0].function_declarations[3].parameters': "
+        f"your key {KEY} and the prompt text"
+    )
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            400, json={"error": {"status": "INVALID_ARGUMENT", "message": message}}
+        )
+
+    with caplog.at_level("WARNING"), pytest.raises(ModelUnavailable):
+        await collect(model(handler), ask())
+    logged = " ".join(record.getMessage() for record in caplog.records)
+    assert "http 400 INVALID_ARGUMENT at tools[0].function_declarations[3].parameters" in logged
+    assert KEY not in logged and "prompt text" not in logged
+
+
 async def test_transport_trouble_and_in_stream_errors_and_oversize_events():
     def timeout(_: httpx.Request) -> httpx.Response:
         raise httpx.ReadTimeout("slow")

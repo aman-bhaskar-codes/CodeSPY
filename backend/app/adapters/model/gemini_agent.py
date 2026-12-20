@@ -14,6 +14,8 @@ per profile (``thinkingLevel`` for 3.x and later, a budget of 0 for 2.5-class mo
 import asyncio
 import contextlib
 import json
+import logging
+import re
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -34,6 +36,8 @@ from app.ports.agent_model import (
     ToolCallRequested,
 )
 from pydantic import SecretStr
+
+logger = logging.getLogger(__name__)
 
 GEMINI_HOST = "https://generativelanguage.googleapis.com"
 #: Checked live on 2026-12-01 with a free-tier key: gemini-2.5-flash answers 404 "no longer available to new users", the Pro
@@ -307,7 +311,30 @@ class GeminiAgentModel:
             return ModelUnavailable(
                 "model_unavailable", retryable=True, retry_after=_header_wait(response)
             )
+        logger.warning("gemini rejected a request: %s", await _rejection_hint(response))
         return ModelUnavailable("model_request_rejected", retryable=False)
+
+
+_ERROR_STATUS = re.compile(r"[A-Z_]{3,40}")
+_ERROR_FIELD = re.compile(r"at '([A-Za-z0-9_.\[\]]{1,120})'")
+
+
+async def _rejection_hint(response: httpx.Response) -> str:
+    """What to tell the owner about a rejected request without keeping the body: the HTTP status, the provider's
+    status word (for example INVALID_ARGUMENT) and the request field it points at (for example
+    ``tools[0].function_declarations[3].parameters``). The message itself can echo the request, so it is never kept."""
+    hint = f"http {response.status_code}"
+    try:
+        error = json.loads((await response.aread())[:8192])["error"]
+        status = str(error.get("status", ""))
+        field = _ERROR_FIELD.search(str(error.get("message", "")))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return hint
+    if _ERROR_STATUS.fullmatch(status):
+        hint += f" {status}"
+    if field:
+        hint += f" at {field.group(1)}"
+    return hint
 
 
 def _header_wait(response: httpx.Response) -> float | None:
