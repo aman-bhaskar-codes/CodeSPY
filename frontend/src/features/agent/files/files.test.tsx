@@ -81,6 +81,7 @@ function view(
 function commands(overrides: Partial<AgentCommands> = {}): AgentCommands {
   return {
     sendMessage: vi.fn().mockResolvedValue(undefined),
+    loadFrames: vi.fn().mockResolvedValue([]),
     answerApproval: vi.fn().mockResolvedValue(undefined),
     decidePatch: vi.fn().mockResolvedValue(undefined),
     interrupt: vi.fn().mockResolvedValue(undefined),

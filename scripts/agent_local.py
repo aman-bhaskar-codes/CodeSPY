@@ -281,6 +281,7 @@ async def run(args: argparse.Namespace) -> None:
                 readiness=ready,
                 agent_event_cipher=local_agent.cipher,
                 agent_commands=local_agent.commands,
+                agent_journal=local_agent.journal,
                 agent_remote_targets=remote_targets(args, local_agent),
                 agent_preview_links=preview_links,
             ),

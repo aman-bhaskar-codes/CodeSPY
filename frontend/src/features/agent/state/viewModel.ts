@@ -55,6 +55,8 @@ export interface ToolView {
   redactions: number;
   bytes: number;
   evidence: EvidenceRef[];
+  /** How many pictures of the run the server kept (fetched on demand). */
+  frameCount: number;
   turn: number;
 }
 

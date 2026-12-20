@@ -196,7 +196,8 @@
               "end_line": 120
             }
           }
-        ]
+        ],
+        "frame_count": 0
       }
     },
     {
@@ -463,7 +464,8 @@
         "truncated": false,
         "bytes": 37,
         "redactions": 0,
-        "evidence": []
+        "evidence": [],
+        "frame_count": 0
       }
     },
     {

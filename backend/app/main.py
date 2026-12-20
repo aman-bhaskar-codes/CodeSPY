@@ -132,6 +132,7 @@ def build_app(
         admission_policy=ADMISSION_POLICIES[settings.admission_policy](),
         agent_event_cipher=runtime.cipher if runtime else None,
         agent_commands=runtime.commands if runtime else None,
+        agent_journal=runtime.deps.journal if runtime else None,
         agent_remote_targets=runtime.remote_targets if runtime else None,
     )
     app = create_app(api, ports)

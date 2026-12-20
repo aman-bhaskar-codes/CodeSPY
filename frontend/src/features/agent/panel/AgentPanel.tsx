@@ -10,7 +10,12 @@ import { InlineNotice } from "../../../ui/InlineNotice";
 import type { AgentCommands } from "../commands";
 import type { ConnectionStatus } from "../state/sessionConnection";
 import type { AgentViewModel } from "../state/viewModel";
-import { TaskListCard, WalkthroughCard, walkthroughFor } from "./artifactCards";
+import {
+  Filmstrip,
+  TaskListCard,
+  WalkthroughCard,
+  walkthroughFor,
+} from "./artifactCards";
 import {
   ApprovalCard,
   ApprovalQueue,
@@ -231,7 +236,15 @@ export function AgentPanel({
               <WorkflowCard workflow={view.workflows[item.turn]!} />
             )}
             {item.kind === "tool" && view.tools[item.id] && (
-              <ToolCard tool={view.tools[item.id]!} />
+              <>
+                <ToolCard tool={view.tools[item.id]!} />
+                {view.tools[item.id]!.frameCount > 0 && (
+                  <Filmstrip
+                    count={view.tools[item.id]!.frameCount}
+                    load={() => commands.loadFrames(sessionId, item.id)}
+                  />
+                )}
+              </>
             )}
             {item.kind === "approval" && view.approvals[item.id] && (
               <ApprovalCard

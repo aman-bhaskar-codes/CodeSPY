@@ -346,6 +346,7 @@ class LocalAgent:
     scheduler: LocalScheduler
     sandbox: SandboxPort = field(repr=False)
     worker: AgentWorker | None = None
+    journal: AgentJournal | None = None
 
 
 def build_local_agent(
@@ -437,4 +438,4 @@ def build_local_agent(
         base_files=deps.base_files,
     )
     worker = AgentWorker(factory, runner) if durable_wakeups else None
-    return LocalAgent(commands, cipher, scheduler, sandbox, worker)
+    return LocalAgent(commands, cipher, scheduler, sandbox, worker, journal)

@@ -12,6 +12,12 @@ export interface PatchAnswer {
   hunks?: string[];
 }
 
+export interface RunFrame {
+  index: number;
+  label: string;
+  jpeg_base64: string;
+}
+
 /** What the panel can ask of a session. The real implementation talks to the API; tests pass fakes. */
 export interface AgentCommands {
   sendMessage: (sessionId: string, text: string) => Promise<void>;
@@ -30,6 +36,8 @@ export interface AgentCommands {
   /** Agent drives: let the agent run plain test and build commands and edit without asking. */
   setTakeOver: (sessionId: string, enabled: boolean) => Promise<void>;
   readFile: (sessionId: string, path: string) => Promise<WorkspaceFile>;
+  /** The small pictures kept from a browser check, in step order. */
+  loadFrames: (sessionId: string, toolCallId: string) => Promise<RunFrame[]>;
   writeFile: (sessionId: string, save: FileSave) => Promise<SavedFile>;
   restoreCheckpoint: (
     sessionId: string,
@@ -151,6 +159,16 @@ export function createAgentCommands(csrf: string): AgentCommands {
     setMode: (sessionId, mode) => post(`${path(sessionId)}/mode`, { mode }),
     setTakeOver: (sessionId, enabled) =>
       post(`${path(sessionId)}/take-over`, { enabled }),
+    loadFrames: (sessionId, toolCallId) =>
+      request<{ frames: RunFrame[] }>(
+        `${path(sessionId)}/tool-calls/${encodeURIComponent(toolCallId)}/frames`,
+      ).then((body) =>
+        body.frames.filter(
+          (frame) =>
+            typeof frame.jpeg_base64 === "string" &&
+            /^[A-Za-z0-9+/=]+$/.test(frame.jpeg_base64),
+        ),
+      ),
     readFile: (sessionId, file) =>
       request<WorkspaceFile>(
         `${path(sessionId)}/files?path=${encodeURIComponent(file)}`,

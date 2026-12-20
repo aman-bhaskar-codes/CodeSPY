@@ -106,6 +106,11 @@ ROUTE_CAPABILITIES: Mapping[tuple[str, str], Capability | Access] = {
     ): Capability.AGENT_COMMAND,
     ("GET", "/api/v1/agent-sessions/{session_id}/events"): Capability.REPO_READ,
     ("GET", "/api/v1/agent-sessions/{session_id}/files"): Capability.REPO_READ,
+    (
+        "GET",
+        "/api/v1/agent-sessions/{session_id}/tool-calls/{call_id}/frames",
+    ): Capability.REPO_READ,
+    ("POST", "/api/v1/agent-sessions/{session_id}/take-over"): Capability.AGENT_COMMAND,
     ("PUT", "/api/v1/agent-sessions/{session_id}/files"): Capability.AGENT_EDIT_FILES,
     ("GET", "/api/v1/agent-sessions/{session_id}/fs/stat"): Capability.REPO_READ,
     ("GET", "/api/v1/agent-sessions/{session_id}/fs/dir"): Capability.REPO_READ,
@@ -265,6 +270,22 @@ ROUTE_CAPABILITIES: Mapping[tuple[str, str], Capability | Access] = {
     (
         "GET",
         "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/architecture-reports/{report_id}/graph",
+    ): Capability.REPO_READ,
+    (
+        "GET",
+        "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/architecture-reports/{report_id}/blueprint",
+    ): Capability.REPO_READ,
+    (
+        "POST",
+        "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/architecture-reports/{report_id}/blueprint/verify-quote",
+    ): Capability.REPO_READ,
+    (
+        "POST",
+        "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/architecture-reports/{report_id}/blueprint/verify-claim",
+    ): Capability.REPO_READ,
+    (
+        "GET",
+        "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/files/{file_id}/bytes",
     ): Capability.REPO_READ,
     (
         "GET",

@@ -47,6 +47,11 @@ class JournalCipher:
         return self._aes.decrypt(value[:12], value[12:], self._aad(org, session, effect_id, phase))
 
 
+def _not_frames() -> Any:
+    """Pictures from a browser check share the tool kind but are not effects of the loop."""
+    return ~agent_effects.c.effect_id.like("frames:%")
+
+
 def _encode(payload: dict[str, Any]) -> bytes:
     return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
 
@@ -130,6 +135,7 @@ class AgentJournal:
                         agent_effects.c.session_id == session,
                         agent_effects.c.kind == kind,
                         agent_effects.c.phase == phase,
+                        _not_frames(),
                     )
                 )
                 or 0
@@ -148,6 +154,7 @@ class AgentJournal:
                         agent_effects.c.session_id == session,
                         agent_effects.c.kind == kind,
                         agent_effects.c.phase == "receipt",
+                        _not_frames(),
                     )
                     .order_by(agent_effects.c.created_at, agent_effects.c.effect_id)
                 )

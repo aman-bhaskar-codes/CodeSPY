@@ -269,6 +269,8 @@ class ToolCallCompleted(_Payload):
     redactions: int = Field(default=0, ge=0)
     content_ref: ID | None = None
     evidence: tuple[EvidenceRef, ...] = Field(default=(), max_length=50)
+    #: How many pictures of the run can be fetched for this call.
+    frame_count: int = Field(default=0, ge=0, le=12)
 
 
 class ApprovalSubject(_Payload):

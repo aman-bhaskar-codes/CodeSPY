@@ -987,7 +987,10 @@ class SessionRunner:
             )
             if run.gate is not None:
                 run.gate.observe(call.name, replayed)
-            await self._completed(run, call, replayed)
+            # Announce exactly what was announced the first time: the pictures live apart from the receipt.
+            await self._completed(
+                run, call, replayed, frame_count=phases["receipt"].get("frame_count", 0)
+            )
             return
         if call.name == ProposePlan.name and run.workflow in (None, "improve"):
             await self._plan(run, call, phases)
@@ -1507,8 +1510,20 @@ class SessionRunner:
             f"tool:{call.id}",
             "receipt",
             "tool",
-            {"result": result.model_dump(mode="json")},
+            {
+                "result": result.model_dump(mode="json", exclude={"frames"}),
+                "frame_count": len(result.frames),
+            },
         )
+        if result.frames:
+            await self.d.journal.put(
+                org,
+                sid,
+                f"frames:{call.id}",
+                "receipt",
+                "tool",
+                {"frames": [f.model_dump(mode="json") for f in result.frames]},
+            )
         if run.gate is not None:
             run.gate.observe(call.name, result)
         await self._completed(run, call, result)
@@ -1535,7 +1550,14 @@ class SessionRunner:
                 gb_seconds=seconds * int(spec["memory_mib"].default) // 1024,
             )
 
-    async def _completed(self, run: _Run, call: ModelToolCall, result: AgentToolResultV1) -> None:
+    async def _completed(
+        self,
+        run: _Run,
+        call: ModelToolCall,
+        result: AgentToolResultV1,
+        *,
+        frame_count: int | None = None,
+    ) -> None:
         await self._emit(
             run,
             "tool.call.completed",
@@ -1548,6 +1570,7 @@ class SessionRunner:
                 "redactions": result.redactions,
                 "content_ref": f"tool:{call.id}"[:128],
                 "evidence": [e.model_dump(mode="json", exclude_none=True) for e in result.evidence],
+                "frame_count": len(result.frames) if frame_count is None else frame_count,
             },
             key=f"tool.completed.{call.id}",
             parent=f"tool_call:{call.id}",

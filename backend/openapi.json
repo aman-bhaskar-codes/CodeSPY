@@ -14112,6 +14112,54 @@
         "summary": "Stream Agent Events"
       }
     },
+    "/api/v1/agent-sessions/{session_id}/tool-calls/{call_id}/frames": {
+      "get": {
+        "description": "The pictures kept from a browser check, for the session's owner.",
+        "operationId": "read_tool_frames_api_v1_agent_sessions__session_id__tool_calls__call_id__frames_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "title": "Call Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Tool Frames"
+      }
+    },
     "/api/v1/architecture-report-templates": {
       "get": {
         "operationId": "architecture_report_templates_api_v1_architecture_report_templates_get",

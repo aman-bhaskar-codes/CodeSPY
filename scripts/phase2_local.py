@@ -292,6 +292,7 @@ async def run(args: argparse.Namespace) -> None:
                 readiness=ready,
                 agent_event_cipher=local_agent.cipher if local_agent else None,
                 agent_commands=local_agent.commands if local_agent else None,
+                agent_journal=local_agent.journal if local_agent else None,
             ),
         )
         if args.check:

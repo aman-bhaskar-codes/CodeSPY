@@ -7349,6 +7349,38 @@ export type StreamAgentEventsApiV1AgentSessionsSessionIdStreamGetResponses = {
     200: unknown;
 };
 
+export type ReadToolFramesApiV1AgentSessionsSessionIdToolCallsCallIdFramesGetData = {
+    body?: never;
+    path: {
+        /**
+         * Session Id
+         */
+        session_id: string;
+        /**
+         * Call Id
+         */
+        call_id: string;
+    };
+    query?: never;
+    url: '/api/v1/agent-sessions/{session_id}/tool-calls/{call_id}/frames';
+};
+
+export type ReadToolFramesApiV1AgentSessionsSessionIdToolCallsCallIdFramesGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ReadToolFramesApiV1AgentSessionsSessionIdToolCallsCallIdFramesGetError = ReadToolFramesApiV1AgentSessionsSessionIdToolCallsCallIdFramesGetErrors[keyof ReadToolFramesApiV1AgentSessionsSessionIdToolCallsCallIdFramesGetErrors];
+
+export type ReadToolFramesApiV1AgentSessionsSessionIdToolCallsCallIdFramesGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+};
+
 export type ArchitectureReportTemplatesApiV1ArchitectureReportTemplatesGetData = {
     body?: never;
     path?: never;

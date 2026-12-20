@@ -20,6 +20,7 @@ const ID = "10000000-0000-4000-8000-0000000000a2";
 function commands(): AgentCommands {
   return {
     sendMessage: vi.fn().mockResolvedValue(undefined),
+    loadFrames: vi.fn().mockResolvedValue([]),
     answerApproval: vi.fn().mockResolvedValue(undefined),
     decidePatch: vi.fn().mockResolvedValue(undefined),
     interrupt: vi.fn().mockResolvedValue(undefined),

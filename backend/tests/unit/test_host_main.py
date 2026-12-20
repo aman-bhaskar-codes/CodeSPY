@@ -75,7 +75,12 @@ def test_build_app_serves_the_agent_routes_only_with_a_runtime(tmp_path):
     local = build_local_agent(
         async_sessionmaker(create_async_engine("postgresql+asyncpg://u:p@127.0.0.1:1/x"))
     )
-    runtime = SimpleNamespace(cipher=local.cipher, commands=local.commands, remote_targets=None)
+    runtime = SimpleNamespace(
+        cipher=local.cipher,
+        commands=local.commands,
+        deps=SimpleNamespace(journal=local.journal),
+        remote_targets=None,
+    )
     on = build_app(settings(tmp_path), db, agent=lambda factory: runtime)  # type: ignore[arg-type,return-value]
     off = build_app(settings(tmp_path), db)
     paths = lambda app: {getattr(r, "path", "") for r in app.routes}  # noqa: E731

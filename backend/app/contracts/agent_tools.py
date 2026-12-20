@@ -32,6 +32,14 @@ class TestSummaryV1(Contract):
     duration_ms: int | None = Field(default=None, ge=0)
 
 
+class ToolFrameV1(Contract):
+    """One small picture from an interactive check; it is never shown to the model."""
+
+    index: int = Field(ge=0, lt=12)
+    label: Annotated[str, Field(max_length=160)]
+    jpeg_base64: Annotated[str, Field(max_length=42_000)]
+
+
 class AgentToolResultV1(Contract):
     status: ToolStatus
     summary: Annotated[str, Field(max_length=1024)] = ""
@@ -50,6 +58,8 @@ class AgentToolResultV1(Contract):
     error_code: Annotated[str, Field(max_length=64, pattern=r"^[a-z0-9_]+$")] | None = None
     #: Set by the test tool when it understood the runner's report.
     tests: TestSummaryV1 | None = None
+    #: Pictures kept apart from the event log and the receipt; only their count is announced.
+    frames: tuple[ToolFrameV1, ...] = Field(default=(), max_length=12)
 
     @model_validator(mode="after")
     def _bounded(self) -> "AgentToolResultV1":

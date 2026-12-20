@@ -68,6 +68,7 @@ function withRefresh(
     };
   return {
     sendMessage: guard(commands.sendMessage),
+    loadFrames: commands.loadFrames,
     answerApproval: guard(commands.answerApproval),
     decidePatch: guard(commands.decidePatch),
     interrupt: guard(commands.interrupt),

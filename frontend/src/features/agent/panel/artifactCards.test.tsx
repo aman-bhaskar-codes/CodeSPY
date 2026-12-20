@@ -2,9 +2,14 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { emptyView } from "../state/viewModel";
-import { TaskListCard, WalkthroughCard, walkthroughFor } from "./artifactCards";
+import {
+  Filmstrip,
+  TaskListCard,
+  WalkthroughCard,
+  walkthroughFor,
+} from "./artifactCards";
 
 afterEach(cleanup);
 
@@ -119,6 +124,57 @@ describe("the artifact cards for assistive technology", () => {
         />
       </>,
     );
+    const result = await axe.run(document.body, {
+      rules: {
+        "color-contrast": { enabled: false },
+        region: { enabled: false },
+      },
+    });
+    expect(result.violations.map((v) => v.id)).toEqual([]);
+  });
+});
+
+describe("the filmstrip", () => {
+  const jpeg = "/9j/4AAQ";
+  const frames = [
+    { index: 0, label: "1. Type into the Task textbox", jpeg_base64: jpeg },
+    { index: 1, label: "2. Click the Add task button", jpeg_base64: jpeg },
+  ];
+
+  it("fetches nothing until asked, then lets you pick a step", async () => {
+    const load = vi.fn().mockResolvedValue(frames);
+    render(<Filmstrip count={2} load={load} />);
+    expect(load).not.toHaveBeenCalled();
+    const person = userEvent.setup();
+    await person.click(
+      screen.getByRole("button", { name: "Show 2 pictures of this check" }),
+    );
+    expect(
+      await screen.findByRole("img", { name: frames[0]!.label }),
+    ).toBeInTheDocument();
+    await person.click(screen.getByRole("button", { name: frames[1]!.label }));
+    expect(
+      screen.getByRole("img", { name: frames[1]!.label }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: frames[1]!.label }),
+    ).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("says so when the pictures cannot be had", async () => {
+    render(<Filmstrip count={1} load={() => Promise.reject(new Error("x"))} />);
+    await userEvent.setup().click(screen.getByRole("button"));
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "could not be loaded",
+    );
+    expect(screen.getByRole("button")).toBeInTheDocument();
+  });
+
+  it("has no structural accessibility violations", async () => {
+    const load = vi.fn().mockResolvedValue(frames);
+    render(<Filmstrip count={2} load={load} />);
+    await userEvent.setup().click(screen.getByRole("button"));
+    await screen.findByRole("figure");
     const result = await axe.run(document.body, {
       rules: {
         "color-contrast": { enabled: false },

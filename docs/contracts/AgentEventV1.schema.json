@@ -1609,6 +1609,13 @@
           "title": "Evidence",
           "type": "array"
         },
+        "frame_count": {
+          "default": 0,
+          "maximum": 12,
+          "minimum": 0,
+          "title": "Frame Count",
+          "type": "integer"
+        },
         "redactions": {
           "default": 0,
           "minimum": 0,

@@ -222,6 +222,7 @@ from app.services import ast_reads, binary_bytes, binary_reads, bundle_reads
 from app.services.agent.audit import AuditLog
 from app.services.agent.commands import AgentCommands
 from app.services.agent.event_log import AgentEventLog, EventCipher, LocalWaiter, Waiter
+from app.services.agent.journal import AgentJournal
 from app.services.analysis_sources import locate_source
 from app.services.architecture_blueprint import (
     BlueprintClaimRequestV1,
@@ -379,6 +380,7 @@ class ApplicationPorts:
     agent_waiter: Waiter | None = None
     agent_poll_seconds: float = 2.0
     agent_commands: AgentCommands | None = None
+    agent_journal: AgentJournal | None = None
     agent_remote_targets: RemoteTargets | None = None
     agent_preview_links: PreviewLinks | None = None
     #: Gets an entry for each sensitive action (``audit_routes.py``); none means none are written.
@@ -3590,6 +3592,7 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
             idempotency_key=key,
             poll_seconds=ports.agent_poll_seconds,
             commands=ports.agent_commands,
+            journal=ports.agent_journal,
             principal=principal,
             origin=settings.origin,
             remote_targets=ports.agent_remote_targets,

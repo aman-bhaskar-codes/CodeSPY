@@ -5,6 +5,9 @@ const http = require("node:http");
 const readline = require("node:readline");
 const { once } = require("node:events");
 
+const MAX_FRAMES = 12;
+const MAX_FRAME_BYTES = 30_000;
+
 async function run() {
   const lines = readline.createInterface({ input: process.stdin })[Symbol.asyncIterator]();
   const first = await lines.next();
@@ -60,6 +63,7 @@ async function run() {
       args: ["--disable-setuid-sandbox", "--disable-background-networking"],
     });
     const context = await browser.newContext({
+      viewport: { width: 640, height: 400 },
       acceptDownloads: false,
       serviceWorkers: "block",
       permissions: [],
@@ -113,6 +117,15 @@ async function run() {
     page.setDefaultTimeout(2500);
     await page.goto(address, { waitUntil: "domcontentloaded", timeout: 3000 });
     const outcomes = [];
+    const frames = [];
+    // One small picture per action, for the person watching; never sent to the model.
+    async function snap(index) {
+      if (frames.length >= MAX_FRAMES) return;
+      try {
+        const jpeg = await page.screenshot({ type: "jpeg", quality: 45, timeout: 1500 });
+        if (jpeg.length <= MAX_FRAME_BYTES) frames.push({ index, jpeg: jpeg.toString("base64") });
+      } catch { /* a missing picture never fails the check */ }
+    }
     let failure = null;
     for (const action of actions) {
       try {
@@ -138,13 +151,15 @@ async function run() {
         }
         if (["click", "reload", "filter"].includes(action.action)) await settleApi();
         outcomes.push(action.action);
+        await snap(outcomes.length - 1);
       } catch {
         failure = { index: outcomes.length, action: action.action, role: action.role, name: action.name };
+        await snap(outcomes.length);
         break;
       }
     }
     const text = (await page.locator("body").innerText()).slice(0, 8192);
-    process.stdout.write(JSON.stringify({ outcomes, blocked, errors, text, failure, apiResponses }) + "\n");
+    process.stdout.write(JSON.stringify({ outcomes, blocked, errors, text, failure, apiResponses, frames }) + "\n");
     await lines.return();
     process.stdin.pause();
   } finally {

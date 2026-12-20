@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { RunFrame } from "../commands";
 import {
   taskList,
   walkthrough,
@@ -126,4 +127,75 @@ export function walkthroughFor(
   if (view.status === "running" || view.status === "waiting_approval")
     return null;
   return walkthrough(view, view.turn);
+}
+
+/** The pictures from a browser check: one large, a row of small ones to pick from. Fetched only when asked for. */
+export function Filmstrip({
+  count,
+  load,
+}: {
+  count: number;
+  load: () => Promise<RunFrame[]>;
+}) {
+  const [frames, setFrames] = useState<RunFrame[] | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [shown, setShown] = useState(0);
+  if (frames === null)
+    return (
+      <div className={styles.filmstrip}>
+        <button
+          type="button"
+          className={styles.linkButton}
+          onClick={() => {
+            setProblem(null);
+            load().then(
+              (items) =>
+                items.length > 0
+                  ? setFrames(items)
+                  : setProblem("The pictures are no longer available."),
+              () => setProblem("The pictures could not be loaded."),
+            );
+          }}
+        >
+          Show {plural(count, "picture", "pictures")} of this check
+        </button>
+        {problem && (
+          <p className={styles.muted} role="status">
+            {problem}
+          </p>
+        )}
+      </div>
+    );
+  const current = frames[Math.min(shown, frames.length - 1)]!;
+  return (
+    <figure className={styles.filmstrip} aria-label="Browser check pictures">
+      <img
+        className={styles.frame}
+        src={`data:image/jpeg;base64,${current.jpeg_base64}`}
+        alt={current.label}
+        width={320}
+        height={200}
+      />
+      <figcaption>{current.label}</figcaption>
+      <div className={styles.thumbs}>
+        {frames.map((frame, position) => (
+          <button
+            key={frame.index}
+            type="button"
+            className={styles.thumb}
+            aria-label={frame.label}
+            aria-pressed={frame === current}
+            onClick={() => setShown(position)}
+          >
+            <img
+              src={`data:image/jpeg;base64,${frame.jpeg_base64}`}
+              alt=""
+              width={64}
+              height={40}
+            />
+          </button>
+        ))}
+      </div>
+    </figure>
+  );
 }

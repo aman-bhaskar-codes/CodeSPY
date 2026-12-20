@@ -37,6 +37,7 @@ const view = foldEvents(SESSION, recording.events as unknown as AgentEvent[]);
 const offline = async () => undefined;
 const commands: AgentCommands = {
   sendMessage: offline,
+  loadFrames: async () => [],
   answerApproval: offline,
   decidePatch: offline,
   interrupt: offline,

@@ -18,6 +18,7 @@ function tool(
     stderr: "",
     truncated: false,
     redactions: 0,
+    frameCount: 0,
     bytes: 0,
     evidence: [],
     turn: 1,

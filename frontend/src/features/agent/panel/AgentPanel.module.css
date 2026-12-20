@@ -362,3 +362,45 @@
   font: inherit;
   font-size: 12px;
 }
+
+.filmstrip {
+  margin: 4px 12px 8px;
+  padding: 0;
+}
+
+.frame {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--cs-border);
+  border-radius: 4px;
+  background: #fff;
+}
+
+.filmstrip figcaption {
+  margin: 4px 0;
+  font-size: 12px;
+}
+
+.thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.thumb {
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
+}
+
+.thumb[aria-pressed="true"] {
+  border-color: var(--cs-action);
+}
+
+.thumb img {
+  display: block;
+  border-radius: 2px;
+}

@@ -1632,6 +1632,7 @@ export interface ToolCallCompleted {
    * @maxItems 50
    */
   evidence?: EvidenceRef[];
+  frame_count?: number;
   redactions?: number;
   status:
     | "ok"

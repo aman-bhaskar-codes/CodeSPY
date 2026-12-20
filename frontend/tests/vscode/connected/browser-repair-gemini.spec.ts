@@ -155,10 +155,18 @@ test("New Project admits a blank workspace and Gemini tests a full-stack app, re
     );
   }
   const allowed = new Set<string>();
+  let seen = 0;
   await expect
     .poll(
       async () => {
         const items = await events();
+        if (items.length !== seen) {
+          seen = items.length;
+          const last = items.at(-1)!;
+          console.log(
+            `event ${last.seq} ${last.type} ${JSON.stringify(last.payload).slice(0, 160)}`,
+          );
+        }
         const error = items.find((event) => event.type === "error");
         if (error) throw new Error(`Agent error: ${error.payload.code}`);
         const resolved = new Set(
@@ -263,6 +271,24 @@ test("New Project admits a blank workspace and Gemini tests a full-stack app, re
   }>;
   const title = batch.find((action) => action.action === "assert_hidden")?.name;
   expect(title).toBeTruthy();
+  // The pictures kept from the checks open from the panel and show the steps.
+  const pictures = page.getByRole("button", {
+    name: /^Show \d+ pictures? of this check$/,
+  });
+  await expect(pictures.first()).toBeVisible();
+  await pictures.last().click();
+  const figure = page.getByRole("figure", { name: "Browser check pictures" });
+  await expect(figure).toBeVisible();
+  await expect(figure.getByRole("img").first()).toHaveJSProperty(
+    "complete",
+    true,
+  );
+  expect(
+    await figure
+      .getByRole("img")
+      .first()
+      .evaluate((img: HTMLImageElement) => img.naturalWidth),
+  ).toBeGreaterThan(100);
   const refresh = page.getByRole("button", { name: "Refresh", exact: true });
   if (!(await refresh.isVisible())) {
     await page

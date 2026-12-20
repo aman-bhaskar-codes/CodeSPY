@@ -92,3 +92,22 @@ Recorded demo shows the Task list moving through six steps, including the failin
 
 Not done: a stored plan document the agent can revise in place, diff links in the walkthrough, comments on an approved plan. A failed step stays
 red after a later retry passes (the list does not yet say it was retried).
+
+## Day 3: browser run pictures (agent UI, phase C)
+
+The browser-check tool now keeps one small picture per step (JPEG, 640x400, at most 12, each at most 30 KB; a failed step gets one too).
+They are validated on the API side (real JPEG header, bounded size, tied to a real step), stored in the encrypted session journal under
+`frames:<call id>` (no migration; the tool counts and receipts skip those ids), announced in the event log only as `frame_count`, and
+served by `GET /api/v1/agent-sessions/{id}/tool-calls/{call}/frames` for the session's owner (`Cache-Control: private, no-store`). The
+panel offers "Show N pictures of this check" and fetches only when asked. The model never receives them; labels are built from the steps
+and leave out typed values.
+
+Risks to keep in mind: a picture shows whatever the page shows, so a secret rendered by the previewed app is visible to the session's
+owner (it is not sent to the model or the event log). Pictures live as long as the session's journal and follow its retention.
+
+Found by the demo: replaying a finished tool call re-announced completion without the count, which clashed with the first
+announcement and left the run silently waiting. The count is now kept in the receipt and reused (`test_tool_frames_store.py`).
+
+Checked: backend tests for the picture checks, the store and the route; frontend tests including an axe pass; the recorded demo passes
+and its spec opens the pictures and checks they decode. Not checked: a person looking at a picture in the open filmstrip (the spec
+asserts it decodes, the recording ends before the click), contrast, 390 px layout, live Gemini runs.

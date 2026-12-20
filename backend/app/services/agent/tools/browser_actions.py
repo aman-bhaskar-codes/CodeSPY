@@ -8,7 +8,7 @@ from uuid import UUID
 import httpx
 from pydantic import Field, model_validator
 
-from app.contracts.agent_tools import AgentToolArgs, AgentToolResultV1
+from app.contracts.agent_tools import AgentToolArgs, AgentToolResultV1, ToolFrameV1
 from app.domain.scope import TenantContext
 from app.services.agent.tools.base import ToolContext, fail, succeed
 from app.services.agent.tools.exec_tools import ExecPlan, ExecTool
@@ -33,6 +33,21 @@ class BrowserAction(AgentToolArgs):
         if (self.action in {"fill", "filter"}) != (self.value is not None):
             raise ValueError("Only fill and filter take a value")
         return self
+
+
+def step_label(index: int, action: BrowserAction) -> str:
+    """A plain description of one step. The typed value is left out: it may be a secret."""
+    where = f"the {action.name} {action.role}" if action.name else ""
+    verbs = {
+        "click": f"Click {where}",
+        "fill": f"Type into {where}",
+        "filter": f"Choose an option in {where}",
+        "assert_visible": f"Check {where} is visible",
+        "assert_hidden": f"Check {where} is hidden",
+        "reload": "Reload the page",
+        "observe": "Read the page",
+    }
+    return f"{index + 1}. {verbs[action.action]}"[:160]
 
 
 class BrowserActionsArgs(AgentToolArgs):
@@ -105,6 +120,14 @@ class SessionBrowserActions(ExecTool):
             return fail(
                 "unavailable", "browser_actions_failed", "The isolated browser could not finish."
             )
+        frames = tuple(
+            ToolFrameV1(
+                index=frame["index"],
+                label=step_label(frame["index"], args.actions[frame["index"]]),
+                jpeg_base64=frame["jpeg"],
+            )
+            for frame in evidence.get("frames", ())
+        )
         page_text = evidence["text"]
         if self.live and evidence.get("apiResponses"):
             requests = "; ".join(
@@ -121,7 +144,11 @@ class SessionBrowserActions(ExecTool):
                 f"{action.action}{where}.",
             )
             return result.model_copy(
-                update={"status": "invalid", "error_code": "browser_check_failed"}
+                update={
+                    "status": "invalid",
+                    "error_code": "browser_check_failed",
+                    "frames": frames,
+                }
             )
         return succeed(
             page_text,
@@ -136,4 +163,4 @@ class SessionBrowserActions(ExecTool):
                 "blocked_requests": evidence["blocked"],
                 "page_errors": evidence["errors"],
             },
-        )
+        ).model_copy(update={"frames": frames})

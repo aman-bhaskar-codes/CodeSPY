@@ -456,11 +456,25 @@
       "path": "/api/v1/agent-sessions/{session_id}/stream"
     },
     {
+      "capability": "agent_command",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/agent-sessions/{session_id}/take-over"
+    },
+    {
       "capability": "agent_terminal",
       "method": "WS",
       "mutation": false,
       "mutation_guard": null,
       "path": "/api/v1/agent-sessions/{session_id}/terminal"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/agent-sessions/{session_id}/tool-calls/{call_id}/frames"
     },
     {
       "capability": "authenticated",
@@ -859,6 +873,27 @@
       "method": "GET",
       "mutation": false,
       "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/architecture-reports/{report_id}/blueprint"
+    },
+    {
+      "capability": "repo_read",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/architecture-reports/{report_id}/blueprint/verify-claim"
+    },
+    {
+      "capability": "repo_read",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/architecture-reports/{report_id}/blueprint/verify-quote"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
       "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/architecture-reports/{report_id}/graph"
     },
     {
@@ -951,6 +986,13 @@
       "mutation": false,
       "mutation_guard": null,
       "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/files/{file_id}"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/files/{file_id}/bytes"
     },
     {
       "capability": "repo_read",

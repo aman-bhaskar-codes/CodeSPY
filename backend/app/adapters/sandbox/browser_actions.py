@@ -58,7 +58,7 @@ class DockerBrowserActions:
                 "--env=HOME=/tmp",
                 "--",
                 self.image,
-                limit=128 * 1024,
+                limit=512 * 1024,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,
@@ -72,7 +72,7 @@ class DockerBrowserActions:
                 else:
                     output = await self._live(process, payload, uds)
                 await process.wait()
-            if process.returncode or len(output) > 64 * 1024:
+            if process.returncode or len(output) > 512 * 1024:
                 raise PreviewUnavailableError
             result = json.loads(output)
             expected = [action.action for action in actions]
@@ -95,6 +95,7 @@ class DockerBrowserActions:
                 or any(type(result.get(key)) is not int for key in ("blocked", "errors"))
             ):
                 raise PreviewUnavailableError
+            result["frames"] = _clean_frames(result.get("frames"), len(expected))
             return result
         except (TimeoutError, ValueError, OSError, httpx.HTTPError):
             raise PreviewUnavailableError from None
@@ -171,3 +172,28 @@ class DockerBrowserActions:
                 process.stdin.write(json.dumps(reply).encode() + b"\n")
                 await process.stdin.drain()
         raise PreviewUnavailableError
+
+
+MAX_FRAMES = 12
+MAX_FRAME_BYTES = 30_000
+
+
+def _clean_frames(raw: Any, actions: int) -> list[dict[str, Any]]:
+    """Keep well-formed small JPEGs tied to a real action; a bad picture is dropped."""
+    if not isinstance(raw, list):
+        return []
+    kept: list[dict[str, Any]] = []
+    for item in raw[:MAX_FRAMES]:
+        if not isinstance(item, dict):
+            continue
+        index, data = item.get("index"), item.get("jpeg")
+        if type(index) is not int or not 0 <= index < actions or not isinstance(data, str):
+            continue
+        try:
+            image = base64.b64decode(data, validate=True)
+        except ValueError:
+            continue
+        if len(image) > MAX_FRAME_BYTES or image[:3] != b"\xff\xd8\xff":
+            continue
+        kept.append({"index": index, "jpeg": data})
+    return kept

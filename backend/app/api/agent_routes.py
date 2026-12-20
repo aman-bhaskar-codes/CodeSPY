@@ -1,5 +1,6 @@
 """Agent session routes (AEP/1, section 5): create, read, state, paged events and the SSE stream."""
 
+import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 from uuid import UUID, uuid4
@@ -36,6 +37,7 @@ from app.services.agent.commands import AgentCommands
 from app.services.agent.event_log import AgentEventLog, Waiter, tail
 from app.services.agent.files import FileError, FileSaveConflict, WorkspaceFiles
 from app.services.agent.fs import WorkspaceFs
+from app.services.agent.journal import AgentJournal
 from app.services.agent.network import NetworkService
 from app.services.agent.processes import ProcessService
 from app.services.agent.sessions import AgentSessionService
@@ -77,6 +79,7 @@ def register_agent_routes(
     idempotency_key: Callable[[Request], str],
     poll_seconds: float = 2.0,
     commands: AgentCommands | None = None,
+    journal: AgentJournal | None = None,
     principal: Callable[[Request], Awaitable[UUID]] | None = None,
     origin: str | None = None,
     remote_targets: RemoteTargets | None = None,
@@ -123,6 +126,20 @@ def register_agent_routes(
     async def read_agent_state(request: Request, session_id: UUID) -> dict[str, Any]:
         ctx = await resource_context(request, agent_sessions, session_id)
         return (await service.state(ctx, session_id)).model_dump(mode="json")
+
+    @app.get("/api/v1/agent-sessions/{session_id}/tool-calls/{call_id}/frames")
+    async def read_tool_frames(request: Request, session_id: UUID, call_id: str) -> JSONResponse:
+        """The pictures kept from a browser check, for the session's owner."""
+        if journal is None or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", call_id):
+            raise HTTPException(404)
+        ctx = await resource_context(request, agent_sessions, session_id)
+        record = await journal.get(ctx.org_id, session_id, f"frames:{call_id}", "receipt")
+        if record is None:
+            raise HTTPException(404)
+        return JSONResponse(
+            content={"frames": record["frames"]},
+            headers={"Cache-Control": "private, no-store"},
+        )
 
     @app.get("/api/v1/agent-sessions/{session_id}/events")
     async def read_agent_events(

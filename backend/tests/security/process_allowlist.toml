@@ -27,6 +27,18 @@ what_runs = "sandbox container"
 executes_uploaded_code = true
 reason = "One `docker exec -i python3 git_credential_helper.py --serve` per dev container: the relay that carries Git credential requests to the host's broker over a pipe. The argument list is fixed; no user input."
 
+["app/adapters/sandbox/preview_browser.py"]
+allows = "process"
+what_runs = "sandbox container"
+executes_uploaded_code = true
+reason = "Renders a session's preview page in a short-lived Chromium container (no network, read-only root, no capabilities, bounded memory, CPU and processes) so a screenshot of what the workspace serves can be taken; the page's own script runs only there."
+
+["app/adapters/sandbox/browser_actions.py"]
+allows = "process"
+what_runs = "sandbox container"
+executes_uploaded_code = true
+reason = "Runs a short, validated list of accessible browser actions against the session's preview page in one throwaway Chromium container: no network (the preview API is reached over a unix socket the host proxies and bounds), read-only root, seccomp profile, no capabilities, bounded memory, CPU and processes. The argument list is fixed; the page and actions travel over stdin. It also returns small pictures of each step, validated on the host before use."
+
 ["app/adapters/sandbox/exec_bridge.py"]
 allows = "process"
 what_runs = "sandbox container"
