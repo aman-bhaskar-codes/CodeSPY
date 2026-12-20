@@ -43,7 +43,9 @@ def stage(target: Path) -> str:
     for source in sorted((ROOT / "backend/app").rglob("*.py")):
         if "__pycache__" in source.parts:
             continue
-        put(source, "backend/app/" + source.relative_to(ROOT / "backend/app").as_posix())
+        put(
+            source, "backend/app/" + source.relative_to(ROOT / "backend/app").as_posix()
+        )
     return digest.hexdigest()
 
 
@@ -55,7 +57,9 @@ def main() -> None:
         raise ValueError("new owned image output required")
     args.image_out.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     (ROOT / "work").mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="scanner-build-", dir=ROOT / "work") as directory:
+    with tempfile.TemporaryDirectory(
+        prefix="scanner-build-", dir=ROOT / "work"
+    ) as directory:
         context = Path(directory)
         source_hash = stage(context)
         # The Dockerfile paths are relative to the context root, which mirrors the repository.
@@ -77,7 +81,11 @@ def main() -> None:
             cwd=ROOT,
         )
     args.image_out.chmod(0o600)
-    print(json.dumps({"image_id": args.image_out.read_text().strip(), "source_hash": source_hash}))
+    print(
+        json.dumps(
+            {"image_id": args.image_out.read_text().strip(), "source_hash": source_hash}
+        )
+    )
 
 
 if __name__ == "__main__":
