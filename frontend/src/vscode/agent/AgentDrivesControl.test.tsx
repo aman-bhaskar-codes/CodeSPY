@@ -57,4 +57,27 @@ describe("AgentDrivesControl", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("between turns");
     expect(screen.getByRole("switch")).not.toBeChecked();
   });
+
+  it("Stop keeps trying while the turn ends, then turns the switch off", async () => {
+    const { commands, onChange } = setup(true);
+    commands.setTakeOver
+      .mockRejectedValueOnce(new Error("turn running"))
+      .mockRejectedValueOnce(new Error("turn running"))
+      .mockResolvedValue(undefined);
+    await userEvent.click(await screen.findByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(false), {
+      timeout: 4000,
+    });
+    expect(commands.setTakeOver).toHaveBeenCalledTimes(3);
+  });
+
+  it("Stop says so when the switch will not go off", async () => {
+    const { commands } = setup(true);
+    commands.setTakeOver.mockRejectedValue(new Error("turn running"));
+    await userEvent.click(await screen.findByRole("button", { name: "Stop" }));
+    expect(
+      await screen.findByRole("alert", {}, { timeout: 6000 }),
+    ).toHaveTextContent("still on");
+    expect(screen.getByRole("switch")).toBeChecked();
+  }, 10000);
 });

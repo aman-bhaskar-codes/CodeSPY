@@ -67,15 +67,24 @@ export function AgentDrivesControl({
     } catch {
       setProblem("Stop did not go through. Try again.");
     }
-    try {
-      await commands.setTakeOver(sessionId, false);
+    // The switch can change only between turns, and the turn takes a moment to end after a stop:
+    // try again briefly, and say so if it will not go off.
+    let off = false;
+    for (let attempt = 0; attempt < 8 && !off; attempt++) {
+      try {
+        await commands.setTakeOver(sessionId, false);
+        off = true;
+      } catch {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      }
+    }
+    if (off) {
       setEnabled(false);
       onChange(false);
-    } catch {
-      // The turn may still be ending; the person can turn it off again afterwards.
-    } finally {
-      setBusy(false);
+    } else {
+      setProblem("Stopped, but Agent drives is still on. Turn it off below.");
     }
+    setBusy(false);
   };
 
   return (

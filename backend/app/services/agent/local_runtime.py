@@ -126,9 +126,10 @@ class DemoAgentModel:
                 planned = planned or any(c.name == "propose_plan" for c in message.tool_calls)
         last = messages[-1].text if messages[-1].role == "tool" else ""
         tool_names = {tool.name for tool in request.tools}
+        shows = "workbench_action" in tool_names  # the person handed the session over
         if "propose_plan" not in tool_names and "apply_patch" not in tool_names:
             if since == 0:
-                text, calls = self._decide(tag, 0, last)
+                text, calls = self._decide(tag, 0, last, shows)
             else:
                 text, calls = (
                     f"The expiry and age checks are in `{AUTH_FILE}`. "
@@ -142,7 +143,7 @@ class DemoAgentModel:
             text, calls = "Understood. I will not act on that plan.", []
         else:
             # An approved plan is one extra step before the usual script resumes.
-            text, calls = self._decide(tag, since - (1 if planned else 0), last)
+            text, calls = self._decide(tag, since - (1 if planned else 0), last, shows)
         for start in range(0, len(text), 30):
             yield TextDelta(text[start : start + 30])
             await asyncio.sleep(0.02)
@@ -170,14 +171,22 @@ class DemoAgentModel:
         )
 
     @staticmethod
-    def _decide(tag: str, since: int, last: str) -> tuple[str, list[ToolCallRequested]]:
+    def _decide(
+        tag: str, since: int, last: str, shows: bool = False
+    ) -> tuple[str, list[ToolCallRequested]]:
         refused = last.startswith(("[denied]", "[invalid]"))
         if since == 0:
+            show = (
+                [_call(f"{tag}w", "workbench_action", action="open_file", path=AUTH_FILE)]
+                if shows
+                else []
+            )
             return (
                 "I'll read the failing test and the code it covers.",
                 [
                     _call(f"{tag}a", "read_file", path=TEST_FILE),
                     _call(f"{tag}b", "read_file", path=AUTH_FILE),
+                    *show,
                 ],
             )
         if since == 1:
@@ -200,7 +209,8 @@ class DemoAgentModel:
         if since == 2:
             if refused:
                 return "Understood. I changed nothing.", []
-            return "Running the tests now.", [_call(f"{tag}t", "run_tests")]
+            show = [_call(f"{tag}v", "workbench_action", action="show_terminal")] if shows else []
+            return "Running the tests now.", [*show, _call(f"{tag}t", "run_tests")]
         failing = re.search(r"\b[1-9]\d* failed", last) is not None
         if since == 3:
             if refused:
