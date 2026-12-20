@@ -110,8 +110,16 @@ export interface BridgeOptions {
   onError?: (error: unknown) => void;
 }
 
+/** A tool call as the session store holds it. */
+export interface ToolCallRef {
+  id: string;
+  tool: string;
+  argsPreview: string;
+}
+
 export interface WorkbenchBridge {
   handle(event: AgentEvent): Promise<boolean>;
+  handleCall(call: ToolCallRef): Promise<boolean>;
   /** Forget which calls were seen (a new session). */
   reset(): void;
 }
@@ -129,17 +137,29 @@ export function createWorkbenchBridge(options: BridgeOptions): WorkbenchBridge {
     },
     async handle(event) {
       if (event.type !== "tool.call.proposed") return false;
-      const payload = event.payload as {
+      const p = event.payload as {
         tool?: unknown;
         tool_call_id?: unknown;
-        args_preview?: string;
+        args_preview?: unknown;
       };
-      if (payload.tool !== TOOL || typeof payload.tool_call_id !== "string")
+      if (
+        typeof p.tool !== "string" ||
+        typeof p.tool_call_id !== "string" ||
+        typeof p.args_preview !== "string"
+      )
         return false;
-      if (seen.has(payload.tool_call_id)) return false;
-      seen.add(payload.tool_call_id); // seen even when off: a replayed event must not move the screen later
+      return this.handleCall({
+        id: p.tool_call_id,
+        tool: p.tool,
+        argsPreview: p.args_preview,
+      });
+    },
+    async handleCall(call) {
+      if (call.tool !== TOOL) return false;
+      if (seen.has(call.id)) return false;
+      seen.add(call.id); // seen even when off: a replayed call must not move the screen later
       if (!options.enabled()) return false;
-      const action = parseWorkbenchAction(payload.args_preview);
+      const action = parseWorkbenchAction(call.argsPreview);
       if (!action) return false;
       const t = now();
       while (stamps.length > 0 && t - stamps[0] > windowMs) stamps.shift();

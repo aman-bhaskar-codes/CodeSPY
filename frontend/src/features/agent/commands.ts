@@ -91,6 +91,12 @@ export async function listAgentSessions(
 
 const path = (sessionId: string) => `/agent-sessions/${sessionId}`;
 
+/** Whether Agent drives is on for a session, as the server holds it. */
+export async function readTakeOver(sessionId: string): Promise<boolean> {
+  const session = await request<{ take_over?: boolean }>(path(sessionId));
+  return session.take_over === true;
+}
+
 const SESSION_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
