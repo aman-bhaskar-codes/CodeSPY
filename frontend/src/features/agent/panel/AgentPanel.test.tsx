@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import axe from "axe-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../../api/client";
 import type { AgentCommands } from "../commands";
@@ -116,6 +117,11 @@ describe("the agent panel", () => {
     expect(box).toHaveValue("again");
   });
 
+  it("labels the budget as an estimate", () => {
+    mount(at("done"));
+    expect(screen.getByText(/\(estimate\)/)).toBeInTheDocument();
+  });
+
   it("shows the patch approval with a review button and no command buttons", async () => {
     const user = userEvent.setup();
     const { onReview, cmds } = mount(at("patch"));
@@ -158,6 +164,14 @@ describe("the agent panel", () => {
       scope: "session_rule",
       rule: "run_tests *",
     });
+  });
+
+  it("has no accessibility violations while an approval waits (structure and names; contrast is checked in the browser)", async () => {
+    mount(at("tests"));
+    const result = await axe.run(document.body, {
+      rules: { "color-contrast": { enabled: false } },
+    });
+    expect(result.violations.map((v) => v.id)).toEqual([]);
   });
 
   it("shows tool output on request, test counts and the failing test", async () => {

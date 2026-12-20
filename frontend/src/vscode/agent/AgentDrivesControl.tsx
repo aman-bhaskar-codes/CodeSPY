@@ -93,10 +93,14 @@ export function AgentDrivesControl({
       aria-label="Agent drives"
       style={{
         display: "flex",
+        flexWrap: "wrap",
         alignItems: "center",
         gap: 8,
         padding: "6px 12px",
         borderBottom: "1px solid var(--vscode-panel-border, #444)",
+        borderLeft: enabled
+          ? "4px solid var(--cs-warning, #d29922)"
+          : "4px solid transparent",
       }}
     >
       <label style={{ display: "flex", alignItems: "center", gap: 6 }}>

@@ -1,3 +1,4 @@
+import { ruleLabel, summariseBrowserCheck } from "./describe";
 import { useState } from "react";
 import { MarkdownView } from "../../../ui/MarkdownView";
 import { Button } from "../../../ui/Button";
@@ -31,7 +32,7 @@ export function MessageItem({
   if (message.role === "user")
     return (
       <article className={styles.user} aria-label="You said">
-        <p>{message.text}</p>
+        <UserText text={message.text} />
       </article>
     );
   const claims = message.claimIds
@@ -167,9 +168,18 @@ export function ToolCard({ tool }: { tool: ToolView }) {
       {tool.source && (
         <p className={styles.muted}>{TOOL_SOURCES[tool.source]}</p>
       )}
-      {tool.argsPreview && (
-        <code className={styles.args}>{tool.argsPreview}</code>
-      )}
+      {tool.argsPreview &&
+        (summariseBrowserCheck(tool.argsPreview) ? (
+          <ol className={styles.steps} aria-label="Browser check steps">
+            {summariseBrowserCheck(tool.argsPreview)!.steps.map(
+              (line, index) => (
+                <li key={index}>{line}</li>
+              ),
+            )}
+          </ol>
+        ) : (
+          <code className={styles.args}>{tool.argsPreview}</code>
+        ))}
       {tool.summary && <p className={styles.muted}>{tool.summary}</p>}
       {tool.evidence.some(
         ({ provenance }) => provenance?.kind === "source_range",
@@ -345,9 +355,7 @@ export function ApprovalCard({
           {diff.files.length === 1 ? "file" : "files"} before they are applied.
         </p>
       ) : (
-        <p>
-          Run <code>{tool?.argsPreview ?? approval.ref}</code>?
-        </p>
+        <ApprovalWhat preview={tool?.argsPreview} fallback={approval.ref} />
       )}
       {approval.reason && <p className={styles.muted}>{approval.reason}</p>}
       <div className={styles.actions}>
@@ -390,7 +398,11 @@ export function ApprovalCard({
             <Button
               pending={busy === "always"}
               disabled={busy !== null}
-              title={rule ? `Always allow ${rule} in this session` : undefined}
+              title={
+                rule
+                  ? `Always allow ${ruleLabel(rule)} in this session (rule: ${rule})`
+                  : undefined
+              }
               onClick={() =>
                 answer("always", () =>
                   commands.answerApproval(sessionId, approval.id, {
@@ -422,7 +434,8 @@ export function ApprovalCard({
       </div>
       {rule && (
         <p className={styles.muted}>
-          Always allow applies the rule <code>{rule}</code> for this session.
+          Always allow stops asking about <strong>{ruleLabel(rule)}</strong> for
+          the rest of this session.
         </p>
       )}
       {failed && <InlineNotice tone="danger">{failed}</InlineNotice>}
@@ -597,6 +610,53 @@ function approvalLabel(approval: ApprovalView, view: AgentViewModel): string {
 }
 
 /** The answers the agent is waiting for, in one place with a jump to each. */
+const LONG_MESSAGE = 320;
+
+/** A long request shows its first lines with a control to read the rest, so it does not push the work out of view. */
+function UserText({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  if (text.length <= LONG_MESSAGE) return <p>{text}</p>;
+  return (
+    <>
+      <p>{open ? text : `${text.slice(0, LONG_MESSAGE).trimEnd()}…`}</p>
+      <button
+        type="button"
+        className={styles.linkButton}
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        {open ? "Show less" : "Show more"}
+      </button>
+    </>
+  );
+}
+
+function ApprovalWhat({
+  preview,
+  fallback,
+}: {
+  preview: string | undefined;
+  fallback: string;
+}) {
+  const summary = summariseBrowserCheck(preview);
+  if (!summary)
+    return (
+      <p>
+        Run <code>{preview ?? fallback}</code>?
+      </p>
+    );
+  return (
+    <div>
+      <p>{summary.title}?</p>
+      <ol>
+        {summary.steps.map((line, index) => (
+          <li key={index}>{line}</li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 export function ApprovalQueue({
   view,
   pending,

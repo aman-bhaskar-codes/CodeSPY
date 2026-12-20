@@ -118,6 +118,7 @@ OutcomeKind = Literal[
     "finished", "parked", "interrupted", "cancelled", "limit", "failed", "busy", "lease_lost"
 ]
 DELTA_MAX_CHARS = 4096
+EXEC_GUARD_MARGIN_SECONDS = 5
 UNKNOWN_TEXT = (
     "The run was interrupted while this command was running, so it is not known whether it finished "
     "or what it changed. It was not run again. Check the workspace before relying on it."
@@ -1293,7 +1294,12 @@ class SessionRunner:
         try:
             result = await self._while_active(
                 run,
-                guarded(call.name, lambda: tool.run_plan(streaming, plan)),
+                # the sandbox enforces the plan's own limit; this guard is a backstop just beyond it
+                guarded(
+                    call.name,
+                    lambda: tool.run_plan(streaming, plan),
+                    max(tool.timeout_seconds, plan.timeout_s + EXEC_GUARD_MARGIN_SECONDS),
+                ),
                 interruptible=isinstance(tool, SessionBrowserActions),
             )
         except _ActiveStop:

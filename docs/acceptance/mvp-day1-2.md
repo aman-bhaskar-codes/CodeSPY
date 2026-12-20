@@ -67,3 +67,17 @@ suites: 1001 passed, 162 skipped.
 
 Not done or not verified: the agent's proposed message is not wired into the commit box (the review skill only reports it in chat);
 push was not run (needs a disposable remote and the credential relay); only the replay path ran, not live Gemini.
+
+## Day 3: panel foundations (agent UI, phase A)
+
+Browser checks read as a numbered list of steps in the approval and in the tool card; "Always allow" names what it covers; the cost line
+says (estimate); a long first message collapses behind Show more; the Agent drives row is a banner with a warning edge when on. vitest 516
+passed (85 files), including an axe pass over the approval state (structure and names; contrast is not checked in jsdom). Recorded demo
+shows the list and the estimate label.
+
+A real defect found on the way: the runner's backstop cut every command at 20 seconds whatever its own plan allowed (browser checks 40 s,
+`run_tests` up to 600 s). It now follows the plan's limit plus 5 s (`test_exec_guard.py`, fails without the fix). This also explains the
+demo's occasional "took too long" on the second browser check.
+
+Not done in phase A: turn grouping, the port notification covering the composer during an approval, hiding `tasks.db`, the status-bar
+warning count (punch list items 5, 7, 8), contrast and 390 px axe checks in a browser.

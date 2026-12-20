@@ -161,7 +161,7 @@ export function AgentPanel({
               value={view.limits.cost_micros_settled}
             />{" "}
             {money(view.limits.cost_micros_settled)} of{" "}
-            {money(view.limits.cost_micros_limit)}
+            {money(view.limits.cost_micros_limit)} (estimate)
           </p>
         )}
       </header>
