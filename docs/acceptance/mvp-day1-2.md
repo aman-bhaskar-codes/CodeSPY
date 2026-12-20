@@ -189,3 +189,11 @@ page; the server checks both against the file), patches, and proves the fix with
 citations appear under the final answer as verified, none contradicted, and that the status bar ends on "No Problems". It passed in 1.2 minutes
 (`CODESPY_DEMO_CITES=1` is set in replay mode only, so live runs are not held to the scripted citations). `--record` writes the video to
 `work/demo-browser-repair-results/*/video.webm` (git-ignored).
+
+### Minimal website, asked in one sentence (live model)
+
+`scripts/demo_browser_repair.py --live --website [--record]` runs `new-project-website.spec.ts`: a New Project, Agent drives on, Build and preview on,
+and one prompt asking for a minimal website (heading, paragraph, a button that shows a message). The agent writes `public/index.html`, launches the
+preview and clicks the button in a browser check by itself; the test only watches, then checks that no approval was needed, the file has the heading,
+and the preview shows the message after a click. Live mode only (the recorded turns do not build a website). **Not run yet**: it needs the owner's
+billing-disabled Gemini key; the spec is type-checked and lists, but has never run against a model.

@@ -560,6 +560,11 @@ def main() -> int:
         help="the Agent drives variant on a New Project",
     )
     parser.add_argument(
+        "--website",
+        action="store_true",
+        help="live only: New Project, one sentence asks for a minimal website, the agent builds, runs and tests it",
+    )
+    parser.add_argument(
         "--commit",
         action="store_true",
         help="the person commits the agent's work from Source Control",
@@ -583,6 +588,10 @@ def main() -> int:
         or not os.environ.get("GEMINI_API_KEY")
     ):
         raise SystemExit("Live mode needs CODESPY_LIVE_GEMINI=1 and GEMINI_API_KEY.")
+    if args.website and not args.live:
+        raise SystemExit(
+            "--website needs --live: the recorded turns do not build a website."
+        )
     return run_stack(args)
 
 
@@ -699,7 +708,9 @@ def run_stack(args) -> int:
                 SNAPSHOT=found["CODESPY_E2E_SNAPSHOT"],
             )
             spec = (
-                "commit-from-scm.spec.ts"
+                "new-project-website.spec.ts"
+                if args.website
+                else "commit-from-scm.spec.ts"
                 if args.commit
                 else "new-project-takeover.spec.ts"
                 if args.drives
