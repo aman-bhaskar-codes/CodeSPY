@@ -58,3 +58,24 @@ async def test_a_runaway_turn_stops_at_the_step_ceiling_and_says_so(factory, tmp
     assert "turn_step_ceiling" in error_codes(await world.events())
     assert await world.status() == "idle"
     assert len(world.model.requests) == 12
+
+
+async def test_research_tools_exist_only_for_a_driving_session_with_search_configured(
+    factory, tmp_path
+):
+    async def search(query):
+        return []
+
+    for driving, configured, expected in [
+        (True, True, True),
+        (True, False, False),
+        (False, True, False),
+    ]:
+        world = await build_world(factory, tmp_path, [ScriptedTurn(text="ok")], mode="act")
+        if configured:
+            world.deps.research_search = search
+        if driving:
+            await drive(world)
+        await world.say("Look something up")
+        offered = {t.name for t in world.model.requests[0].tools}
+        assert ({"web_search", "web_fetch"} <= offered) is expected

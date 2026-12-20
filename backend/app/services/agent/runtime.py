@@ -47,6 +47,7 @@ from app.services.agent.tools.ports import BaseFilesPort
 from app.services.agent.workflow_shadow import WorkflowClassifier
 from app.services.binary_agent_port import BoundBinaryFacts
 from app.services.knowledge_graph.agent_port import BoundGraph
+from app.services.research.search import SearxSearch
 from app.services.usage import UsageRecorder
 from app.services.workspace.service import WorkspaceService
 from app.workers.agent_worker import AgentWorker
@@ -86,6 +87,8 @@ class AgentRuntimeSettings:
     durable_wakeups: bool = False
     ollama_model: str = ""
     local_workflow_routing: bool = False
+    #: The product's SearXNG (``AGENT_SEARXNG_URL``); with it, Agent drives sessions can research.
+    searxng_url: str = ""
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "AgentRuntimeSettings":
@@ -190,6 +193,7 @@ class AgentRuntimeSettings:
             durable_wakeups=durable_wakeups,
             ollama_model=ollama_model,
             local_workflow_routing=workflow_routing == "local",
+            searxng_url=env.get("AGENT_SEARXNG_URL", "").strip(),
             vscode_server_dir=Path(server_dir) if server_dir else None,
             vscode_server_command=tuple(
                 env.get(
@@ -321,6 +325,8 @@ def build_agent_runtime(
             settings.browser_actions_image, settings.browser_actions_seccomp
         )
         deps.preview_target = sandbox.port_target
+    if settings.searxng_url:
+        deps.research_search = SearxSearch(settings.searxng_url).search
     runner = SessionRunner(deps)
     scheduler = None if settings.durable_wakeups else LocalScheduler(runner)
     commands = AgentCommands(
