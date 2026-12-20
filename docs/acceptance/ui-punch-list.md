@@ -2,14 +2,14 @@
 
 Taken from a recorded replay of the browser-repair demo (1280x900, headless Chrome, scripted model,
 frames 8 seconds apart). The frames are kept locally under `work/ui-shots/` (not committed).
-Ranked by how much each hurts the demo. Nothing here is fixed yet.
+Ranked by how much each hurts the demo. Items 1 and 2 are fixed (the Agent view's two parts were laid side by side; they now stack in one full-width column; confirmed in a second recording). The rest are open.
 
-1. **The Agent column is too narrow and clips its own content.** At 1280 px the panel is about 290 px
+1. **Fixed. The Agent column is too narrow and clips its own content.** At 1280 px the panel is about 290 px
    wide: the header buttons ("Files", "Preview ports") are cut off, the approval card's code and the
    "Always allow" button are cut off, and the message box is truncated on the right. The approval is
    the moment the owner must read, so it must not clip. Fix: let the column take at least 380 px, wrap
    code with `overflow-wrap: anywhere`, and let the button row wrap.
-2. **"Agent drives" sits in its own left strip.** The switch and its label are squeezed into a narrow
+2. **Fixed. "Agent drives" sits in its own left strip.** The switch and its label are squeezed into a narrow
    column beside the panel, so it reads as a different control from the agent. Move it into the panel
    header next to Plan/Act.
 3. **The prompt fills the panel before the first reply.** The long `/build-full-stack` text pushes the

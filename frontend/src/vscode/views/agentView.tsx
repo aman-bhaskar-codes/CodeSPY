@@ -170,7 +170,16 @@ function ConnectedAgent({ sessionId }: { sessionId: string }) {
       </p>
     );
   return (
-    <>
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        width: "100%",
+        height: "100%",
+        minWidth: 0,
+        overflow: "hidden",
+      }}
+    >
       {commands ? (
         <AgentDrivesControl
           sessionId={sessionId}
@@ -222,7 +231,7 @@ function ConnectedAgent({ sessionId }: { sessionId: string }) {
           />
         </OpenSourceContext.Provider>
       ) : null}
-    </>
+    </div>
   );
 }
 
