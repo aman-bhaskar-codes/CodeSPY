@@ -129,3 +129,14 @@ Explorer by default (item 7). Item 8 (warning count in the status bar) was not l
 Checked: vitest (rows, sections, inline answers, axe), backend journey tests on PostgreSQL, and the connected Agent Sessions spec on the
 real stack. Not checked: answering a waiting session inline on the real stack (covered by unit tests only), a push notification when the
 tab is in the background, limits on parallel sessions, contrast, 390 px.
+
+## Day 3: reverse-engineering demo step
+
+`scripts/demo_reverse_engineer.py` replays, offline, the path from a published Blueprint to an edit: on a throwaway stack, Chrome opens
+Structure, selects the cited claim "pyproject.toml declares ...", starts Improve in Plan mode, approves the plan, reviews and applies the
+edit. The scripted model asserts it received the claim's source digest, so the citation reaches the agent. It passed (one Chrome test,
+about 15 s). The script was an untracked fixture that had gone stale (the remote-targets hook gained a second argument); it is now in the
+repository.
+
+Not covered: the Reverse engineer button itself (the script publishes the Blueprint without a model), a live model reading a real
+repository, and joining this step to the browser-repair demo into one recording.
