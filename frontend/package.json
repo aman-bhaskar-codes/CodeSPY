@@ -155,11 +155,28 @@
     "ttf2woff": "3.0.0",
     "typescript": "5.9.3",
     "typescript-eslint": "8.71.2",
-    "vite": "8.3.4",
+    "vite": "8.3.7",
     "vitest": "5.0.5"
   },
   "overrides": {
     "dompurify": "$dompurify",
-    "js-yaml": "^4.3.2"
+    "js-yaml": "^4.3.2",
+    "cross-spawn": "^7.1.1",
+    "@xmldom/xmldom": "^0.8.15",
+    "katex": "^0.18.2",
+    "@electron/asar": {
+      "glob": "^14.0.6",
+      "minimatch": "^11.0.8"
+    },
+    "svgicons2svgfont": {
+      "glob": "^14.0.6",
+      "minimatch": "^11.0.8"
+    },
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "^11.0.8"
+    },
+    "@hey-api/shared": {
+      "semver": "^7.8.6"
+    }
   }
 }
