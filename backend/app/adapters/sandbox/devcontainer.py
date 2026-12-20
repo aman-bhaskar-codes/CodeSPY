@@ -301,10 +301,12 @@ class DevContainerSandbox(DockerSandbox):
         )  # fmt: skip
         return code, (out + err).decode(errors="replace").rstrip()
 
-    async def _set_identity(self, container: str) -> None:
+    async def _set_identity(self, container: str, spec: SandboxSpecV1 | None = None) -> None:
         """Give the repository a default author so a first commit works. It is repository-local: the person's own
         ``git config`` (or the GitHub identity of a later phase) overrides it, and it is never a credential."""
-        for key, value in (("user.name", GIT_DEFAULT_NAME), ("user.email", GIT_DEFAULT_EMAIL)):
+        name = (spec.git_author_name if spec else None) or GIT_DEFAULT_NAME
+        email = (spec.git_author_email if spec else None) or GIT_DEFAULT_EMAIL
+        for key, value in (("user.name", name), ("user.email", email)):
             code, message = await self._git_run(container, "config", key, value)
             if code != 0:
                 raise SandboxStateError(f"git config {key} failed: {message[:200]}")
@@ -333,7 +335,7 @@ class DevContainerSandbox(DockerSandbox):
                 if code != 0:
                     raise SandboxStateError(f"git {step[0]} failed: {message[:200]}")
             await self._git_run(container, "config", "core.hooksPath", "/dev/null")
-            await self._set_identity(container)
+            await self._set_identity(container, sbx.spec)
             return
         assert source.local_path is not None
         staging = sbx.tree.root / ".codespy-clone-src"
@@ -362,7 +364,7 @@ class DevContainerSandbox(DockerSandbox):
             if code != 0:
                 raise SandboxStateError(f"git {step[0]} failed: {message[:200]}")
         await self._git_run(container, "config", "core.hooksPath", "/dev/null")
-        await self._set_identity(container)
+        await self._set_identity(container, sbx.spec)
         # The snapshot's files must be the commit's files. Files the snapshot left out (admission skips some) are put back from the commit so
         # the repository is whole; a snapshot file that differs from the commit, or is not in it, means the evidence and the repository disagree.
         code, status = await self._git_run(

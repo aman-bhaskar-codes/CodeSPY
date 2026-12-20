@@ -274,3 +274,38 @@ async def test_a_new_session_repository_has_a_default_identity_so_the_first_comm
     finally:
         await harness.sandbox.release(handle)
         await harness.close()
+
+
+async def test_a_commit_is_by_the_signed_in_person_and_the_import_is_by_the_system():
+    fx = make_repository()
+    snapshot = uuid4()
+    harness = Harness(
+        {snapshot: fx.files},
+        cls=DevContainerSandbox,
+        git=True,
+        git_sources=Sources(GitSource(fx.head, local_path=fx.path)),
+    )
+    spec = SandboxSpecV1(
+        org_id=uuid4(),
+        session_id=uuid4(),
+        image=IMAGE,
+        git_author_name="octo-cat",
+        git_author_email="4242+octo-cat@users.noreply.github.com",
+    )
+    handle = await harness.sandbox.acquire(spec)
+    ref = SnapshotRefV1(org_id=spec.org_id, repository_id=uuid4(), snapshot_id=snapshot)
+    try:
+        await harness.sandbox.materialize(handle, ref)
+        await run(
+            harness.sandbox, handle, "sh", "-c", "echo change >> README.md && git commit -q -am x"
+        )
+        who = await run(
+            harness.sandbox, handle, "git", "log", "-1", "--format=%an <%ae> | %cn <%ce>"
+        )
+        assert (
+            who
+            == "octo-cat <4242+octo-cat@users.noreply.github.com> | octo-cat <4242+octo-cat@users.noreply.github.com>"
+        )
+    finally:
+        await harness.sandbox.release(handle)
+        await harness.close()

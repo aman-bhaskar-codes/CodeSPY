@@ -337,6 +337,7 @@ def serve(argv: list[str], replay: bool) -> None:
             Path(os.environ["CODESPY_DEMO_ROOT"]) / "sandbox",
             snapshots,
             image=IMAGE,
+            git=True,
             marker=os.environ["CODESPY_DEMO_MARKER"],
             server_dir=ROOT / "work/reh-built-dir",
             server_command=(
@@ -445,6 +446,64 @@ def admission_image() -> str:
     return text if text.startswith("sha256:") else json.loads(text)["image_id"]
 
 
+def check_commit(output: str, marker: str) -> int:
+    """The session's repository holds the person's commit: their name, not the agent's or a placeholder."""
+    session = next(
+        (
+            line.split("=", 1)[1].strip()
+            for line in output.splitlines()
+            if "COMMITTED_SESSION=" in line
+        ),
+        "",
+    )
+    ids = subprocess.check_output(
+        ["docker", "ps", "-q", "--filter", f"label=codespy.sandbox.marker={marker}"],
+        text=True,
+    ).split()
+    for container in ids:
+        info = subprocess.run(
+            [
+                "docker",
+                "inspect",
+                "--format",
+                '{{index .Config.Labels "codespy.sandbox.session"}}',
+                container,
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout.strip()
+        if session and info != session:
+            continue
+        log = subprocess.run(
+            [
+                "docker",
+                "exec",
+                "--workdir",
+                "/workspace",
+                container,
+                "git",
+                "log",
+                "-2",
+                "--format=%an <%ae> | %s",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout
+        print("git log in the session container:\n" + log)
+        lines = log.strip().splitlines()
+        ok = len(lines) == 2 and lines[0].endswith("| Add the task tracker server")
+        ok = (
+            ok
+            and lines[0].startswith("CodeSPY <") is False
+            and lines[1].startswith("CodeSPY <")
+        )
+        return 0 if ok else 1
+    print("no session container found")
+    return 1
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
@@ -462,6 +521,11 @@ def main() -> int:
         "--drives",
         action="store_true",
         help="the Agent drives variant on a New Project",
+    )
+    parser.add_argument(
+        "--commit",
+        action="store_true",
+        help="the person commits the agent's work from Source Control",
     )
     parser.add_argument(
         "--record", action="store_true", help="keep a video of the browser"
@@ -596,7 +660,14 @@ def run_stack(args) -> int:
                 REPOSITORY=found["CODESPY_E2E_REPOSITORY"],
                 SNAPSHOT=found["CODESPY_E2E_SNAPSHOT"],
             )
-            return subprocess.run(
+            spec = (
+                "commit-from-scm.spec.ts"
+                if args.commit
+                else "new-project-takeover.spec.ts"
+                if args.drives
+                else "browser-repair-gemini.spec.ts"
+            )
+            result = subprocess.run(
                 [
                     "node",
                     "node_modules/@playwright/test/cli.js",
@@ -605,14 +676,19 @@ def run_stack(args) -> int:
                     "playwright.vscode.connected.config.ts",
                     "--output",
                     str(work / "demo-browser-repair-results"),
-                    "new-project-takeover.spec.ts"
-                    if args.drives
-                    else "browser-repair-gemini.spec.ts",
+                    spec,
                 ],
                 check=False,
                 cwd=ROOT / "frontend",
                 env=env,
-            ).returncode
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
+            print(result.stdout)
+            if result.returncode == 0 and args.commit:
+                return check_commit(result.stdout, marker)
+            return result.returncode
         finally:
             for p in processes:
                 p.terminate()

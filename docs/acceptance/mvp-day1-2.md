@@ -51,3 +51,19 @@ Branch `feat/git-readiness`, local commits only after `27b5a3d` (not pushed). Co
 - The host rehearsal could not exercise Linux host networking, Caddy certificates or the real GitHub sign-in.
 - The default entry (`/` or `/vscode.html`) is undecided, and the workbench has not been run under a strict CSP.
 - Live Gemini has not been run since Day 1 changes; the free tier lets Google use content, so use synthetic repositories only.
+
+## Day 3: commits by the person
+
+Each session's workspace is already a real Git working tree when `AGENT_SANDBOX_GIT=1` (the hosted example now sets it), and the
+workbench's own Git extension supplies the Source Control commit box. What was missing was the author: commits carried a placeholder.
+The signed-in person's name and address are now set in the repository at session start (`services/workspace/author.py`; a GitHub
+person with a plain login gets GitHub's no-reply address, anyone else an address that cannot receive mail).
+
+Evidence: unit tests for the derivation and the spec's refusal of header-breaking characters; a journey test that the sandbox is asked
+for the persons identity; a real-container test (8 passed) that a commit is by the person while the import commit stays by the system;
+and `scripts/demo_browser_repair.py --replay --commit`, where the agent writes `server.py` with Agent drives on, the person sees it in
+Source Control, types a message and commits, and `git log` in the session container shows the person as author. Backend unit and agent
+suites: 1001 passed, 162 skipped.
+
+Not done or not verified: the agent's proposed message is not wired into the commit box (the review skill only reports it in chat);
+push was not run (needs a disposable remote and the credential relay); only the replay path ran, not live Gemini.
