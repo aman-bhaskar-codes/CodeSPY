@@ -459,6 +459,11 @@ def main() -> int:
         help="Gemini (needs CODESPY_LIVE_GEMINI=1 and a key)",
     )
     parser.add_argument(
+        "--drives",
+        action="store_true",
+        help="the Agent drives variant on a New Project",
+    )
+    parser.add_argument(
         "--record", action="store_true", help="keep a video of the browser"
     )
     parser.add_argument("--serve", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
@@ -600,7 +605,9 @@ def run_stack(args) -> int:
                     "playwright.vscode.connected.config.ts",
                     "--output",
                     str(work / "demo-browser-repair-results"),
-                    "browser-repair-gemini.spec.ts",
+                    "new-project-takeover.spec.ts"
+                    if args.drives
+                    else "browser-repair-gemini.spec.ts",
                 ],
                 check=False,
                 cwd=ROOT / "frontend",
