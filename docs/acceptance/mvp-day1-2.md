@@ -81,3 +81,14 @@ demo's occasional "took too long" on the second browser check.
 
 Not done in phase A: turn grouping, the port notification covering the composer during an approval, hiding `tasks.db`, the status-bar
 warning count (punch list items 5, 7, 8), contrast and 390 px axe checks in a browser.
+
+## Day 3: artifacts (agent UI, phase B)
+
+Worked out from the session's own events, nothing stored: a Task list above the conversation (the agent's plan steps when it wrote one,
+otherwise what it did this turn, in words, with failed steps and failing tests marked, counted "N of M done", folds away); a Walkthrough at
+the end of a turn (files changed, tests, browser checks, how often it asked, and what is still open); step comments on a plan approval
+(rejecting sends them back to the agent as one message). vitest passed in full; axe over both cards (structure and names).
+Recorded demo shows the Task list moving through six steps, including the failing check before the fix, and the Walkthrough at the end (2 files, 2 browser checks with 1 passed, asked 6 times, nothing open).
+
+Not done: a stored plan document the agent can revise in place, diff links in the walkthrough, comments on an approved plan. A failed step stays
+red after a later retry passes (the list does not yet say it was retried).

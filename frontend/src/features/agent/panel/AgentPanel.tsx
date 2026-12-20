@@ -10,6 +10,7 @@ import { InlineNotice } from "../../../ui/InlineNotice";
 import type { AgentCommands } from "../commands";
 import type { ConnectionStatus } from "../state/sessionConnection";
 import type { AgentViewModel } from "../state/viewModel";
+import { TaskListCard, WalkthroughCard, walkthroughFor } from "./artifactCards";
 import {
   ApprovalCard,
   ApprovalQueue,
@@ -203,6 +204,7 @@ export function AgentPanel({
       {view && (
         <ApprovalQueue view={view} pending={selectPendingApprovals(view)} />
       )}
+      <TaskListCard view={view} />
       <ol
         ref={logRef}
         className={styles.timeline}
@@ -270,6 +272,11 @@ export function AgentPanel({
               )}
           </li>
         ))}
+        {walkthroughFor(view) && (
+          <li>
+            <WalkthroughCard data={walkthroughFor(view)!} />
+          </li>
+        )}
       </ol>
       <Composer
         buildPreviewAvailable={buildPreviewAvailable}

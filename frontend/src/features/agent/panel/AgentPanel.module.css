@@ -271,3 +271,94 @@
   font-size: 13px;
   line-height: 1.45;
 }
+
+.artifact {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--cs-border);
+  border-radius: 6px;
+  background: var(--cs-surface);
+}
+
+.artifactHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tasks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.tasks li[data-state="done"],
+.tasks li[data-state="skipped"] {
+  color: var(--cs-muted);
+}
+
+.tasks li[data-state="failed"] {
+  color: var(--cs-danger);
+}
+
+.tasks li[data-state="doing"] {
+  color: var(--cs-action);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 10px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.facts dt {
+  color: var(--cs-muted);
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.problemsHead {
+  margin: 4px 0 0;
+  font-weight: 600;
+  color: var(--cs-warning);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.stepComment {
+  display: block;
+  width: 100%;
+  margin: 2px 0 6px;
+  padding: 3px 6px;
+  box-sizing: border-box;
+  border: 1px solid var(--cs-border);
+  border-radius: 4px;
+  background: var(--cs-bg);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+}

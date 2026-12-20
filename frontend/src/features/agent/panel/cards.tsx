@@ -242,6 +242,7 @@ export function ApprovalCard({
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  const [comments, setComments] = useState<Record<string, string>>({});
   const tool =
     approval.kind === "tool_call" ? view.tools[approval.ref] : undefined;
   const diff = approval.kind === "patch" ? view.diffs[approval.ref] : undefined;
@@ -276,12 +277,40 @@ export function ApprovalCard({
     );
   }
   if (approval.kind === "plan") {
+    const plan = view.plans[approval.ref];
+    const written = (plan?.steps ?? []).flatMap((step, index) => {
+      const text = (comments[step.id] ?? "").trim();
+      return text ? [`Step ${index + 1} (${step.title}): ${text}`] : [];
+    });
     return (
       <section className={styles.approval} aria-label="Approval needed">
         <p className={styles.approvalTitle}>
           <strong>Approve this plan?</strong>
         </p>
         <p>The agent will follow the steps above once you approve.</p>
+        {plan && plan.steps.length > 0 && (
+          <ol className={styles.steps} aria-label="Comment on plan steps">
+            {plan.steps.map((step, index) => (
+              <li key={step.id}>
+                {step.title}
+                <input
+                  type="text"
+                  className={styles.stepComment}
+                  aria-label={`Comment on step ${index + 1}: ${step.title}`}
+                  placeholder="Add a comment (optional)"
+                  maxLength={400}
+                  value={comments[step.id] ?? ""}
+                  onChange={(event) =>
+                    setComments((all) => ({
+                      ...all,
+                      [step.id]: event.target.value,
+                    }))
+                  }
+                />
+              </li>
+            ))}
+          </ol>
+        )}
         <div className={styles.actions}>
           <Button
             intent="primary"
@@ -302,14 +331,19 @@ export function ApprovalCard({
             pending={busy === "reject"}
             disabled={busy !== null}
             onClick={() =>
-              answer("reject", () =>
-                commands.answerApproval(sessionId, approval.id, {
+              answer("reject", async () => {
+                await commands.answerApproval(sessionId, approval.id, {
                   decision: "rejected",
-                }),
-              )
+                });
+                if (written.length > 0)
+                  await commands.sendMessage(
+                    sessionId,
+                    `Please revise the plan:\n${written.join("\n")}`,
+                  );
+              })
             }
           >
-            Reject plan
+            {written.length > 0 ? "Reject and send comments" : "Reject plan"}
           </Button>
         </div>
         {failed && <InlineNotice tone="danger">{failed}</InlineNotice>}
