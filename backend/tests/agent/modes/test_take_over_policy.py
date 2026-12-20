@@ -15,6 +15,8 @@ DRIVES = PolicyV1(take_over=True)
         "npx tsc --noEmit",
         "ruff check .",
         "mypy app",
+        "run_tests pytest",
+        "run_tests vitest",
     ],
 )
 def test_checks_and_builds_run_on_their_own(command):

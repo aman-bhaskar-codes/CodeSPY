@@ -18,6 +18,7 @@
     "app/analyzers/scip_index.py": 3,
     "app/analyzers/source.py": 3,
     "app/api/terminal_route.py": 1,
+    "app/host_main.py": 1,
     "app/indexing/adapter.py": 6,
     "app/indexing/staging.py": 1,
     "app/mcp/source_runtime.py": 1,

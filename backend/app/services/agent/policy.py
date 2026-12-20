@@ -16,6 +16,7 @@ Verdict = Literal["allow", "ask", "deny"]
 
 #: With "Agent drives" on, these commands run without a prompt: they only test, check or build.
 TAKE_OVER_COMMANDS = (
+    "run_tests *",  # the run_tests tool: the repository's own test runner, no free-form command
     "pytest*",
     "python -m pytest*",
     "python3 -m pytest*",

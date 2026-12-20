@@ -107,6 +107,7 @@ from app.services.agent.tools.start_preview import (
 from app.services.agent.tools.text import redact
 from app.services.agent.tools.workbench_tools import WorkbenchAction
 from app.services.agent.workflow_shadow import WorkflowRoute, select_workflow
+from app.services.research.fetch import FetchedPage
 from app.services.research.search import SearchResult
 from app.services.usage import UsageWho
 from app.services.workspace.service import OpenWorkspace, WorkspaceService
@@ -157,6 +158,8 @@ class AgentDeps:
     preview_target: PortTarget | None = None
     #: Web search for Agent drives sessions (the product's own SearXNG); None means no research tools.
     research_search: Callable[[str], Awaitable[list[SearchResult]]] | None = None
+    #: How ``web_fetch`` reads a page; None uses the public-address-checked fetcher.
+    research_fetch: Callable[[str], Awaitable[FetchedPage]] | None = None
     browser_actions: BrowserActionsRenderer | None = None
 
 
@@ -343,7 +346,10 @@ class SessionRunner:
         if take_over:
             extra: list[Tool] = [WorkbenchAction()]
             if self.d.research_search is not None:
-                extra += research_tools(self.d.research_search)
+                extra += research_tools(
+                    self.d.research_search,
+                    *([self.d.research_fetch] if self.d.research_fetch else []),
+                )
             registry = ToolRegistry([*registry.tools(), *extra])
         base = await self.d.base_files(row) if self.d.base_files else None
         attach = getattr(graph, "with_workspace", None)
