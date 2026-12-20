@@ -19,10 +19,10 @@
 		}
 	}
 
-	# The workbench build. Its policy is looser than the classic shell's (workers, wasm); it has
-	# not been exercised under a strict policy yet, so only framing and objects are restricted.
+	# The workbench build, under the policy its connected test enforces (frontend/tests/vscode/connected/workbench-csp.spec.ts):
+	# it differs from the classic shell's only by blob: images.
 	handle /vscode.html {
-		header Content-Security-Policy "frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
+		header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 		header Cache-Control "no-cache"
 		root * /srv/codespy/web
 		file_server

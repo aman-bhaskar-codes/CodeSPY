@@ -3,6 +3,7 @@
 # demo agent (scripts/agent_local.py) and the workbench dev server, then stops what it started.
 #   scripts/vscode_connected_tests.sh [playwright args]      needs Docker, uv, node and Chrome
 #   ESLINT_FIXTURE=1 GALLERY=1 REMOTE=1 ...                mounts existing frontend dependencies read-only for ESLint diagnostics
+#   PRODUCTION=1 ...                                       serves the production build (vite build + preview) instead of the dev server
 #   GALLERY=1 REMOTE=1 ...                                 also serves the curated extension gallery (reaches open-vsx.org)
 #   REMOTE=1 scripts/vscode_connected_tests.sh [args]       the dev-environment specs (tests/vscode/remote): also starts a VS Code
 #                                                           server in a container (CODESPY_REH_DIR, default work/reh-built-dir;
@@ -76,9 +77,13 @@ PY
 fi
 uv run --frozen --all-packages --all-groups python scripts/agent_local.py --env-file "$ENV_FILE" --ids-out "$RUN_DIR/ids.env" ${REMOTE_ARGS[@]+"${REMOTE_ARGS[@]}"} >"$LOG-api.log" 2>&1 &
 API_PID=$!
-(cd frontend && exec npx vite --config vite.config.vscode.ts --port 5173 >"$LOG-vite.log" 2>&1) &
+if [ "${PRODUCTION:-}" = "1" ]; then
+  (cd frontend && npx vite build --config vite.config.vscode.ts >"$LOG-build.log" 2>&1 && exec npx vite preview --config vite.config.vscode.ts --port 5173 >"$LOG-vite.log" 2>&1) &
+else
+  (cd frontend && exec npx vite --config vite.config.vscode.ts --port 5173 >"$LOG-vite.log" 2>&1) &
+fi
 VITE_PID=$!
-for _ in $(seq 1 60); do
+for _ in $(seq 1 150); do
   grep -q "Application startup complete" "$LOG-api.log" 2>/dev/null && grep -q "Local:" "$LOG-vite.log" 2>/dev/null && break
   sleep 2
 done
