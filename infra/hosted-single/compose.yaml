@@ -46,6 +46,25 @@ services:
       - /srv/codespy/objects:/srv/codespy/objects
       - /srv/codespy/gallery:/srv/codespy/gallery
 
+  # Web research for Agent drives sessions. The same pinned image and settings as the development
+  # stack; only the host's loopback reaches it. Set AGENT_SEARXNG_URL=http://127.0.0.1:8888 in host.env.
+  searxng:
+    image: searxng/searxng:latest@sha256:d7ac1a4c215ae9ea1e3e46b114aa94e4bc4e37f94e773559682491c9a18a7404
+    restart: unless-stopped
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?set in host.env}
+      SEARXNG_BIND_ADDRESS: 127.0.0.1
+      SEARXNG_PORT: "8888"
+    network_mode: host
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /etc/searxng:uid=977,gid=977
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ../searxng/settings.yml:/etc/searxng/settings.yml:ro
+
   caddy:
     image: caddy@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
     restart: unless-stopped

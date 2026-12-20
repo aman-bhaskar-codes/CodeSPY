@@ -22,13 +22,13 @@ Branch `feat/git-readiness`, local commits only after `27b5a3d` (not pushed). Co
 |---|---|---|
 | 1.0a tokenizer cache | verified | script, tests skip with a reason |
 | 1.0b migration chain | verified | 3 passed on a fresh cluster; also migrated to head on a fresh cluster with `roles.sql` |
-| 1.0c `demo_browser_repair.py --replay` | **not done** | replaced by the backend journey `test_takeover_demo.py` and the browser spec; the script and the recorded live-Gemini fixture were not promoted |
-| 1.1 baseline numbers | partly | table above; connected specs not run one by one |
+| 1.0c `demo_browser_repair.py --replay` | verified | `scripts/demo_browser_repair.py --replay` passes on a fresh stack: 3 runs in a row after the last change, 5 of 6 runs since adding a pause between turns (one run stopped on `step_limit` after a browser check timed out and was asked again). `--live` is written but not run (owner key and go-ahead) |
+| 1.1 baseline numbers | verified | table above; connected specs one by one: agent 4, files 5, search 3, settings 1, terminal 2, takeover-demo 2 passed (17 in 2.4 min); 3 skipped by design (`blueprint-improve` needs a published Blueprint, `new-project` needs the admission worker (covered by the replay demo), the routing replay in `agent.spec.ts` needs the routing fixture) |
 | 1.2 take-over policy and `workbench_action` | verified | policy, tool, endpoint, audit; `run_tests` allowlist bug fixed on Day 2 |
 | 1.3 skills manifest, loader, `load_skill` | verified | 8 pinned skills; routing evals only collected, not re-scored |
-| 1.4 research service | **partly** | `fetch_page` + `web_search` + `web_fetch` run in the host process; no separate research container, no SearXNG service in compose, no live search run |
-| 1.5 screenshots and UI punch list | **not done** | |
-| 1.6 hosted-single compose | built and rehearsed | image builds, migrates, starts, restarts; no SearXNG; `compose up` itself, Caddy TLS and sign-in unverified |
+| 1.4 research service | **partly** | `fetch_page` + `web_search` + `web_fetch` run in the host process; no separate research container; SearXNG is in the hosted compose file but has never run; no live search run |
+| 1.5 screenshots and UI punch list | done | frames from a recorded replay; eight ranked findings in `ui-punch-list.md`; none fixed yet |
+| 1.6 hosted-single compose | built and rehearsed | image builds, migrates, starts, restarts; SearXNG service added to the compose file with the project's pinned digest, never started (image not pulled); `compose up` itself, Caddy TLS and sign-in unverified |
 | 1.7 agent worker in the host | done differently | `app.host_main` runs API, agent runtime, worker, retention; not a `worker_main` operation |
 | 2.1 bridge | built, partly verified | open file and terminal verified in Chrome; reveal range, diff, problems, preview handlers untested in a browser; follow-mode pause (3 s after the person types or clicks) added in the audit, unit-tested only |
 | 2.2 Agent drives toggle, Stop | verified in Chrome | Stop retry fixed; the 1 s acknowledgement is not measured (the spec allows 5 s) |
