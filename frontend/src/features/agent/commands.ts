@@ -27,6 +27,8 @@ export interface AgentCommands {
   ) => Promise<void>;
   interrupt: (sessionId: string) => Promise<void>;
   setMode: (sessionId: string, mode: "plan" | "act") => Promise<void>;
+  /** Agent drives: let the agent run plain test and build commands and edit without asking. */
+  setTakeOver: (sessionId: string, enabled: boolean) => Promise<void>;
   readFile: (sessionId: string, path: string) => Promise<WorkspaceFile>;
   writeFile: (sessionId: string, save: FileSave) => Promise<SavedFile>;
   restoreCheckpoint: (
@@ -141,6 +143,8 @@ export function createAgentCommands(csrf: string): AgentCommands {
       post(`${path(sessionId)}/patches/${encodeURIComponent(patchId)}`, answer),
     interrupt: (sessionId) => post(`${path(sessionId)}/interrupt`),
     setMode: (sessionId, mode) => post(`${path(sessionId)}/mode`, { mode }),
+    setTakeOver: (sessionId, enabled) =>
+      post(`${path(sessionId)}/take-over`, { enabled }),
     readFile: (sessionId, file) =>
       request<WorkspaceFile>(
         `${path(sessionId)}/files?path=${encodeURIComponent(file)}`,

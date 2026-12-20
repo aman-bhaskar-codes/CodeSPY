@@ -22,6 +22,7 @@ function commands(): AgentCommands {
     decidePatch: vi.fn().mockResolvedValue(undefined),
     interrupt: vi.fn().mockResolvedValue(undefined),
     setMode: vi.fn().mockResolvedValue(undefined),
+    setTakeOver: vi.fn().mockResolvedValue(undefined),
     restoreCheckpoint: vi.fn().mockResolvedValue(undefined),
     readFile: vi.fn().mockResolvedValue({
       path: "a.py",

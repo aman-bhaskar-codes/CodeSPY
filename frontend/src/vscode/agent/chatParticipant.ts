@@ -26,14 +26,18 @@ export function registerAgentParticipant() {
             locations: ["panel", "editor"],
           },
         ],
-        languageModelChatProviders: [{ vendor: "copilot", displayName: "CodeSPY" }],
+        languageModelChatProviders: [
+          { vendor: "copilot", displayName: "CodeSPY" },
+        ],
         languageModelTools: [
           {
             name: "codespy_run_tests",
             toolReferenceName: "run_tests",
             displayName: "Run tests",
-            userDescription: "Run the repository's tests in the session sandbox",
-            modelDescription: "Run the repository's tests and return the summary",
+            userDescription:
+              "Run the repository's tests in the session sandbox",
+            modelDescription:
+              "Run the repository's tests and return the summary",
             canBeReferencedInPrompt: true,
             inputSchema: {
               type: "object",
@@ -68,7 +72,9 @@ export function registerAgentParticipant() {
           invocationMessage: new vscode.MarkdownString("Running the tests"),
           confirmationMessages: {
             title: "Run tests in the sandbox?",
-            message: new vscode.MarkdownString("The agent wants to run `pytest` (rule: `run_tests *`)."),
+            message: new vscode.MarkdownString(
+              "The agent wants to run `pytest` (rule: `run_tests *`).",
+            ),
           },
         };
       }
@@ -95,33 +101,56 @@ export function registerAgentParticipant() {
       async provideTokenCount() {
         return 0;
       },
-      async provideLanguageModelChatResponse(_model, _messages, _options, progress) {
-        progress.report(new vscode.LanguageModelTextPart("(model not used: the participant answers itself)"));
+      async provideLanguageModelChatResponse(
+        _model,
+        _messages,
+        _options,
+        progress,
+      ) {
+        progress.report(
+          new vscode.LanguageModelTextPart(
+            "(model not used: the participant answers itself)",
+          ),
+        );
       },
       onDidChangeLanguageModelChatInformation: changed.event,
     });
     changed.fire();
 
-    api.chat.createChatParticipant("codespy.agent", async (request, _context, response) => {
-      response.markdown(`You asked: **${request.prompt}**\n\n`);
-      const result = await api.lm.invokeTool("codespy_run_tests", {
-        toolInvocationToken: request.toolInvocationToken,
-        input: {},
-      });
-      const text = result.content
-        .filter((part): part is vscode.LanguageModelTextPart => part instanceof vscode.LanguageModelTextPart)
-        .map((part) => part.value)
-        .join("");
-      response.markdown(`Tests: \`${text}\`\n\n`);
-      const target = api.Uri.parse("codespy-workspace:/backend/app/tokens.py");
-      const doc = await api.workspace.openTextDocument(target);
-      const line = doc.getText().split("\n").findIndex((l) => l.includes("ttl = base - 1"));
-      if (line >= 0)
-        response.textEdit(
-          target,
-          api.TextEdit.replace(new api.Range(line, 0, line, doc.lineAt(line).text.length), "    ttl = base"),
+    api.chat.createChatParticipant(
+      "codespy.agent",
+      async (request, _context, response) => {
+        response.markdown(`You asked: **${request.prompt}**\n\n`);
+        const result = await api.lm.invokeTool("codespy_run_tests", {
+          toolInvocationToken: request.toolInvocationToken,
+          input: {},
+        });
+        const text = result.content
+          .filter(
+            (part): part is vscode.LanguageModelTextPart =>
+              part instanceof vscode.LanguageModelTextPart,
+          )
+          .map((part) => part.value)
+          .join("");
+        response.markdown(`Tests: \`${text}\`\n\n`);
+        const target = api.Uri.parse(
+          "codespy-workspace:/backend/app/tokens.py",
         );
-      response.markdown("I changed `lifetime` to return `base`.");
-    });
+        const doc = await api.workspace.openTextDocument(target);
+        const line = doc
+          .getText()
+          .split("\n")
+          .findIndex((l) => l.includes("ttl = base - 1"));
+        if (line >= 0)
+          response.textEdit(
+            target,
+            api.TextEdit.replace(
+              new api.Range(line, 0, line, doc.lineAt(line).text.length),
+              "    ttl = base",
+            ),
+          );
+        response.markdown("I changed `lifetime` to return `base`.");
+      },
+    );
   });
 }

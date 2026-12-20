@@ -85,6 +85,7 @@ function commands(overrides: Partial<AgentCommands> = {}): AgentCommands {
     decidePatch: vi.fn().mockResolvedValue(undefined),
     interrupt: vi.fn().mockResolvedValue(undefined),
     setMode: vi.fn().mockResolvedValue(undefined),
+    setTakeOver: vi.fn().mockResolvedValue(undefined),
     restoreCheckpoint: vi.fn().mockResolvedValue(undefined),
     readFile: vi.fn().mockResolvedValue(file("if now > exp:\n", "h0")),
     writeFile: vi

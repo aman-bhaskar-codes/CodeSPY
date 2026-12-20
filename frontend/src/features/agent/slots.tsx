@@ -72,6 +72,7 @@ function withRefresh(
     decidePatch: guard(commands.decidePatch),
     interrupt: guard(commands.interrupt),
     setMode: guard(commands.setMode),
+    setTakeOver: guard(commands.setTakeOver),
     restoreCheckpoint: guard(commands.restoreCheckpoint),
     readFile: commands.readFile,
     writeFile: commands.writeFile,

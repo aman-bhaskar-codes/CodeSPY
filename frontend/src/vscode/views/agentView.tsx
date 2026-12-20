@@ -35,6 +35,7 @@ const commands: AgentCommands = {
   decidePatch: offline,
   interrupt: offline,
   setMode: offline,
+  setTakeOver: offline,
   restoreCheckpoint: offline,
   readFile: async (_id, path) => ({
     path,
