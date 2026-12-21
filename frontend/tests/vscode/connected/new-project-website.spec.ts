@@ -45,10 +45,14 @@ test("a New Project: the agent builds a minimal website, runs it and tests it on
   await drives.click();
   await expect(drives).toBeChecked({ timeout: 10_000 });
   await page.getByRole("checkbox", { name: "Build and preview" }).check();
+  // CODESPY_VAGUE_PROMPT=1: what a person really types, with no file names and no labels to hold on to.
+  const vague = process.env.CODESPY_VAGUE_PROMPT === "1";
   await composer.fill(
-    "Create a minimal website: one public/index.html with inline CSS and JavaScript and no external assets. " +
-      "It has a heading that says Hello from CodeSPY, one short paragraph, and a button named Say hi that shows the message Hi there! when clicked. " +
-      "Launch it with the preview tool, then use the browser tool to click the button and assert the message is visible. Finish with a short report.",
+    vague
+      ? "Make me a simple to-do app."
+      : "Create a minimal website: one public/index.html with inline CSS and JavaScript and no external assets. " +
+          "It has a heading that says Hello from CodeSPY, one short paragraph, and a button named Say hi that shows the message Hi there! when clicked. " +
+          "Launch it with the preview tool, then use the browser tool to click the button and assert the message is visible. Finish with a short report.",
   );
   await page.getByRole("button", { name: "Send" }).click();
 
@@ -108,13 +112,23 @@ test("a New Project: the agent builds a minimal website, runs it and tests it on
       throw error;
     });
 
-  expect(await files.read("public/index.html")).toContain("Hello from CodeSPY");
+  const html = await files.read("public/index.html");
   await expect(page.getByRole("button", { name: "Allow once" })).toHaveCount(0);
   const preview = page.frameLocator('iframe[title="Workspace app preview"]');
-  await expect(
-    preview.getByRole("heading", { name: "Hello from CodeSPY" }),
-  ).toBeVisible({ timeout: 30_000 });
-  await preview.getByRole("button", { name: "Say hi" }).click();
-  await expect(preview.getByText("Hi there!")).toBeVisible();
+  if (vague) {
+    // Whatever the agent chose to build: a real page with something to type into and something to press.
+    expect(html.length).toBeGreaterThan(200);
+    await expect(preview.getByRole("textbox").first()).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(preview.getByRole("button").first()).toBeVisible();
+  } else {
+    expect(html).toContain("Hello from CodeSPY");
+    await expect(
+      preview.getByRole("heading", { name: "Hello from CodeSPY" }),
+    ).toBeVisible({ timeout: 30_000 });
+    await preview.getByRole("button", { name: "Say hi" }).click();
+    await expect(preview.getByText("Hi there!")).toBeVisible();
+  }
   if (process.env.CODESPY_RECORD_DEMO === "1") await page.waitForTimeout(2500);
 });
