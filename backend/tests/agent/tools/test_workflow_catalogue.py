@@ -34,3 +34,33 @@ def test_source_workflows_cannot_dispatch_effects(workflow):
 @pytest.mark.parametrize("mode", ["plan", "act"])
 def test_improve_preserves_mode_catalogue(mode):
     assert tools_for_mode(mode, workflow="improve").specs() == tools_for_mode(mode).specs()
+
+
+@pytest.mark.parametrize(
+    "request_text",
+    [
+        "Make me a simple to-do app.",
+        "Create a file NOTES.md with three bullet points, then run the tests.",
+        "Write a function that parses dates",
+        "Can you please refactor the auth module?",
+        "I want you to add a login page",
+        "Set up a Flask server with one endpoint",
+        "Please rename Foo to Bar everywhere",
+    ],
+)
+def test_a_plain_request_to_make_or_change_something_gets_the_working_tools(request_text):
+    assert select_workflow(request_text) == "improve"
+
+
+@pytest.mark.parametrize(
+    ("request_text", "expected"),
+    [
+        ("How does the login flow work?", "reverse_engineer"),
+        ("Why is the build slow?", "reverse_engineer"),
+        ("Can you help with this?", "clarify"),
+        ("hello", "clarify"),
+        ("Make it read only and tell me how it works", "reverse_engineer"),
+    ],
+)
+def test_questions_read_and_vague_messages_ask_back(request_text, expected):
+    assert select_workflow(request_text) == expected

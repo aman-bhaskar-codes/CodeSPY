@@ -12,6 +12,25 @@ ROUTES = frozenset({"evidence_lookup", "reverse_engineer", "improve", "preview_c
 logger = logging.getLogger("codespy.agent.routing")
 
 
+#: "can you", "please", "i want you to" and the like come off the front before the verb is read.
+_POLITE = re.compile(
+    r"^(?:(?:hey|hi|ok|okay|so)[ ,]+)?"
+    r"(?:(?:please|kindly|just|now|then|let'?s|go ahead and)[ ,]+)*"
+    r"(?:(?:can|could|would|will) you(?: please)?[ ,]+"
+    r"|i (?:want|need|would like|'d like|wanna) (?:you to )?"
+    r"|i'd like (?:you to )?)?"
+    r"(?:(?:please|kindly|just)[ ,]+)?"
+)
+#: What a person says when they want something made or changed, not only fixed.
+_WORK_VERB = re.compile(
+    r"(?:fix|implement|add|update|change|correct|build|go ahead and apply|create|make|write|"
+    r"generate|scaffold|set up|setup|refactor|rename|remove|delete|move|convert|migrate|"
+    r"rewrite|optimi[sz]e|install|configure|document|design|develop|extend|replace|split|"
+    r"merge|clean up|redesign|wire|connect|enable|disable|make me|build me|run|test)\b"
+)
+_QUESTION = re.compile(r"(?:how|why|what|who|when|which|is|are|does|do)\b")
+
+
 @dataclass(frozen=True)
 class WorkflowSuggestion:
     route: WorkflowRoute
@@ -38,10 +57,11 @@ def local_workflow_route(request: str) -> WorkflowRoute:
         r"explain how\b", text
     ):
         return "reverse_engineer"
-    if "read-only" not in text and re.match(
-        r"(fix|implement|add|update|change|correct|build|go ahead and apply)\b", text
-    ):
+    wanted = _POLITE.sub("", text)
+    if "read-only" not in text and _WORK_VERB.match(wanted):
         return "improve"
+    if _QUESTION.match(wanted) and text.rstrip().endswith("?"):
+        return "reverse_engineer"  # a question about the code: read tools, no edits
     return "clarify"
 
 
