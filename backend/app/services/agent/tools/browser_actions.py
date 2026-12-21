@@ -156,6 +156,10 @@ class SessionBrowserActions(ExecTool):
             action = args.actions[failure["index"]]
             where = f" on {action.role} {action.name!r}" if action.name else ""
             why = FAILURE_REASONS.get(failure.get("reason"), "")
+            if isinstance(controls := failure.get("controls"), str) and controls:
+                page_text += (
+                    "\nControls on the page (use these exact roles and names):\n" + controls[:1200]
+                )
             result = succeed(
                 page_text,
                 summary=f"Browser check failed at step {failure['index'] + 1}: "

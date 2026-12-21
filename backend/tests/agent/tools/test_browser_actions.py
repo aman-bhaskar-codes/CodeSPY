@@ -83,3 +83,35 @@ async def test_a_failed_step_says_why_in_words_the_agent_can_act_on(monkeypatch,
         assert expected in result.summary
     else:
         assert result.summary.endswith("reload.")
+
+
+async def test_a_missing_control_lists_the_ones_that_exist(monkeypatch):
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from app.services.agent.tools import browser_actions as module
+    from app.services.agent.tools.browser_actions import SessionBrowserActions
+
+    async def fake_fetch(*_args):
+        return b"<html></html>"
+
+    monkeypatch.setattr(module, "fetch_preview", fake_fetch)
+    failure = {
+        "index": 1,
+        "action": "fill",
+        "role": "textbox",
+        "name": "Task",
+        "reason": "not_found",
+        "controls": '- textbox "New task"\n- button "Add"',
+    }
+    tool = SessionBrowserActions(
+        object(),  # type: ignore[arg-type]
+        _Renderer(failure),  # type: ignore[arg-type]
+        SimpleNamespace(),  # type: ignore[arg-type]
+        uuid4(),
+        5173,
+    )
+    actions = '[{"action":"observe"},{"action":"fill","role":"textbox","name":"Task","value":"x"}]'
+    result = await tool.run_plan(None, SimpleNamespace(argv=(actions,)))  # type: ignore[arg-type]
+    assert result.status == "invalid"
+    assert 'button "Add"' in result.content

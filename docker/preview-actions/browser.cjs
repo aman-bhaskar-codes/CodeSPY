@@ -161,6 +161,11 @@ async function run() {
           : /Timeout/.test(text) ? "not_found"
           : "failed";
         failure = { index: outcomes.length, action: action.action, role: action.role, name: action.name, reason };
+        if (reason === "not_found") {
+          // The roles and exact names that do exist, so the next attempt can use them instead of guessing.
+          try { failure.controls = (await page.locator("body").ariaSnapshot({ timeout: 1000 })).slice(0, 1200); }
+          catch { /* the reason alone still stands */ }
+        }
         await snap(outcomes.length);
         break;
       }
