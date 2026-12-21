@@ -79,11 +79,14 @@ test("a New Project: the agent builds a minimal website, runs it and tests it on
         const items = await events();
         const error = items.find((event) => event.type === "error");
         if (error) throw new Error(`Agent error: ${error.payload.code}`);
-        const browser = items.find(
-          (event) =>
-            event.type === "tool.call.proposed" &&
-            event.payload.tool === "run_session_browser_actions",
-        );
+        // The agent may fix the page and check again: the last check is the one that counts.
+        const browser = items
+          .filter(
+            (event) =>
+              event.type === "tool.call.proposed" &&
+              event.payload.tool === "run_session_browser_actions",
+          )
+          .at(-1);
         const checked =
           browser &&
           items.find(
