@@ -1,6 +1,6 @@
 .markdown {
   overflow-wrap: anywhere;
-  line-height: 1.45;
+  line-height: 1.55;
 }
 .markdown > :first-child {
   margin-top: 0;
@@ -23,6 +23,7 @@
   padding: 8px;
   overflow: auto;
   border: 1px solid var(--cs-border);
+  border-radius: 8px;
   background: var(--cs-canvas);
   font-family: var(--cs-mono);
   font-size: 12px;
@@ -30,6 +31,40 @@
 .markdown code {
   font-family: var(--cs-mono);
   font-size: 12px;
+}
+.markdown :not(pre) > code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--cs-raised);
+}
+.markdown pre code {
+  padding: 0;
+  background: none;
+}
+.markdown h1,
+.markdown h2,
+.markdown h3,
+.markdown h4 {
+  margin: 12px 0 6px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.markdown li {
+  margin: 2px 0;
+}
+.markdown table {
+  display: block;
+  max-width: 100%;
+  margin: 0 0 8px;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.markdown th,
+.markdown td {
+  padding: 3px 8px;
+  border: 1px solid var(--cs-border);
+  text-align: left;
 }
 .markdown blockquote {
   padding-left: 8px;
