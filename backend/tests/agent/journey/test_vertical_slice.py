@@ -1130,6 +1130,34 @@ async def test_workflow_catalogue_changes_after_approved_plan(factory, tmp_path)
     assert not await worker.tick()
 
 
+async def test_an_approved_plan_keeps_the_conditional_tools_it_was_offered(factory, tmp_path):
+    turns = [
+        ScriptedTurn(
+            text="Here is a plan.",
+            tool_calls=[call("keep-plan", "propose_plan", steps=[{"title": "Fix main"}])],
+        ),
+        ScriptedTurn(text="Plan accepted."),
+    ]
+    world = await build_world(factory, tmp_path, turns, mode="plan")
+    world.deps.local_workflow_routing = True
+    world.commands.schedule = None
+    await world.commands.set_take_over(world.ctx, world.session.id, True)
+    worker = AgentWorker(factory, world.runner)
+    await world.commands.send_message(
+        world.ctx, world.session.id, "Fix main to return 2", request_key="plan-keeps-tools"
+    )
+    assert await worker.tick()
+    [approval] = await world.approvals.pending(world.ctx.org_id, world.session.id)
+    await world.answer(approval.approval_id)
+    assert await worker.tick()
+    routed = [event for event in await world.events() if event.type == "workflow.routed"]
+    offered = [{entry["id"] for entry in event.payload["tools"]} for event in routed]
+    assert "workbench_action" in offered[0] and "propose_plan" in offered[0]
+    # Approval widens the mode's tools, and what the plan was already given stays.
+    assert {"apply_patch", "run_command", "workbench_action"} <= offered[1]
+    assert "propose_plan" not in offered[1]
+
+
 async def test_cancel_closes_an_active_model_stream(factory, tmp_path, monkeypatch):
     world = await build_world(factory, tmp_path, [], mode="act")
     started = asyncio.Event()

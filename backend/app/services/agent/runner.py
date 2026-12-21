@@ -174,6 +174,9 @@ class _Run:
     tool_ctx: ToolContext
     registry: ToolRegistry
     policy: PolicyV1
+    #: Conditional tools offered this turn on top of the mode's base set (preview, evidence, take-over).
+    #: They are offered again when the mode changes, so an approved plan keeps what it was allowed.
+    extra_tools: tuple[Tool, ...] = ()
     graph: bool = False
     binary: bool = False
     workflow: WorkflowRoute | None = None
@@ -374,6 +377,14 @@ class SessionRunner:
             workspace=workspace,
             tool_ctx=dataclasses.replace(plain, explore=explorer.explore),
             registry=registry,
+            extra_tools=tuple(
+                tool
+                for tool in registry.tools()
+                if tools_for_mode(
+                    row.mode, graph=graph is not None, binary=binary is not None, workflow=workflow
+                ).tool(tool.name)
+                is None
+            ),
             policy=self.d.policy.with_rules(
                 await self.d.approvals.session_rules(org, session_id)
             ).with_take_over(take_over),
@@ -1420,8 +1431,12 @@ class SessionRunner:
                 event_key=f"session.mode.changed.plan:{plan_id}",
             )
         run.row = dataclasses.replace(run.row, mode="act")
-        run.registry = tools_for_mode(
-            "act", graph=run.graph, binary=run.binary, workflow=run.workflow
+        approved = tools_for_mode("act", graph=run.graph, binary=run.binary, workflow=run.workflow)
+        run.registry = ToolRegistry(
+            [
+                *approved.tools(),
+                *(tool for tool in run.extra_tools if approved.tool(tool.name) is None),
+            ]
         )
         await self._finish_tool(
             run,
