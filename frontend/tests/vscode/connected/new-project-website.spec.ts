@@ -1,4 +1,11 @@
-import { expect, test } from "@playwright/test";
+import {
+  expect,
+  test,
+  type BrowserContext,
+  type FrameLocator,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 import { fs, openWorkbench, showAgent } from "./support";
 
 /**
@@ -189,5 +196,140 @@ test("a New Project: the agent builds a minimal website, runs it and tests it on
       timeout: 30_000,
     });
   }
+  if (fullStack && process.env.CODESPY_PILOT === "notes") {
+    await notesPilot({ page, context, preview, events, sessionId, composer });
+  }
   if (process.env.CODESPY_RECORD_DEMO === "1") await page.waitForTimeout(2500);
 });
+
+type PilotArgs = {
+  page: Page;
+  context: BrowserContext;
+  preview: FrameLocator;
+  events: () => Promise<
+    { seq: number; type: string; payload: Record<string, string> }[]
+  >;
+  sessionId: string;
+  composer: Locator;
+};
+
+/**
+ * The notes pilot, judged by what an outside evaluator can see and never by what the agent says:
+ * a fresh page shows the saved note, a blank submit stores nothing, and a follow-up request adds working search.
+ */
+async function notesPilot({
+  page,
+  context,
+  preview,
+  events,
+  composer,
+}: PilotArgs) {
+  const frame = page.locator('iframe[title="Workspace app preview"]');
+  const address = await frame.evaluate((el: HTMLIFrameElement) => el.src);
+
+  // What the app itself lists, read the way its page reads it: the biggest array in any /api/ GET after a reload.
+  const storedCount = async () => {
+    let largest = 0;
+    const onResponse = async (
+      response: import("@playwright/test").Response,
+    ) => {
+      const url = response.url();
+      if (!url.includes("/api/") || response.request().method() !== "GET")
+        return;
+      try {
+        const body = await response.json();
+        const lists = Array.isArray(body)
+          ? [body]
+          : Object.values(body ?? {}).filter(Array.isArray);
+        for (const list of lists) largest = Math.max(largest, list.length);
+      } catch {
+        /* not JSON: not a list */
+      }
+    };
+    context.on("response", onResponse);
+    await frame.evaluate((el: HTMLIFrameElement) =>
+      el.setAttribute("src", el.getAttribute("src") ?? ""),
+    );
+    await page.waitForTimeout(4_000);
+    context.off("response", onResponse);
+    return largest;
+  };
+
+  // 1. A fresh page, not the one that saved it, shows the note.
+  const fresh = await context.newPage();
+  await fresh.goto(address);
+  await expect(fresh.getByText(/Remember the milk/).first()).toBeVisible({
+    timeout: 30_000,
+  });
+  await fresh.close();
+
+  // 2. A blank submit stores nothing.
+  const before = await storedCount();
+  expect(before).toBeGreaterThan(0);
+  const fields = preview.getByRole("textbox");
+  for (let index = 0; index < (await fields.count()); index++)
+    await fields.nth(index).fill("   ");
+  await preview.getByRole("button").first().click();
+  await page.waitForTimeout(1_500);
+  expect(await storedCount()).toBe(before);
+
+  // 3. A follow-up request adds search that really filters.
+  const idleSeq =
+    (await events())
+      .filter(
+        (event) =>
+          event.type === "session.status" && event.payload.status === "idle",
+      )
+      .at(-1)?.seq ?? 0;
+  const idleBefore = (await events()).filter(
+    (event) =>
+      event.type === "session.status" && event.payload.status === "idle",
+  ).length;
+  await composer.fill("Add a search box that filters the notes as I type.");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect
+    .poll(
+      async () => {
+        const allow = page.getByRole("button", { name: "Allow once" });
+        if (await allow.count()) await allow.first().click();
+        const items = await events();
+        const error = items.filter((event) => event.type === "error").at(-1);
+        if (error && !error.payload.code.startsWith("model_rate")) {
+          const recent = items
+            .filter((event) => event.seq > idleSeq)
+            .map((event) =>
+              [
+                event.seq,
+                event.type,
+                event.payload.tool,
+                event.payload.status,
+                event.payload.code,
+              ]
+                .filter((part) => part !== undefined)
+                .join(" "),
+            );
+          console.log(`follow-up events:\n${recent.join("\n")}`);
+          throw new Error(`Agent error: ${error.payload.code}`);
+        }
+        return items.filter(
+          (event) =>
+            event.type === "session.status" && event.payload.status === "idle",
+        ).length;
+      },
+      { timeout: 300_000, intervals: [3_000] },
+    )
+    .toBeGreaterThan(idleBefore);
+  await frame.evaluate((el: HTMLIFrameElement) =>
+    el.setAttribute("src", el.getAttribute("src") ?? ""),
+  );
+  const search = preview.getByRole("textbox", { name: /search/i });
+  await expect(search).toBeVisible({ timeout: 30_000 });
+  await search.fill("zzz-no-such-note");
+  await expect(preview.getByText(/Remember the milk/)).toHaveCount(0, {
+    timeout: 10_000,
+  });
+  await search.fill("milk");
+  await expect(preview.getByText(/Remember the milk/).first()).toBeVisible({
+    timeout: 10_000,
+  });
+}
