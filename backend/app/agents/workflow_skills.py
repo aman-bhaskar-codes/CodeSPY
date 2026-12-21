@@ -88,6 +88,18 @@ def skill_catalogue() -> str:
     return "Skills you can load with load_skill:\n" + "\n".join(lines)
 
 
+#: "Make me a portfolio", "I want a blog", "Create a notes app": a request for a whole new thing.
+#: A change to something that exists ("Make the button blue") or a single file is not one.
+_WANTS_A_NEW_THING = re.compile(
+    r"(?:please\s+|can you\s+|could you\s+|i(?:'d| would)? (?:want|need|like) you to\s+)?"
+    r"(?:(?:build|make|create|generate|scaffold|develop)\s+(?:me\s+)?"
+    r"|set ?up\s+|i (?:want|need|would like)\s+)"
+    r"(?:a|an|my|some|our)\s+"
+    r"(?!(?:new\s+)?(?:file|function|test|tests|class|method|script|branch|commit|patch|variable|"
+    r"component|folder|directory)\b)"
+)
+
+
 def workflow_skill_name(
     workflow: str | None, user_text: str, *, browser_actions_available: bool = False
 ) -> str:
@@ -97,7 +109,7 @@ def workflow_skill_name(
         return "verify-ui"
     if workflow == "improve":
         text = user_text.strip().lower()
-        if re.match(r"build\b", text):
+        if re.match(r"build\b", text) or _WANTS_A_NEW_THING.match(text):
             return "build-starter"
         if re.search(r"\b(failing test|test failure|tests fail)\b", text):
             return "fix-failing-test"

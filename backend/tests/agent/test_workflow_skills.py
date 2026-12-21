@@ -27,6 +27,19 @@ def test_modified_bundled_instruction_is_refused(monkeypatch):
     "request_text",
     ["Make me a portfolio website", "Create a simple notes app", "I want a blog with search"],
 )
-@pytest.mark.xfail(strict=True, reason="gap: only text starting with 'build' selects a guide")
 def test_a_plain_request_to_make_something_selects_the_starter_guide(request_text):
     assert workflow_skills.workflow_skill("improve", request_text)
+
+
+@pytest.mark.parametrize(
+    "request_text",
+    [
+        "Make the button blue",
+        "Create a file NOTES.md with three bullets",
+        "Make it faster",
+        "Can you write a test for login?",
+        "Create a function that parses dates",
+    ],
+)
+def test_a_change_to_something_that_exists_does_not_select_the_starter_guide(request_text):
+    assert not workflow_skills.workflow_skill("improve", request_text)
