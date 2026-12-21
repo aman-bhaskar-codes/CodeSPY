@@ -288,7 +288,7 @@ export function ApprovalCard({
           ? "Denied"
           : "Expired without an answer";
     return (
-      <p className={styles.muted} role="note">
+      <p className={styles.verdict} role="note">
         {approval.kind === "patch" ? "Changes" : (tool?.tool ?? "Command")}:{" "}
         {verdict}.
       </p>
@@ -718,14 +718,12 @@ export function ApprovalQueue({
 }) {
   if (pending.length === 0) return null;
   return (
-    <nav className={styles.approval} aria-label="Waiting for you">
-      <p className={styles.approvalTitle}>
-        <strong>
-          {pending.length === 1
-            ? "1 answer needed"
-            : `${pending.length} answers needed`}
-        </strong>
-      </p>
+    <nav className={styles.queue} aria-label="Waiting for you">
+      <strong>
+        {pending.length === 1
+          ? "1 answer needed"
+          : `${pending.length} answers needed`}
+      </strong>
       <ul>
         {pending.map((approval) => (
           <li key={approval.id}>
