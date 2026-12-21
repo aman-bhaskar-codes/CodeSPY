@@ -173,7 +173,7 @@ test("a New Project: the agent builds a minimal website, runs it and tests it on
     await page
       .locator('iframe[title="Workspace app preview"]')
       .evaluate((frame: HTMLIFrameElement) => {
-        frame.src = frame.src;
+        frame.setAttribute("src", frame.getAttribute("src") ?? "");
       });
     await expect(preview.getByText(note)).toBeVisible({ timeout: 30_000 });
   }
