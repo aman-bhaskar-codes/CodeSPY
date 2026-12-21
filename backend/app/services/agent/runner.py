@@ -377,7 +377,14 @@ class SessionRunner:
             policy=self.d.policy.with_rules(
                 await self.d.approvals.session_rules(org, session_id)
             ).with_take_over(take_over),
-            gate=DoneGate() if take_over else None,
+            gate=(
+                DoneGate(
+                    needs_check=build_preview
+                    and registry.tool(SessionBrowserActions.name) is not None
+                )
+                if take_over
+                else None
+            ),
             graph=graph is not None,
             binary=binary is not None,
             workflow=workflow,

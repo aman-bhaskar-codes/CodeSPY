@@ -54,6 +54,9 @@ class DoneGate:
     ceilings: TurnCeilings = field(default_factory=TurnCeilings)
     clock: Callable[[], float] = time.monotonic
     edited: bool = False
+    #: A Build and preview turn owes a passing browser check even when no tracked edit happened
+    #: (the agent may have written its files through a shell command).
+    needs_check: bool = False
     verified: bool = False
     tools: int = 0
     repairs: int = 0
@@ -90,7 +93,7 @@ class DoneGate:
 
     def at_finish(self) -> Decision:
         """The agent answered without asking for a tool: may the turn end?"""
-        if not self.edited or self.verified:
+        if not (self.edited or self.needs_check) or self.verified:
             return Decision("finish")
         if self.repairs < self.ceilings.max_repairs:
             self.repairs += 1

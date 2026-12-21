@@ -81,3 +81,12 @@ def test_a_browser_check_that_held_verifies_a_page_and_a_later_edit_resets_it():
     assert gate.note == "" and gate.at_finish().kind == "finish"
     gate.observe("apply_patch", ok())
     assert gate.at_finish().kind == "repair"
+
+
+def test_a_build_and_preview_turn_owes_a_browser_check_even_without_a_tracked_edit():
+    gate = DoneGate(needs_check=True)
+    gate.observe("run_command", ok())  # files written by a shell command are not tracked edits
+    assert gate.at_finish().kind == "repair"
+    gate.observe("run_session_browser_actions", ok())
+    assert gate.at_finish().kind == "finish"
+    assert DoneGate().at_finish().kind == "finish"  # an ordinary turn is not held
