@@ -58,16 +58,24 @@ test("a New Project: the agent builds a minimal website, runs it and tests it on
     await page
       .getByRole("combobox", { name: "Project stack" })
       .selectOption("full-stack");
+  // CODESPY_REACT=1: the React stack builds src/ offline into public/ and the agent checks the result in a browser.
+  const react = process.env.CODESPY_REACT === "1";
+  if (react)
+    await page
+      .getByRole("combobox", { name: "Project stack" })
+      .selectOption("react");
   // CODESPY_VAGUE_PROMPT=1: what a person really types, with no file names and no labels to hold on to.
   const vague = process.env.CODESPY_VAGUE_PROMPT === "1";
   await composer.fill(
-    fullStack
-      ? "Make me a notes app where I can save notes and they are still there after a reload."
-      : vague
-        ? "Make me a simple to-do app."
-        : "Create a minimal website: one public/index.html with inline CSS and JavaScript and no external assets. " +
-          "It has a heading that says Hello from CodeSPY, one short paragraph, and a button named Say hi that shows the message Hi there! when clicked. " +
-          "Launch it with the preview tool, then use the browser tool to click the button and assert the message is visible. Finish with a short report.",
+    react
+      ? "Make me a counter app: a heading named Counter, the text Count: 0, and a button named Increment that adds one each time it is pressed."
+      : fullStack
+        ? "Make me a notes app where I can save notes and they are still there after a reload."
+        : vague
+          ? "Make me a simple to-do app."
+          : "Create a minimal website: one public/index.html with inline CSS and JavaScript and no external assets. " +
+            "It has a heading that says Hello from CodeSPY, one short paragraph, and a button named Say hi that shows the message Hi there! when clicked. " +
+            "Launch it with the preview tool, then use the browser tool to click the button and assert the message is visible. Finish with a short report.",
   );
   await page.getByRole("button", { name: "Send" }).click();
 
@@ -161,7 +169,16 @@ test("a New Project: the agent builds a minimal website, runs it and tests it on
     );
   const preview = page.frameLocator('iframe[title="Workspace app preview"]');
   console.log(`run summary:\n${timeline()}`);
-  if (vague || fullStack) {
+  if (react) {
+    // A real build: sources in src/, a bundle in public/, and the page does what was asked.
+    expect(await files.read("src/App.tsx")).toContain("Increment");
+    expect(html).toContain("<script");
+    await expect(preview.getByText("Count: 0")).toBeVisible({
+      timeout: 30_000,
+    });
+    await preview.getByRole("button", { name: "Increment" }).click();
+    await expect(preview.getByText("Count: 1")).toBeVisible();
+  } else if (vague || fullStack) {
     // Whatever the agent chose to build: a real page with something to type into and something to press.
     expect(html.length).toBeGreaterThan(200);
     await expect(preview.getByRole("textbox").first()).toBeVisible({

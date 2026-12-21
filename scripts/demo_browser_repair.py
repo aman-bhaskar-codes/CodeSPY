@@ -641,6 +641,7 @@ def run_stack(args) -> int:
             api_env = dict(env)
             api_env.update(
                 {
+                    "AGENT_REACT_STARTER_IMAGE": "codespy-react-starter:local",
                     "AGENT_BROWSER_ACTIONS_IMAGE": "codespy-preview-actions:local",
                     "AGENT_BROWSER_ACTIONS_SECCOMP": str(
                         ROOT / "docker/preview-actions/seccomp.json"
