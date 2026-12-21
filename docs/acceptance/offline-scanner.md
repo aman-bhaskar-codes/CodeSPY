@@ -2,6 +2,8 @@
 
 The scanner adapter is development-only. No public scan endpoint, durable scan-job publication, findings API or vulnerability-free claim is enabled by this record.
 
+> **Update (2026-12-22).** The pins in `infra/scanner/requirements.txt` now carry Semgrep 1.190.0 (was 1.179.0), which moves `opentelemetry-api` to 1.45.3 and closes both OpenTelemetry advisories. The evidence below was recorded on the 1.179.0 image and is kept as it was. For 1.190.0 the rule pack validates and returns the same findings as 1.179.0 on a sample with a shell call and a certificate bypass, and the scanner unit tests pass. **The 1.190.0 image has not been built or qualified**: CI does not build the scanner image, and the real-container qualification was not re-run. The `mcp` (five advisories) and `wcmatch` (one) pins stay exact in Semgrep 1.190.0, so those advisories remain open until a newer Semgrep ships or an override is qualified in the real image.
+
 ## Implementation under test
 
 This record describes uncommitted working-tree changes based on `e754f550fbb61b54f646c1a7df120f26309a5c08`. It is local verification evidence, not evidence for a published GitHub commit or CI run.

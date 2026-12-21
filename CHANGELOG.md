@@ -5,6 +5,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Building Projects from a Prompt
+- Added New Project starters for static sites, small full-stack apps and React. The React stack builds offline from a pinned starter image (`build_react_app`, `AGENT_REACT_STARTER_IMAGE`) and publishes into `public/`; without the image the agent says React cannot be built here.
+- Added interactive browser checks against the session preview, run in a disposable container with no network, with linked files (stylesheets, scripts, images, fonts) fetched from the preview into an exact manifest.
+- Added an evidence-gated done check: a browser check proves work only if it asserted, held, raised no page error, found no missing linked file and is the latest result. A later edit or shell command revokes earlier proof, and the repair note sent to the model names what the last check lacked.
+- Added a take-over mode that runs bounded steps (including the React build) without approvals once the person hands over.
+- Fixed a browser-check failure under load: a longer first page load, one retry when a renderer crashes, and the error message now reaches the agent.
+- Added repair-before-edit for existing projects (a failing run must be seen first) and review routing to the read-only route.
+
+### Reverse Engineering (`ADR 0017`)
+- Added binary and bundle analysis tools: sections, symbols, imports, strings and disassembly for binaries; files, hosts and verification for bundles. Nothing admitted is executed.
+
+### Git, Hosting Runbook & Gallery
+- Added Git identity, a token broker and agent Git tools in the workspace, a curated extension gallery, and terminal acceptance coverage.
+- Added a single-host demo runbook (documentation only; nothing is deployed).
+
+### Scanner
+- Bumped the scanner image's Semgrep from 1.179.0 to 1.190.0, which moves the OpenTelemetry packages past two advisories. The `mcp` and `wcmatch` pins stay exact in every Semgrep release so far, so those advisories remain open until a newer Semgrep ships.
+
 ### Agent Runtime & Workbench (`ADR 0008`, `ADR 0009`, `ADR 0010`)
 - Added agent event protocol (`AgentEventV1`), durable session persistence, SSE streaming, encrypted effect journal, execution policy, approvals, checkpoints, and Docker sandbox adapter.
 - Added read, search, edit, `run_command`, `run_tests`, and explorer subagent tools with redaction and workspace conflict handling.

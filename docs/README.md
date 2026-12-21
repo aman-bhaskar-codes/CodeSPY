@@ -16,6 +16,7 @@
 - [ADR 0013: Repository knowledge graph](adr/0013-repository-knowledge-graph.md)
 - [ADR 0014: Dev environment and VS Code server](adr/0014-dev-environment-vscode-server.md)
 - [ADR 0016: Git and GitHub in the dev environment](adr/0016-git-and-github-in-dev-environment.md)
+- [ADR 0017: Reverse engineering binaries](adr/0017-reverse-engineering-binaries.md)
 
 ## Acceptance Records
 
@@ -92,6 +93,54 @@
 - [Reviewed memory and context](acceptance/reviewed-memory-context.md)
 - [MCP integration](acceptance/mcp-integration.md)
 
+### Building Projects with the Agent
+- [Agent versatility: what is built and what is proven](acceptance/agent-versatility-v2.md) (start here for status; the IDE is not qualified)
+- [New Project](acceptance/new-project.md)
+- [Interactive preview actions (browser checks)](acceptance/browser-actions.md)
+- [Workflow routing evaluation](acceptance/workflow-routing.md)
+- [Built-in workflow guides](acceptance/workflow-skills.md)
+- [Agent terminal](acceptance/agent-terminal.md)
+- [Ports and preview](acceptance/ports-preview.md)
+- [Network modes](acceptance/network-modes.md)
+- [Persistent home](acceptance/persistent-home.md)
+- [Dev image](acceptance/dev-image.md)
+- [Workspace editing](acceptance/workspace-editing.md) and [user edit attribution](acceptance/user-edit-attribution.md)
+- [Tasks](acceptance/tasks.md)
+- [Demo UI punch list](acceptance/ui-punch-list.md)
+
+### Git and GitHub in the Workspace
+- [Git workspace](acceptance/git-workspace.md)
+- [Git token broker](acceptance/git-token-broker.md)
+- [Git extension](acceptance/git-extension.md)
+- [GitHub URL import](acceptance/github-url-import.md)
+
+### Reverse Engineering, Scanning & Findings
+- [Binary analysis](acceptance/binary-analysis.md)
+- [Ingestion](acceptance/ingestion.md)
+- [Scanner admission](acceptance/scanner-admission.md)
+- [Offline scanner](acceptance/offline-scanner.md)
+- [Offline dependencies](acceptance/offline-dependencies.md)
+- [Durable findings](acceptance/durable-findings.md) and [findings materialization](acceptance/findings-materialization.md)
+- [Supply chain](acceptance/supply-chain.md)
+- [Source reading](acceptance/source-reading.md), [retrieval boundaries](acceptance/retrieval-boundaries.md), [graph retrieval](acceptance/graph-retrieval.md)
+- [Review queries](acceptance/review-queries.md), [evidence UX](acceptance/evidence-ux.md)
+- [Model connections](acceptance/model-connections.md) and [model accounting](acceptance/model-accounting.md)
+
+### Index Storage
+- [Index interface](acceptance/index-interface.md), [storage](acceptance/index-storage.md), [jobs](acceptance/index-jobs.md), [materialization](acceptance/index-materialization.md), [reads](acceptance/index-reads.md), [runtime](acceptance/index-runtime.md)
+- [Native vector storage](acceptance/native-vector-storage.md)
+
+### Workbench Details
+- [Editor groups](acceptance/editor-groups.md), [source editor](acceptance/source-editor.md), [workspace panes](acceptance/workspace-panes.md)
+- [Quick Open](acceptance/quick-open.md), [search and problems](acceptance/search-and-problems.md), [keyboard shortcuts](acceptance/keyboard-shortcuts.md), [terminal panel](acceptance/terminal-panel.md)
+- [Curated extension gallery](acceptance/extension-gallery.md)
+
+### Delivery Records
+- [Production entrypoint](acceptance/production-entrypoint.md)
+- [Proof of work](acceptance/proof-of-work.md)
+- [MVP Day 1 and 2](acceptance/mvp-day1-2.md)
+- [Architecture blueprint](acceptance/architecture-blueprint.md)
+
 ## Runbooks & References
 - [Architecture overview](architecture/README.md)
 - [Database operations](database.md)
@@ -101,3 +150,5 @@
 - [Operator budget runbook](operator-budget-runbook.md)
 - [Operator investigation runbook](operator-investigation-runbook.md)
 - [Operator MCP runbook](operator-mcp-runbook.md)
+- [Single-host demo runbook](operator-single-host-runbook.md)
+- [Finding support](finding-support.md), [scan status](scan-status.md), [source reading](source-reading.md), [triage and pagination](triage-and-pagination.md)
