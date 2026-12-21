@@ -36,8 +36,10 @@ TAKE_OVER_COMMANDS = (
     "cargo check*",
     # Fixed tools, not commands the model writes: the session's static preview server (it only
     # serves public/) and its browser check, inside the session's sandbox. The full-stack preview
-    # runs the server the agent wrote, so it still asks.
+    # runs the server the agent wrote, so it still asks. The React build is also fixed: it runs only
+    # in a throwaway container with no network, from the image's own config and no package scripts.
     "start_static_preview",
+    "build_react_app",
     "session_browser_actions",
 )
 #: A command containing one of these is never run by the take-over list; it waits for a person.
