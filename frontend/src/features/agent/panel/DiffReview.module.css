@@ -2,7 +2,8 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  min-width: min(720px, 80vw);
+  width: min(760px, 88vw);
+  max-height: 76vh;
 }
 .hunks {
   margin: 0;
@@ -14,11 +15,19 @@
 }
 .files {
   margin: 0;
-  padding: 0;
+  padding: 0 2px 0 0;
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
+  overflow-y: auto;
+  min-height: 0;
+}
+.file {
+  padding: 10px 12px;
+  border: 1px solid var(--cs-border);
+  border-radius: 10px;
+  background: var(--cs-panel);
 }
 .fileHeader {
   display: flex;
@@ -28,9 +37,9 @@
   margin-bottom: 6px;
 }
 .hunk {
-  padding: 4px 8px;
+  padding: 6px 10px;
   border: 1px solid var(--cs-border);
-  border-radius: var(--cs-radius);
+  border-radius: 8px;
 }
 .hunk[data-selected] {
   border-color: var(--cs-action);
@@ -44,8 +53,10 @@
   min-height: 120px;
 }
 .diff {
-  height: 180px;
+  height: 220px;
   border: 1px solid var(--cs-border);
+  border-radius: 8px;
+  overflow: hidden;
 }
 .diff:focus-within {
   outline: 1px solid var(--cs-focus);
@@ -64,5 +75,15 @@
 .footer {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--cs-border);
+}
+.footer button,
+.fileHeader button {
+  min-height: 28px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 12px;
 }
