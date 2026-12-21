@@ -13,7 +13,7 @@ ALIAS = UUID(int=1).hex
 def test_tool_adapter_uses_injected_layout_without_accepting_uploaded_configuration():
     runtime = ToolRuntime(
         tool="semgrep",
-        version="1.179.0",
+        version="1.190.0",
         executable=Path("/trusted/bin/scan"),
         artifact=Path("/trusted/bin/core"),
         rules=Path("/trusted/rules/authored.yml"),
@@ -34,7 +34,7 @@ def test_runtime_rejects_ambiguous_or_remote_executable_location(path):
     with pytest.raises(ValueError):
         ToolRuntime(
             tool="semgrep",
-            version="1.179.0",
+            version="1.190.0",
             executable=Path(path),
             artifact=Path("/trusted/core"),
             rules=Path("/trusted/rules.yml"),

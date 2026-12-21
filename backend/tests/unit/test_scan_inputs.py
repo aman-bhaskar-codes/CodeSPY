@@ -26,7 +26,7 @@ def manifest() -> RuntimeManifest:
         tools=(
             ToolRuntime(
                 tool="semgrep",
-                version="1.179.0",
+                version="1.190.0",
                 executable=Path("/usr/local/bin/semgrep"),
                 artifact=Path("/opt/semgrep-core"),
                 rules=Path("/opt/rules/source.yml"),

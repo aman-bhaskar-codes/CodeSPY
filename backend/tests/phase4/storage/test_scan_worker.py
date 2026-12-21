@@ -47,7 +47,7 @@ async def test_scan_worker_releases_locks_before_transport_and_publishes_zero_ma
                         omitted_file_ids=(),
                         observations=(),
                     )
-                    return _issue(request, result, "sha256:" + config.runtime_digest, "1.179.0")
+                    return _issue(request, result, "sha256:" + config.runtime_digest, "1.190.0")
 
             return Native()
 

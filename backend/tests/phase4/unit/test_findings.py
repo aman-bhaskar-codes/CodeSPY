@@ -42,7 +42,7 @@ def native_case(tmp_path):
         ),
     )
     # Unit-only trusted broker seam; this fixture does not run a native predicate.
-    receipt = _issue(request, result, IMAGE, "1.179.0")
+    receipt = _issue(request, result, IMAGE, "1.190.0")
     catalog = module.reviewed_catalog((request.profile,))
     spec = module.ScanPublicationSpecV1(
         scope=request.scope,

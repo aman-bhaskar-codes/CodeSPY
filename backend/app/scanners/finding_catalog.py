@@ -86,7 +86,7 @@ def reviewed_catalog(profiles: tuple[ScannerProfileV1, ...]) -> FindingCatalogV1
                     rule_id=rule,
                     category=category,
                     profile_digest=semantic_digest(profile.model_dump()),
-                    provider_version="1.179.0" if profile.tool == "semgrep" else "8.30.1",
+                    provider_version="1.190.0" if profile.tool == "semgrep" else "8.30.1",
                     title=title,
                     severity=severity,
                     severity_basis=(

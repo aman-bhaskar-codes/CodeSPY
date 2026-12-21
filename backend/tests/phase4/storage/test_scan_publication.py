@@ -52,7 +52,7 @@ async def publication_case(api_factory, broker_factory, migration_factory, tmp_p
         ),
     )
     draft = FindingMaterializer(reviewed_catalog((request.profile,))).materialize(
-        publication, (_issue(request, result, "sha256:" + config.runtime_digest, "1.179.0"),)
+        publication, (_issue(request, result, "sha256:" + config.runtime_digest, "1.190.0"),)
     )
     return ctx, spec, job, lease, draft
 

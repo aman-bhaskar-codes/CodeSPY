@@ -324,7 +324,7 @@ async def test_complete_connected_local_journey(
                         ),
                     )
                     return _issue_scan(
-                        request, result, "sha256:" + scan_config.runtime_digest, "1.179.0"
+                        request, result, "sha256:" + scan_config.runtime_digest, "1.190.0"
                     )
 
             return Native()

@@ -14,7 +14,7 @@ def setup_manifest(root):
     rules.write_bytes(b"trusted synthetic rules")
     tool = ToolRuntime(
         tool="semgrep",
-        version="1.179.0",
+        version="1.190.0",
         executable=executable,
         artifact=executable,
         rules=rules,
