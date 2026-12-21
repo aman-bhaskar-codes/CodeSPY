@@ -50,14 +50,14 @@ async def test_a_turn_without_edits_ends_at_once_and_ordinary_turns_are_not_gate
 
 async def test_a_runaway_turn_stops_at_the_step_ceiling_and_says_so(factory, tmp_path):
     reads = [
-        ScriptedTurn(tool_calls=[call(f"r{n}", "read_file", path="src/app.py")]) for n in range(30)
+        ScriptedTurn(tool_calls=[call(f"r{n}", "read_file", path="src/app.py")]) for n in range(50)
     ]
     world = await build_world(factory, tmp_path, reads, mode="act")
     await drive(world)
     await world.say("Keep looking")
     assert "turn_step_ceiling" in error_codes(await world.events())
     assert await world.status() == "idle"
-    assert len(world.model.requests) == 25
+    assert len(world.model.requests) == 40
 
 
 async def test_research_tools_exist_only_for_a_driving_session_with_search_configured(

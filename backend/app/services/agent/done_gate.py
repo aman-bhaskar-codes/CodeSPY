@@ -37,8 +37,8 @@ REPAIR_NOTE = (
 
 @dataclass(frozen=True)
 class TurnCeilings:
-    max_steps: int = 25
-    max_tools: int = 30
+    max_steps: int = 40
+    max_tools: int = 40
     max_repairs: int = 2
     max_seconds: float = 600.0
 
