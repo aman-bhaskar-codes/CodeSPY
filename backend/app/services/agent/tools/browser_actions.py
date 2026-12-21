@@ -1,5 +1,6 @@
 """Approved, bounded browser interactions with a copied session preview."""
 
+import base64
 import hashlib
 import json
 from collections.abc import Sequence
@@ -9,7 +10,12 @@ from uuid import UUID
 import httpx
 from pydantic import Field, model_validator
 
-from app.contracts.agent_tools import AgentToolArgs, AgentToolResultV1, ToolFrameV1
+from app.contracts.agent_tools import (
+    AgentToolArgs,
+    AgentToolResultV1,
+    ReviewImageV1,
+    ToolFrameV1,
+)
 from app.domain.scope import TenantContext
 from app.services.agent.tools.base import ToolContext, fail, succeed
 from app.services.agent.tools.exec_tools import ExecPlan, ExecTool
@@ -17,7 +23,7 @@ from app.services.agent.tools.preview import PortTarget, PreviewUnavailableError
 from app.services.agent.tools.preview_assets import Resource, fetch_resources
 
 #: Actions about the whole page, so they take no role or name.
-PAGE_ACTIONS = frozenset({"reload", "observe", "viewport", "assert_fits"})
+PAGE_ACTIONS = frozenset({"reload", "observe", "viewport", "assert_fits", "capture"})
 #: Fixed screen sizes (width x height) the browser can switch to, so layout is checked at each.
 VIEWPORTS = {"mobile": (375, 812), "tablet": (768, 1024), "desktop": (1280, 800)}
 
@@ -33,6 +39,7 @@ class BrowserAction(AgentToolArgs):
         "assert_hidden",
         "viewport",
         "assert_fits",
+        "capture",
     ]
     role: Literal["button", "textbox", "combobox", "checkbox", "listitem", "heading"] | None = None
     name: str | None = Field(default=None, min_length=1, max_length=160)
@@ -64,6 +71,7 @@ def step_label(index: int, action: BrowserAction) -> str:
         "reload": "Reload the page",
         "viewport": f"Switch to a {action.value} screen",
         "assert_fits": "Check nothing spills past the screen width",
+        "capture": "Take a picture of the page for review",
         "observe": "Read the page",
     }
     return f"{index + 1}. {verbs[action.action]}"[:160]
@@ -112,7 +120,9 @@ class SessionBrowserActions(ExecTool):
         "With approval, run a short sequence of accessible browser actions on the preview port "
         "named by the user. Filter selects an option by exact label or value. "
         "Observe returns visible page text. Viewport (value mobile, tablet or desktop) switches "
-        "the screen size; assert_fits fails if the page scrolls sideways at the current size."
+        "the screen size; assert_fits fails if the page scrolls sideways at the current size. "
+        "Capture keeps one picture of the page for you to look at when images are enabled; "
+        "it proves nothing by itself."
     )
     args_model = BrowserActionsArgs
     timeout_seconds = 40
@@ -171,6 +181,7 @@ class SessionBrowserActions(ExecTool):
             return fail(
                 "unavailable", "browser_actions_failed", "The isolated browser could not finish."
             )
+        review = _review_image(evidence.get("review"), args.actions)
         frames = tuple(
             ToolFrameV1(
                 index=frame["index"],
@@ -209,6 +220,7 @@ class SessionBrowserActions(ExecTool):
                     "status": "invalid",
                     "error_code": "browser_check_failed",
                     "frames": frames,
+                    "review_image": review,
                 }
             )
         return succeed(
@@ -225,5 +237,32 @@ class SessionBrowserActions(ExecTool):
                 "page_errors": evidence["errors"],
                 "resources": len(resources),
                 "resources_missing": [path[:80] for path in missing[:8]],
+                **({"review_image": True} if review is not None else {}),
             },
-        ).model_copy(update={"frames": frames})
+        ).model_copy(update={"frames": frames, "review_image": review})
+
+
+MAX_REVIEW_BYTES = 150_000
+
+
+def _review_image(raw: Any, actions: Sequence[BrowserAction]) -> ReviewImageV1 | None:
+    """The one picture a ``capture`` step kept, if it is a small well-formed JPEG; else none."""
+    if not isinstance(raw, dict) or "capture" not in {a.action for a in actions}:
+        return None
+    data, width, height = raw.get("jpeg"), raw.get("width"), raw.get("height")
+    if not isinstance(data, str) or type(width) is not int or type(height) is not int:
+        return None
+    try:
+        image = base64.b64decode(data, validate=True)
+    except ValueError:
+        return None
+    if len(image) > MAX_REVIEW_BYTES or image[:3] != b"\xff\xd8\xff":
+        return None
+    if not 1 <= width <= 2000 or not 1 <= height <= 4000:
+        return None
+    return ReviewImageV1(
+        label=f"the page at {width} by {height} pixels",
+        jpeg_base64=data,
+        width=width,
+        height=height,
+    )

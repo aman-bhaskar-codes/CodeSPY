@@ -178,3 +178,34 @@ def test_the_three_screen_sizes_are_accepted(size):
 def test_screen_actions_take_only_a_known_size_and_no_target(bad):
     with pytest.raises(ValidationError):
         BrowserAction.model_validate(bad)
+
+
+REVIEW = {"jpeg": "/9j/4AAQ", "width": 375, "height": 812}
+
+
+def test_only_a_small_well_formed_picture_from_a_capture_step_is_kept():
+    import base64
+
+    from app.services.agent.tools.browser_actions import MAX_REVIEW_BYTES, _review_image
+
+    capture = [BrowserAction(action="capture")]
+    good = {"jpeg": base64.b64encode(b"\xff\xd8\xff\xe0abc").decode(), "width": 375, "height": 812}
+    kept = _review_image(good, capture)
+    assert kept is not None and kept.width == 375 and "375 by 812" in kept.label
+    assert _review_image(good, [BrowserAction(action="observe")]) is None  # nothing asked for it
+    assert _review_image(None, capture) is None
+    assert _review_image({**good, "width": "375"}, capture) is None
+    assert _review_image({**good, "height": 9000}, capture) is None
+    assert _review_image({**good, "jpeg": "!!!"}, capture) is None
+    html = base64.b64encode(b"<html>not an image</html>").decode()
+    assert _review_image({**good, "jpeg": html}, capture) is None
+    big = base64.b64encode(b"\xff\xd8\xff" + b"x" * MAX_REVIEW_BYTES).decode()
+    assert _review_image({**good, "jpeg": big}, capture) is None
+
+
+def test_capture_takes_no_target_or_value():
+    BrowserAction(action="capture")
+    with pytest.raises(ValidationError):
+        BrowserAction(action="capture", value="mobile")
+    with pytest.raises(ValidationError):
+        BrowserAction.model_validate({"action": "capture", "role": "heading", "name": "x"})

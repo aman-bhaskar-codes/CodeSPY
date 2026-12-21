@@ -87,6 +87,8 @@ class AgentRuntimeSettings:
     durable_wakeups: bool = False
     ollama_model: str = ""
     local_workflow_routing: bool = False
+    #: Show the model one review picture from a browser check (``AGENT_MODEL_IMAGES=1``, Gemini).
+    model_images: bool = False
     #: The product's SearXNG (``AGENT_SEARXNG_URL``); with it, Agent drives sessions can research.
     searxng_url: str = ""
 
@@ -193,6 +195,7 @@ class AgentRuntimeSettings:
             durable_wakeups=durable_wakeups,
             ollama_model=ollama_model,
             local_workflow_routing=workflow_routing == "local",
+            model_images=env.get("AGENT_MODEL_IMAGES") == "1" and model == "gemini",
             searxng_url=env.get("AGENT_SEARXNG_URL", "").strip(),
             vscode_server_dir=Path(server_dir) if server_dir else None,
             vscode_server_command=tuple(
@@ -315,6 +318,7 @@ def build_agent_runtime(
         ),
     )
     deps.local_workflow_routing = settings.local_workflow_routing
+    deps.model_images = settings.model_images
     deps.mcp_evidence_factory = api_factory if settings.mcp_evidence else None
     if settings.preview_browser_image and isinstance(sandbox, DevContainerSandbox):
         deps.preview_renderer = DockerPreviewRenderer(settings.preview_browser_image)

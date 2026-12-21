@@ -24,6 +24,15 @@ class ModelToolCall:
 
 
 @dataclass(frozen=True)
+class ModelImage:
+    """A picture shown with a tool result: bounded, one purpose, never stored in events."""
+
+    mime: Literal["image/jpeg"]
+    data: bytes
+    label: str
+
+
+@dataclass(frozen=True)
 class ModelMessage:
     """One message of the conversation the model is shown."""
 
@@ -32,6 +41,8 @@ class ModelMessage:
     tool_calls: tuple[ModelToolCall, ...] = ()
     #: For a ``tool`` message: the call it answers.
     tool_call_id: str | None = None
+    #: For a ``tool`` message: pictures shown with its result (only if the session enables them).
+    images: tuple[ModelImage, ...] = ()
 
 
 @dataclass(frozen=True)

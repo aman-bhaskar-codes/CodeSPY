@@ -56,7 +56,7 @@ class DockerBrowserActions:
                 "--env=HOME=/tmp",
                 "--",
                 self.image,
-                limit=512 * 1024,
+                limit=1024 * 1024,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,
@@ -70,7 +70,7 @@ class DockerBrowserActions:
                 else:
                     output = await self._live(process, payload, uds)
                 await process.wait()
-            if process.returncode or len(output) > 512 * 1024:
+            if process.returncode or len(output) > 1024 * 1024:
                 raise PreviewUnavailableError
             result = json.loads(output)
             expected = [action.action for action in actions]

@@ -93,3 +93,16 @@ async def test_the_same_fixed_width_page_fits_on_a_desktop_screen():
     desktop = BrowserAction(action="viewport", value="desktop")
     result = await browser.run(WIDE, [desktop, FIT])
     assert result["failure"] is None
+
+
+async def test_a_capture_step_returns_one_real_picture_of_the_page_at_that_size():
+    import base64
+
+    browser = DockerBrowserActions(IMAGE, SECCOMP)
+    steps = [BrowserAction(action="viewport", value="mobile"), BrowserAction(action="capture")]
+    result = await browser.run(FLUID, steps)
+    review = result["review"]
+    assert (review["width"], review["height"]) == (375, 812)
+    image = base64.b64decode(review["jpeg"])
+    assert image[:3] == b"\xff\xd8\xff" and len(image) <= 150_000
+    assert (await browser.run(FLUID, [BrowserAction(action="observe")])).get("review") is None

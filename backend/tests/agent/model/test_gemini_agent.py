@@ -7,6 +7,7 @@ import pytest
 from app.adapters.model.gemini_agent import GeminiAgentModel, GeminiPrices, _contents, build_body
 from app.ports.agent_model import (
     Finished,
+    ModelImage,
     ModelMessage,
     ModelRequest,
     ModelToolCall,
@@ -464,3 +465,36 @@ def test_a_request_never_ends_with_the_models_own_turn():
         ModelMessage("tool", "ok", tool_call_id="c1"),
     )
     assert [c["role"] for c in _contents(done)] == ["user", "model", "user"]
+
+
+def test_a_review_picture_follows_the_whole_group_of_tool_results():
+    calls = (ModelToolCall("a", "read_file", "{}"), ModelToolCall("b", "read_file", "{}"))
+    picture = ModelImage("image/jpeg", b"\xff\xd8\xff-jpeg", "the page at 375 by 812 pixels")
+    contents = _contents(
+        (
+            ModelMessage("user", text="look"),
+            ModelMessage("assistant", tool_calls=calls),
+            ModelMessage("tool", text="one", tool_call_id="a", images=(picture,)),
+            ModelMessage("tool", text="two", tool_call_id="b"),
+        )
+    )
+    parts = contents[-1]["parts"]
+    assert [next(iter(p)) for p in parts] == [
+        "functionResponse",
+        "functionResponse",
+        "text",
+        "inlineData",
+    ]
+    assert parts[3]["inlineData"]["mimeType"] == "image/jpeg"
+    assert "375 by 812" in parts[2]["text"]
+
+
+def test_a_conversation_without_pictures_is_unchanged():
+    contents = _contents(
+        (
+            ModelMessage("user", text="look"),
+            ModelMessage("assistant", tool_calls=(ModelToolCall("a", "read_file", "{}"),)),
+            ModelMessage("tool", text="one", tool_call_id="a"),
+        )
+    )
+    assert [next(iter(p)) for p in contents[-1]["parts"]] == ["functionResponse"]

@@ -431,6 +431,7 @@ def build_local_agent(
             == "local"
         ),
         mcp_evidence_factory=factory if os.environ.get("AGENT_MCP_EVIDENCE") == "1" else None,
+        model_images=os.environ.get("AGENT_MODEL_IMAGES") == "1",
         kill=kill,
         audit=audit,
         limits=LimitService(

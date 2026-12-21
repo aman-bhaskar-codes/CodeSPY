@@ -6,6 +6,7 @@ const readline = require("node:readline");
 const { once } = require("node:events");
 
 const VIEWPORTS = { mobile: [375, 812], tablet: [768, 1024], desktop: [1280, 800] };
+const MAX_REVIEW_BYTES = 150_000;
 const MAX_FRAMES = 12;
 const MAX_FRAME_BYTES = 30_000;
 
@@ -154,6 +155,7 @@ async function run() {
       } catch { /* a missing picture never fails the check */ }
     }
     let failure = null;
+    let review = null;
     for (const action of actions) {
       try {
         if (page.url() !== address) throw new Error("navigation blocked");
@@ -164,6 +166,16 @@ async function run() {
           if (!size) throw new Error("unsupported action");
           await page.setViewportSize({ width: size[0], height: size[1] });
           await page.waitForTimeout(150);
+        } else if (action.action === "capture") {
+          // One better picture for the model to look at, kept apart from the small timeline frames.
+          const size = page.viewportSize();
+          let jpeg = null;
+          for (const quality of [70, 45]) {
+            const shot = await page.screenshot({ type: "jpeg", quality, timeout: 2000 });
+            if (shot.length <= MAX_REVIEW_BYTES) { jpeg = shot; break; }
+          }
+          if (jpeg === null) throw new Error("capture too large");
+          review = { jpeg: jpeg.toString("base64"), width: size.width, height: size.height };
         } else if (action.action === "assert_fits") {
           const wide = await page.evaluate(() => {
             const root = document.documentElement;
@@ -210,7 +222,7 @@ async function run() {
       }
     }
     const text = (await page.locator("body").innerText()).slice(0, 8192);
-    process.stdout.write(JSON.stringify({ outcomes, blocked, errors, text, failure, apiResponses, frames }) + "\n");
+    process.stdout.write(JSON.stringify({ outcomes, blocked, errors, text, failure, apiResponses, frames, review }) + "\n");
     await lines.return();
     process.stdin.pause();
   } finally {

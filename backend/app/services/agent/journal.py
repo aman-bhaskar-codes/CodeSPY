@@ -49,7 +49,7 @@ class JournalCipher:
 
 def _not_frames() -> Any:
     """Pictures from a browser check share the tool kind but are not effects of the loop."""
-    return ~agent_effects.c.effect_id.like("frames:%")
+    return ~agent_effects.c.effect_id.like("frames:%") & ~agent_effects.c.effect_id.like("review:%")
 
 
 def _encode(payload: dict[str, Any]) -> bytes:

@@ -12,6 +12,7 @@ per profile (``thinkingLevel`` for 3.x and later, a budget of 0 for 2.5-class mo
 """
 
 import asyncio
+import base64
 import contextlib
 import json
 import logging
@@ -91,7 +92,11 @@ def _contents(messages: tuple[ModelMessage, ...]) -> list[dict[str, Any]]:
         else:
             contents.append({"role": role, "parts": parts})
 
+    pictures: list[dict[str, Any]] = []
     for message in messages:
+        if message.role != "tool" and pictures:
+            add("user", pictures)
+            pictures = []
         if message.role == "tool":
             name = names.get(message.tool_call_id or "")
             if name is None:
@@ -100,6 +105,17 @@ def _contents(messages: tuple[ModelMessage, ...]) -> list[dict[str, Any]]:
                 "user",
                 [{"functionResponse": {"name": name, "response": {"result": message.text}}}],
             )
+            # Pictures follow the whole group of results (Gemini wants the function responses first).
+            for image in message.images:
+                pictures.append({"text": f"Picture from the tool result: {image.label}"})
+                pictures.append(
+                    {
+                        "inlineData": {
+                            "mimeType": image.mime,
+                            "data": base64.b64encode(image.data).decode(),
+                        }
+                    }
+                )
         elif message.role == "assistant":
             parts: list[dict[str, Any]] = []
             if message.text:
@@ -115,6 +131,8 @@ def _contents(messages: tuple[ModelMessage, ...]) -> list[dict[str, Any]]:
             add("model", parts)
         else:
             add("user", [{"text": message.text}] if message.text else [])
+    if pictures:
+        add("user", pictures)
     if contents and contents[-1]["role"] == "model":
         # Gemini refuses a request that ends with the model's own turn (the done-gate sends an agent back to
         # verify after it has answered in text); the instruction itself is in the system prompt.

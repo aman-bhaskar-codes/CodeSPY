@@ -13,6 +13,7 @@ and when a budget runs out.
 """
 
 import asyncio
+import base64
 import contextlib
 import dataclasses
 import json
@@ -37,6 +38,7 @@ from app.models.agent_tables import agent_events, agent_sessions
 from app.ports.agent_model import (
     AgentModelPort,
     Finished,
+    ModelImage,
     ModelMessage,
     ModelRequest,
     ModelToolCall,
@@ -162,6 +164,9 @@ class AgentDeps:
     #: How ``web_fetch`` reads a page; None uses the public-address-checked fetcher.
     research_fetch: Callable[[str], Awaitable[FetchedPage]] | None = None
     browser_actions: BrowserActionsRenderer | None = None
+    #: Show the model the one review picture a browser check kept (``AGENT_MODEL_IMAGES=1``, Gemini only).
+    #: Off, a session behaves exactly as before and no picture ever leaves the journal.
+    model_images: bool = False
 
 
 @dataclass
@@ -843,6 +848,7 @@ class SessionRunner:
             for eid, r in await self.d.journal.receipts(org, sid, "tool")
         }
         messages: list[ModelMessage] = []
+        latest_review: tuple[int, str] | None = None
         ranges = await self.checkpoints.hidden_ranges(org, sid, events)
         unseen = {  # calls first proposed after a restored checkpoint were never made, as far as the model knows
             e.payload["tool_call_id"]
@@ -868,6 +874,24 @@ class SessionRunner:
                         messages.append(
                             ModelMessage("tool", text=_for_model(result), tool_call_id=call.id)
                         )
+                        if result["result"].get("data", {}).get("review_image"):
+                            latest_review = (len(messages) - 1, call.id)
+        if self.d.model_images and latest_review is not None:
+            # Only the newest picture is shown, so the cost of a long session stays flat.
+            index, call_id = latest_review
+            picture = await self.d.journal.get(org, sid, f"review:{call_id}", "receipt")
+            if picture is not None:
+                with contextlib.suppress(ValueError):
+                    messages[index] = dataclasses.replace(
+                        messages[index],
+                        images=(
+                            ModelImage(
+                                "image/jpeg",
+                                base64.b64decode(picture["jpeg_base64"], validate=True),
+                                str(picture["label"])[:160],
+                            ),
+                        ),
+                    )
         specs = tuple(
             ModelToolSpec(s.name, s.description, s.parameters_schema) for s in run.registry.specs()
         )
@@ -1542,7 +1566,7 @@ class SessionRunner:
             "receipt",
             "tool",
             {
-                "result": result.model_dump(mode="json", exclude={"frames"}),
+                "result": result.model_dump(mode="json", exclude={"frames", "review_image"}),
                 "frame_count": len(result.frames),
             },
         )
@@ -1554,6 +1578,15 @@ class SessionRunner:
                 "receipt",
                 "tool",
                 {"frames": [f.model_dump(mode="json") for f in result.frames]},
+            )
+        if result.review_image is not None:
+            await self.d.journal.put(
+                org,
+                sid,
+                f"review:{call.id}",
+                "receipt",
+                "tool",
+                result.review_image.model_dump(mode="json"),
             )
         if run.gate is not None:
             run.gate.observe(call.name, result)
