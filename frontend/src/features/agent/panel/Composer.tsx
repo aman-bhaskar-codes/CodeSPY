@@ -25,6 +25,13 @@ interface Props {
   onStop: () => void;
 }
 
+/** The message prefix that tells the server which kind of project to build. */
+const STACK_PREFIX: Record<string, string> = {
+  static: "build-preview",
+  "full-stack": "build-full-stack",
+  react: "build-react",
+};
+
 /** The message box. Ctrl or Cmd with Enter sends; Esc, while the agent works, stops it. */
 export function Composer({
   closedReason,
@@ -67,7 +74,7 @@ export function Composer({
     try {
       await onSend(
         buildPreviewAvailable && !planMode && buildPreview
-          ? `/${stack === "full-stack" ? "build-full-stack" : "build-preview"} ${value}`
+          ? `/${STACK_PREFIX[stack] ?? "build-preview"} ${value}`
           : value,
       );
       setText("");
@@ -115,6 +122,7 @@ export function Composer({
                 >
                   <option value="static">Static</option>
                   <option value="full-stack">Full stack</option>
+                  <option value="react">React</option>
                 </select>
               </label>
             )}

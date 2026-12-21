@@ -11,6 +11,6 @@ FROM node:24.22.1-bookworm
 ENV NODE_ENV=development npm_config_offline=true npm_config_update_notifier=false
 WORKDIR /starter
 COPY --from=deps /starter/node_modules ./node_modules
-COPY package.json package-lock.json index.html tsconfig.json vite.config.ts ./
+COPY package.json package-lock.json index.html tsconfig.json vite.config.ts build.cjs ./
 COPY src ./src
 USER node

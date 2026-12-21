@@ -86,6 +86,7 @@ class StartStaticPreview(ExecTool):
         )
 
 
+REACT_PREVIEW_PREFIX = "/build-react "
 FULL_STACK_PREVIEW_PREFIX = "/build-full-stack "
 FULL_STACK_FRONTEND = """
 from http.client import HTTPConnection

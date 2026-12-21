@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.adapters.sandbox.browser_actions import DockerBrowserActions
 from app.adapters.sandbox.devcontainer import DevContainerSandbox
 from app.adapters.sandbox.fake import FakeSandbox, ScriptedExec
+from app.adapters.sandbox.react_builder import DockerReactBuilder
 from app.contracts.workspace import ExecRequestV1, SnapshotRefV1
 from app.domain.scope import TenantContext
 from app.logging_safe import describe
@@ -448,6 +449,9 @@ def build_local_agent(
         browser_seccomp = os.environ.get("AGENT_BROWSER_ACTIONS_SECCOMP")
         if browser_image and browser_seccomp:
             deps.browser_actions = DockerBrowserActions(browser_image, Path(browser_seccomp))
+        react_image = os.environ.get("AGENT_REACT_STARTER_IMAGE", "").strip()
+        if react_image:
+            deps.react_builder = DockerReactBuilder(react_image)
     runner = SessionRunner(deps)
     scheduler = LocalScheduler(runner)
     command_factory = command_factory or factory

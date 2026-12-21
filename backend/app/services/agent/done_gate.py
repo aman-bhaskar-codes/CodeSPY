@@ -24,6 +24,8 @@ from app.contracts.agent_tools import AgentToolResultV1
 
 EDIT_TOOLS = frozenset({"apply_patch", "create_file", "delete_path", "move_path"})
 VERIFY_TOOL = "run_tests"
+#: A React build is a verification too: its success means typecheck, tests and the bundle passed.
+VERIFY_TOOLS = frozenset({VERIFY_TOOL, "build_react_app"})
 #: A page has no test runner: a browser check whose assertions all held is its proof.
 BROWSER_CHECK_TOOL = "run_session_browser_actions"
 
@@ -106,7 +108,7 @@ class DoneGate:
         self.tools += 1
         if result.error_code == "reproduce_first":
             self.turned_back += 1
-        elif tool == VERIFY_TOOL and not self.edited and result.tests is not None:
+        elif tool in VERIFY_TOOLS and not self.edited and result.tests is not None:
             self.reproduced = self.reproduced or result.tests.failed > 0
         if tool in EDIT_TOOLS and result.status == "ok":
             self.edited, self.verified = True, False
@@ -119,7 +121,7 @@ class DoneGate:
         elif tool in MAY_CHANGE_FILES and result.status in {"ok", "partial"}:
             # A shell command may have rewritten the page or its data: any earlier proof is stale.
             self.verified = False
-        elif tool == VERIFY_TOOL and result.status == "ok":
+        elif tool in VERIFY_TOOLS and result.status == "ok":
             tests = result.tests
             if tests is not None and tests.failed == 0 and tests.passed > 0:
                 self.verified, self.note = True, ""

@@ -96,6 +96,7 @@ from app.services.agent.tools.preview import (
     PreviewRenderer,
     requested_preview_port,
 )
+from app.services.agent.tools.react_build import BuildReactApp, ReactBuilder
 from app.services.agent.tools.registry import ToolRegistry, guarded
 from app.services.agent.tools.research_tools import WebFetch, research_tools
 from app.services.agent.tools.runners import event_payload
@@ -103,6 +104,7 @@ from app.services.agent.tools.skill_tools import LoadSkill
 from app.services.agent.tools.start_preview import (
     BUILD_PREVIEW_PREFIX,
     FULL_STACK_PREVIEW_PREFIX,
+    REACT_PREVIEW_PREFIX,
     StartFullStackPreview,
     StartStaticPreview,
 )
@@ -167,6 +169,8 @@ class AgentDeps:
     #: Show the model the one review picture a browser check kept (``AGENT_MODEL_IMAGES=1``, Gemini only).
     #: Off, a session behaves exactly as before and no picture ever leaves the journal.
     model_images: bool = False
+    #: Builds the pinned React starter offline (``AGENT_REACT_STARTER_IMAGE``); None means no React stack.
+    react_builder: ReactBuilder | None = None
 
 
 @dataclass
@@ -291,19 +295,25 @@ class SessionRunner:
         )
         prompt = messages[-1].payload["text"]
         full_stack = prompt.startswith(FULL_STACK_PREVIEW_PREFIX)
+        react = prompt.startswith(REACT_PREVIEW_PREFIX) and self.d.react_builder is not None
         build_preview = (
             row.mode == "act"
             and self.d.preview_target is not None
-            and (full_stack or prompt.startswith(BUILD_PREVIEW_PREFIX))
+            and (full_stack or react or prompt.startswith(BUILD_PREVIEW_PREFIX))
         )
+        react_unavailable = prompt.startswith(REACT_PREVIEW_PREFIX) and self.d.react_builder is None
         if build_preview:
             workflow = "improve"
+        elif react_unavailable:
+            workflow = "clarify"  # no tools: the person asked for React and gets an honest answer
         registry = tools_for_mode(
             row.mode, graph=graph is not None, binary=binary is not None, workflow=workflow
         )
         if build_preview:
             launch = StartFullStackPreview() if full_stack else StartStaticPreview()
             registry = ToolRegistry([*registry.tools(), launch])
+            if react and self.d.react_builder is not None:
+                registry = ToolRegistry([*registry.tools(), BuildReactApp(self.d.react_builder)])
             if self.d.browser_actions is not None and self.d.preview_target is not None:
                 registry = ToolRegistry(
                     [
@@ -904,6 +914,7 @@ class SessionRunner:
                 compaction.stubbed_results,
                 compaction.condensed_exchanges,
             )
+        latest_user = next((item.text for item in reversed(messages) if item.role == "user"), "")
         system = self._system_prompt(run).text("system.md")
         if run.workflow is not None:
             logger.info(
@@ -911,6 +922,12 @@ class SessionRunner:
             )
         if run.workflow in ("evidence_lookup", "reverse_engineer"):
             system += "\n\nThis turn is read-only. Use source evidence and report what you found."
+        elif run.workflow == "clarify" and latest_user.startswith(REACT_PREVIEW_PREFIX):
+            system += (
+                "\n\nThe user chose a React project, but this server has no offline React starter "
+                "configured, so React cannot be built here. Say so plainly and briefly. Do not "
+                "build a plain HTML page or any other stack in its place."
+            )
         elif run.workflow == "clarify":
             system += "\n\nAsk the user to clarify their goal or target. No tools are available."
         elif run.workflow == "preview_check":
@@ -929,7 +946,6 @@ class SessionRunner:
                     "\n\nPreview inspection needs one explicit port and an available renderer. "
                     "Do not claim to have inspected the preview."
                 )
-        latest_user = next((item.text for item in reversed(messages) if item.role == "user"), "")
         browser_actions_available = run.registry.tool(SessionBrowserActions.name) is not None
         run.skill = (
             workflow_skill_name(
@@ -970,6 +986,20 @@ class SessionRunner:
                     "assertion, inspect the relevant frontend and backend source, propose a minimal fix, and rerun "
                     "the same behavior in the browser. Frontend edits are served immediately and changes to server.py restart the backend. "
                     "Report the observed result, and state any check that remains unresolved."
+                )
+        elif run.registry.tool(BuildReactApp.name) is not None:
+            system += (
+                "\n\nThe user chose a React project. Write src/App.tsx (export function App), other "
+                "components under src/ and a test for the main behavior in a *.test.tsx file. Use "
+                "only react and react-dom: nothing else is installed and nothing can be downloaded. "
+                "Do not write package.json or config files. Then call build_react_app: it typechecks, "
+                "runs your tests and builds the bundle into public/. Fix every failure it reports "
+                "and build again. When it passes, call start_static_preview exactly once."
+            )
+            if browser_actions_available:
+                system += (
+                    "\nAfter launch, verify the page yourself with run_session_browser_actions: use it "
+                    "as a person would and assert what they should see, with exact accessible names."
                 )
         elif run.registry.tool(StartStaticPreview.name) is not None:
             system += (

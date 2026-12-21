@@ -26,6 +26,7 @@ from app.adapters.sandbox.browser_actions import DockerBrowserActions
 from app.adapters.sandbox.devcontainer import DevContainerSandbox, DevContainerTargets
 from app.adapters.sandbox.docker import DockerSandbox
 from app.adapters.sandbox.preview_browser import DockerPreviewRenderer
+from app.adapters.sandbox.react_builder import DockerReactBuilder
 from app.contracts.workspace import SnapshotRefV1
 from app.ports.agent_model import AgentModelPort
 from app.ports.remote import RemoteTargets
@@ -89,6 +90,8 @@ class AgentRuntimeSettings:
     local_workflow_routing: bool = False
     #: Show the model one review picture from a browser check (``AGENT_MODEL_IMAGES=1``, Gemini).
     model_images: bool = False
+    #: The pinned React starter image (``AGENT_REACT_STARTER_IMAGE``); it enables the React stack.
+    react_starter_image: str = ""
     #: The product's SearXNG (``AGENT_SEARXNG_URL``); with it, Agent drives sessions can research.
     searxng_url: str = ""
 
@@ -196,6 +199,7 @@ class AgentRuntimeSettings:
             ollama_model=ollama_model,
             local_workflow_routing=workflow_routing == "local",
             model_images=env.get("AGENT_MODEL_IMAGES") == "1" and model == "gemini",
+            react_starter_image=env.get("AGENT_REACT_STARTER_IMAGE", "").strip(),
             searxng_url=env.get("AGENT_SEARXNG_URL", "").strip(),
             vscode_server_dir=Path(server_dir) if server_dir else None,
             vscode_server_command=tuple(
@@ -319,6 +323,8 @@ def build_agent_runtime(
     )
     deps.local_workflow_routing = settings.local_workflow_routing
     deps.model_images = settings.model_images
+    if settings.react_starter_image and isinstance(sandbox, DevContainerSandbox):
+        deps.react_builder = DockerReactBuilder(settings.react_starter_image)
     deps.mcp_evidence_factory = api_factory if settings.mcp_evidence else None
     if settings.preview_browser_image and isinstance(sandbox, DevContainerSandbox):
         deps.preview_renderer = DockerPreviewRenderer(settings.preview_browser_image)
