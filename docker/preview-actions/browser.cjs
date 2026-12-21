@@ -5,6 +5,7 @@ const http = require("node:http");
 const readline = require("node:readline");
 const { once } = require("node:events");
 
+const VIEWPORTS = { mobile: [375, 812], tablet: [768, 1024], desktop: [1280, 800] };
 const MAX_FRAMES = 12;
 const MAX_FRAME_BYTES = 30_000;
 
@@ -158,6 +159,17 @@ async function run() {
         if (page.url() !== address) throw new Error("navigation blocked");
         if (action.action === "reload") {
           await page.reload({ waitUntil: "domcontentloaded", timeout: 3000 });
+        } else if (action.action === "viewport") {
+          const size = VIEWPORTS[action.value];
+          if (!size) throw new Error("unsupported action");
+          await page.setViewportSize({ width: size[0], height: size[1] });
+          await page.waitForTimeout(150);
+        } else if (action.action === "assert_fits") {
+          const wide = await page.evaluate(() => {
+            const root = document.documentElement;
+            return Math.max(root.scrollWidth, document.body ? document.body.scrollWidth : 0) > root.clientWidth + 1;
+          });
+          if (wide) throw new Error("layout overflow");
         } else if (action.action !== "observe") {
           const target = page.getByRole(action.role, { name: action.name, exact: true });
           if (action.action === "click") await target.click();
@@ -182,6 +194,7 @@ async function run() {
         // A short fixed reason, so the agent can tell a broken page from a wrong step; never raw error text.
         const text = String(caught && caught.message);
         const reason = text.includes("navigation blocked") ? "left_page"
+          : text.includes("layout overflow") ? "overflow"
           : text.includes("preview API") ? "api_not_settled"
           : /Timeout/.test(text) && action.action === "reload" ? "reload_timeout"
           : /Timeout/.test(text) ? "not_found"

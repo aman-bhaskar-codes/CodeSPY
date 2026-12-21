@@ -71,3 +71,25 @@ async def test_only_the_listed_files_are_served():
     result = await browser.run(page, STEPS, resources=[CSS, JS])  # /other.js is not in the manifest
     assert result["failure"] is None  # the button still shows: the stylesheet is listed
     assert "clicked" not in result["text"]  # but the unlisted script never ran
+
+
+WIDE = b'<!doctype html><title>t</title><div style="width:900px;height:20px">wide</div>'
+FLUID = b'<!doctype html><title>t</title><div style="max-width:100%;height:20px">fluid</div>'
+FIT = BrowserAction(action="assert_fits")
+
+
+async def test_a_fixed_width_page_fails_on_a_phone_but_a_fluid_page_fits():
+    browser = DockerBrowserActions(IMAGE, SECCOMP)
+    phone = BrowserAction(action="viewport", value="mobile")
+    wide = await browser.run(WIDE, [phone, FIT])
+    assert wide["outcomes"] == ["viewport"]
+    assert wide["failure"]["reason"] == "overflow"
+    fluid = await browser.run(FLUID, [phone, FIT])
+    assert fluid["failure"] is None and fluid["outcomes"] == ["viewport", "assert_fits"]
+
+
+async def test_the_same_fixed_width_page_fits_on_a_desktop_screen():
+    browser = DockerBrowserActions(IMAGE, SECCOMP)
+    desktop = BrowserAction(action="viewport", value="desktop")
+    result = await browser.run(WIDE, [desktop, FIT])
+    assert result["failure"] is None

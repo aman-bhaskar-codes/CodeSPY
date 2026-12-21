@@ -16,10 +16,23 @@ from app.services.agent.tools.exec_tools import ExecPlan, ExecTool
 from app.services.agent.tools.preview import PortTarget, PreviewUnavailableError, fetch_preview
 from app.services.agent.tools.preview_assets import Resource, fetch_resources
 
+#: Actions about the whole page, so they take no role or name.
+PAGE_ACTIONS = frozenset({"reload", "observe", "viewport", "assert_fits"})
+#: Fixed screen sizes (width x height) the browser can switch to, so layout is checked at each.
+VIEWPORTS = {"mobile": (375, 812), "tablet": (768, 1024), "desktop": (1280, 800)}
+
 
 class BrowserAction(AgentToolArgs):
     action: Literal[
-        "observe", "click", "fill", "filter", "reload", "assert_visible", "assert_hidden"
+        "observe",
+        "click",
+        "fill",
+        "filter",
+        "reload",
+        "assert_visible",
+        "assert_hidden",
+        "viewport",
+        "assert_fits",
     ]
     role: Literal["button", "textbox", "combobox", "checkbox", "listitem", "heading"] | None = None
     name: str | None = Field(default=None, min_length=1, max_length=160)
@@ -27,13 +40,15 @@ class BrowserAction(AgentToolArgs):
 
     @model_validator(mode="after")
     def validate_target(self) -> "BrowserAction":
-        targeted = self.action not in {"reload", "observe"}
+        targeted = self.action not in PAGE_ACTIONS
         if targeted != (self.role is not None and self.name is not None):
             raise ValueError("Targeted actions need an exact accessible role and name")
         if not targeted and (self.role is not None or self.name is not None):
-            raise ValueError("Reload and observe take no target")
-        if (self.action in {"fill", "filter"}) != (self.value is not None):
-            raise ValueError("Only fill and filter take a value")
+            raise ValueError("Page actions take no target")
+        if (self.action in {"fill", "filter", "viewport"}) != (self.value is not None):
+            raise ValueError("Only fill, filter and viewport take a value")
+        if self.action == "viewport" and self.value not in VIEWPORTS:
+            raise ValueError("The viewport is mobile, tablet or desktop")
         return self
 
 
@@ -47,6 +62,8 @@ def step_label(index: int, action: BrowserAction) -> str:
         "assert_visible": f"Check {where} is visible",
         "assert_hidden": f"Check {where} is hidden",
         "reload": "Reload the page",
+        "viewport": f"Switch to a {action.value} screen",
+        "assert_fits": "Check nothing spills past the screen width",
         "observe": "Read the page",
     }
     return f"{index + 1}. {verbs[action.action]}"[:160]
@@ -62,6 +79,10 @@ FAILURE_REASONS = {
         " A request to the app's API never finished: check the server route and its response."
     ),
     "reload_timeout": " The page did not finish loading after a reload.",
+    "overflow": (
+        " The page is wider than the screen so it scrolls sideways: fix widths, wrapping or "
+        "media queries, then check again."
+    ),
     "not_found": (
         " No element matched that exact role and name, or it was not ready in time: "
         "check the label text in the page."
@@ -90,7 +111,8 @@ class SessionBrowserActions(ExecTool):
     description = (
         "With approval, run a short sequence of accessible browser actions on the preview port "
         "named by the user. Filter selects an option by exact label or value. "
-        "Observe returns visible page text."
+        "Observe returns visible page text. Viewport (value mobile, tablet or desktop) switches "
+        "the screen size; assert_fits fails if the page scrolls sideways at the current size."
     )
     args_model = BrowserActionsArgs
     timeout_seconds = 40

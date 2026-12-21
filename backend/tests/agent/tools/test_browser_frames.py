@@ -42,6 +42,8 @@ def test_at_most_twelve_pictures_are_kept():
         ),
         ({"action": "click", "role": "button", "name": "Add task"}, "1. Click the Add task button"),
         ({"action": "reload"}, "1. Reload the page"),
+        ({"action": "viewport", "value": "mobile"}, "1. Switch to a mobile screen"),
+        ({"action": "assert_fits"}, "1. Check nothing spills past the screen width"),
     ],
 )
 def test_step_labels_describe_the_step_and_never_the_typed_value(action, label):

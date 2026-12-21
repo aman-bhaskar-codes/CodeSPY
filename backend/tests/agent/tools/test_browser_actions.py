@@ -1,5 +1,5 @@
 import pytest
-from app.services.agent.tools.browser_actions import BrowserActionsArgs
+from app.services.agent.tools.browser_actions import BrowserAction, BrowserActionsArgs
 from pydantic import ValidationError
 
 
@@ -158,3 +158,23 @@ async def test_the_page_files_reach_the_browser_and_a_missing_one_is_called_out(
     assert [r.path for r in renderer.resources] == ["/s.css"]
     assert result.data["resources"] == 1 and result.data["resources_missing"] == ["/gone.png"]
     assert "/gone.png" in result.content and "look broken" in result.content
+
+
+@pytest.mark.parametrize("size", ["mobile", "tablet", "desktop"])
+def test_the_three_screen_sizes_are_accepted(size):
+    assert BrowserAction(action="viewport", value=size).value == size
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"action": "viewport"},
+        {"action": "viewport", "value": "watch"},
+        {"action": "viewport", "value": "mobile", "role": "button", "name": "x"},
+        {"action": "assert_fits", "value": "mobile"},
+        {"action": "assert_fits", "role": "heading", "name": "Hi"},
+    ],
+)
+def test_screen_actions_take_only_a_known_size_and_no_target(bad):
+    with pytest.raises(ValidationError):
+        BrowserAction.model_validate(bad)
