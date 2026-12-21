@@ -172,15 +172,22 @@ test("a New Project: the agent builds a minimal website, runs it and tests it on
   if (fullStack) {
     // The point of the prompt: what a person saves is still there after a reload.
     const note = `Remember the milk ${Date.now()}`;
-    await preview.getByRole("textbox").first().fill(note);
+    // A notes app may ask for more than one field (a title and a body): fill every one the same way.
+    const fields = preview.getByRole("textbox");
+    for (let index = 0; index < (await fields.count()); index++)
+      await fields.nth(index).fill(note);
     await preview.getByRole("button").first().click();
-    await expect(preview.getByText(note)).toBeVisible({ timeout: 15_000 });
+    await expect(preview.getByText(note).first()).toBeVisible({
+      timeout: 15_000,
+    });
     await page
       .locator('iframe[title="Workspace app preview"]')
       .evaluate((frame: HTMLIFrameElement) => {
         frame.setAttribute("src", frame.getAttribute("src") ?? "");
       });
-    await expect(preview.getByText(note)).toBeVisible({ timeout: 30_000 });
+    await expect(preview.getByText(note).first()).toBeVisible({
+      timeout: 30_000,
+    });
   }
   if (process.env.CODESPY_RECORD_DEMO === "1") await page.waitForTimeout(2500);
 });
