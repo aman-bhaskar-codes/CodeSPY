@@ -21,3 +21,12 @@ def test_modified_bundled_instruction_is_refused(monkeypatch):
     monkeypatch.setitem(workflow_skills.DIGESTS, "trace-feature", "0" * 64)
     with pytest.raises(PromptError, match="pinned revision"):
         workflow_skills.workflow_skill("reverse_engineer", "Trace the entry point")
+
+
+@pytest.mark.parametrize(
+    "request_text",
+    ["Make me a portfolio website", "Create a simple notes app", "I want a blog with search"],
+)
+@pytest.mark.xfail(strict=True, reason="gap: only text starting with 'build' selects a guide")
+def test_a_plain_request_to_make_something_selects_the_starter_guide(request_text):
+    assert workflow_skills.workflow_skill("improve", request_text)
