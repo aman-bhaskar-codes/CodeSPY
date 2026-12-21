@@ -100,10 +100,18 @@ _WANTS_A_NEW_THING = re.compile(
 )
 
 
+_REVIEW_REQUEST = re.compile(
+    r"(?:(?:please|kindly)\s+|can you\s+|could you\s+)?"
+    r"(?:review|audit|critique|proofread|code review|look over|go over|look through)\b"
+)
+
+
 def workflow_skill_name(
     workflow: str | None, user_text: str, *, browser_actions_available: bool = False
 ) -> str:
     if workflow == "reverse_engineer":
+        if _REVIEW_REQUEST.match(user_text.strip().lower()):
+            return "review-changes"
         return "trace-feature"
     if workflow == "preview_check" and browser_actions_available:
         return "verify-ui"

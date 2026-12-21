@@ -28,6 +28,10 @@ _WORK_VERB = re.compile(
     r"rewrite|optimi[sz]e|install|configure|document|design|develop|extend|replace|split|"
     r"merge|clean up|redesign|wire|connect|enable|disable|make me|build me|run|test)\b"
 )
+#: A request to look at work and report, never to change it.
+_REVIEW = re.compile(
+    r"(?:review|audit|critique|proofread|code review|look over|go over|look through)\b"
+)
 _QUESTION = re.compile(r"(?:how|why|what|who|when|which|is|are|does|do)\b")
 
 
@@ -58,6 +62,8 @@ def local_workflow_route(request: str) -> WorkflowRoute:
     ):
         return "reverse_engineer"
     wanted = _POLITE.sub("", text)
+    if _REVIEW.match(wanted):
+        return "reverse_engineer"  # read tools only: a review leaves the tree as it found it
     if "read-only" not in text and _WORK_VERB.match(wanted):
         return "improve"
     if _QUESTION.match(wanted) and text.rstrip().endswith("?"):

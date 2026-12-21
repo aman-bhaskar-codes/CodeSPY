@@ -56,6 +56,14 @@ REPAIR_NOTE = (
 )
 
 
+REPRODUCE_NOTE = (
+    "This is a repair, so show the failure before you change anything: run the failing test "
+    "(or write a small test that fails for this bug) with run_tests, read what it says, then make "
+    "the smallest fix and run it again. If there is no way to run a test here, say so and make "
+    "the edit again."
+)
+
+
 @dataclass(frozen=True)
 class TurnCeilings:
     max_steps: int = 40
@@ -83,6 +91,12 @@ class DoneGate:
     repairs: int = 0
     #: Extra instruction for the model while a repair is pending (cleared once tests pass).
     note: str = ""
+    #: A repair turn must see the failure before its first edit (set from the workflow's guide).
+    must_reproduce: bool = False
+    #: A test run failed before any edit, so the repair has a regression to prove against.
+    reproduced: bool = False
+    #: Times the first edit was turned back for lack of a reproduction (one is enough).
+    turned_back: int = 0
 
     def __post_init__(self) -> None:
         self._started = self.clock()
@@ -90,6 +104,10 @@ class DoneGate:
     def observe(self, tool: str, result: AgentToolResultV1) -> None:
         """Record a finished tool call (replays included: the state is rebuilt the same way)."""
         self.tools += 1
+        if result.error_code == "reproduce_first":
+            self.turned_back += 1
+        elif tool == VERIFY_TOOL and not self.edited and result.tests is not None:
+            self.reproduced = self.reproduced or result.tests.failed > 0
         if tool in EDIT_TOOLS and result.status == "ok":
             self.edited, self.verified = True, False
         elif tool == BROWSER_CHECK_TOOL:
@@ -107,6 +125,18 @@ class DoneGate:
                 self.verified, self.note = True, ""
             else:
                 self.verified = False
+
+    def before_edit(self, tool: str) -> str | None:
+        """Text that turns a repair's first edit back until a failing run has been seen, once."""
+        if (
+            self.must_reproduce
+            and tool in EDIT_TOOLS
+            and not self.edited
+            and not self.reproduced
+            and self.turned_back == 0
+        ):
+            return REPRODUCE_NOTE
+        return None
 
     def ceiling_hit(self, step: int) -> str | None:
         """The name of the ceiling the turn has reached, or None."""

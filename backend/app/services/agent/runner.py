@@ -937,6 +937,8 @@ class SessionRunner:
             )
             or None
         )
+        if run.gate is not None and run.skill == "fix-failing-test":
+            run.gate.must_reproduce = True
         if run.skill:
             system += "\n\n" + load_workflow_skill(run.skill)
         if run.registry.tool(LoadSkill.name) is not None:
@@ -1044,6 +1046,10 @@ class SessionRunner:
             return
         if call.name == ProposePlan.name and run.workflow in (None, "improve"):
             await self._plan(run, call, phases)
+            return
+        if run.gate is not None and (refusal := run.gate.before_edit(call.name)) is not None:
+            await self._proposed(run, call, "edit", call.arguments_json, "medium")
+            await self._finish_tool(run, call, fail("invalid", "reproduce_first", refusal))
             return
         parsed = run.registry.parse(call.name, call.arguments_json)
         if isinstance(parsed, AgentToolResultV1):

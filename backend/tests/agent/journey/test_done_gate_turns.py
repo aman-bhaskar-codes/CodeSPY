@@ -79,3 +79,32 @@ async def test_research_tools_exist_only_for_a_driving_session_with_search_confi
         await world.say("Look something up")
         offered = {t.name for t in world.model.requests[0].tools}
         assert ({"web_search", "web_fetch"} <= offered) is expected
+
+
+async def test_a_repair_edit_is_turned_back_once_with_the_reason_then_goes_through(
+    factory, tmp_path
+):
+    world = await build_world(
+        factory,
+        tmp_path,
+        [
+            ScriptedTurn(tool_calls=[patch_call("first")]),
+            ScriptedTurn(tool_calls=[patch_call("second")]),
+            ScriptedTurn(text="Done."),
+            ScriptedTurn(text="Done."),
+            ScriptedTurn(text="Done."),
+        ],
+        mode="act",
+    )
+    world.deps.local_workflow_routing = True
+    await drive(world)
+    await world.say("Fix the failing test in main")
+    done = {
+        e.payload["tool_call_id"]: e.payload["status"]
+        for e in await world.events()
+        if e.type == "tool.call.completed"
+    }
+    assert done["first"] == "invalid" and done["second"] == "ok"
+    # The model was told why in the result it read next.
+    second_request = world.model.requests[1]
+    assert any("show the failure" in m.text for m in second_request.messages if m.role == "tool")
