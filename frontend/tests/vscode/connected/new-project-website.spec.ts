@@ -181,9 +181,7 @@ test("a New Project: the agent builds a minimal website, runs it and tests it on
   } else if (vague || fullStack) {
     // Whatever the agent chose to build: a real page with something to type into and something to press.
     expect(html.length).toBeGreaterThan(200);
-    await expect(preview.getByRole("textbox").first()).toBeVisible({
-      timeout: 30_000,
-    });
+    await openForm(preview);
     await expect(preview.getByRole("button").first()).toBeVisible();
   } else {
     expect(html).toContain("Hello from CodeSPY");
@@ -197,10 +195,9 @@ test("a New Project: the agent builds a minimal website, runs it and tests it on
     // The point of the prompt: what a person saves is still there after a reload.
     const note = `Remember the milk ${Date.now()}`;
     // A notes app may ask for more than one field (a title and a body): fill every one the same way.
-    const fields = preview.getByRole("textbox");
-    for (let index = 0; index < (await fields.count()); index++)
-      await fields.nth(index).fill(note);
-    await preview.getByRole("button").first().click();
+    await openForm(preview);
+    await fillAll(preview, note);
+    await pressSave(preview);
     await expect(preview.getByText(note).first()).toBeVisible({
       timeout: 15_000,
     });
@@ -218,6 +215,32 @@ test("a New Project: the agent builds a minimal website, runs it and tests it on
   }
   if (process.env.CODESPY_RECORD_DEMO === "1") await page.waitForTimeout(2500);
 });
+
+/** Whatever the agent built: something to type into, possibly behind a button that opens the form. */
+async function openForm(preview: FrameLocator) {
+  const buttons = preview.getByRole("button");
+  await expect(buttons.first()).toBeVisible({ timeout: 30_000 });
+  const fields = preview.getByRole("textbox");
+  if (!(await fields.first().isVisible())) await buttons.first().click();
+  await expect(fields.first()).toBeVisible({ timeout: 30_000 });
+}
+
+/** A notes app may ask for more than one field (a title and a body): fill every one the same way. */
+async function fillAll(preview: FrameLocator, text: string) {
+  const fields = preview.getByRole("textbox");
+  for (let index = 0; index < (await fields.count()); index++)
+    await fields.nth(index).fill(text);
+}
+
+/** The button that stores what was typed: one named like Save or Add, otherwise the first one. */
+async function pressSave(preview: FrameLocator) {
+  const named = preview.getByRole("button", {
+    name: /save|add|create|submit|post/i,
+  });
+  const target =
+    (await named.count()) > 0 ? named : preview.getByRole("button");
+  await target.first().click();
+}
 
 type PilotArgs = {
   page: Page;
@@ -283,10 +306,9 @@ async function notesPilot({
   // 2. A blank submit stores nothing.
   const before = await storedCount();
   expect(before).toBeGreaterThan(0);
-  const fields = preview.getByRole("textbox");
-  for (let index = 0; index < (await fields.count()); index++)
-    await fields.nth(index).fill("   ");
-  await preview.getByRole("button").first().click();
+  await openForm(preview);
+  await fillAll(preview, "   ");
+  await pressSave(preview);
   await page.waitForTimeout(1_500);
   expect(await storedCount()).toBe(before);
 
