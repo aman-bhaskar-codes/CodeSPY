@@ -75,7 +75,7 @@ export function CheckpointCard({
 
   return (
     <article
-      className={styles.card}
+      className={`${styles.card} ${styles.checkpoint}`}
       aria-label={`Checkpoint: ${checkpoint.label || checkpoint.id}`}
     >
       <div className={styles.cardHead}>

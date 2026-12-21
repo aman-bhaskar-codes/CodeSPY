@@ -499,10 +499,13 @@ export function DiffCard({
   diff,
   onReview,
   planMode = false,
+  askedBelow = false,
 }: {
   diff: DiffView;
   onReview: (patchId: string) => void;
   planMode?: boolean;
+  /** An approval card already offers the review, so this card does not repeat the button. */
+  askedBelow?: boolean;
 }) {
   const { hunks, added, removed } = countChanges(diff.files);
   const result =
@@ -540,7 +543,7 @@ export function DiffCard({
           </li>
         ))}
       </ul>
-      {!diff.decision && !planMode && (
+      {!diff.decision && !planMode && !askedBelow && (
         <Button onClick={() => onReview(diff.patchId)}>Review changes</Button>
       )}
     </article>

@@ -824,3 +824,22 @@
   padding: 0;
   list-style: none;
 }
+
+.checkpoint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  border-style: dashed;
+  background: transparent;
+}
+.checkpoint > p {
+  margin: 0;
+  flex: 1 1 100px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.checkpoint .actions {
+  margin: 0;
+  margin-left: auto;
+}

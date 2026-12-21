@@ -345,6 +345,10 @@ export function AgentPanel({
                   diff={view.diffs[item.id]!}
                   onReview={onReview}
                   planMode={planMode}
+                  askedBelow={selectPendingApprovals(view).some(
+                    (approval) =>
+                      approval.kind === "patch" && approval.ref === item.id,
+                  )}
                 />
               )}
               {item.kind === "checkpoint" && view.checkpoints[item.id] && (
