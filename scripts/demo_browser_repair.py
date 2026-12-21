@@ -572,6 +572,12 @@ def main() -> int:
     parser.add_argument(
         "--record", action="store_true", help="keep a video of the browser"
     )
+    parser.add_argument(
+        "--manual",
+        action="store_true",
+        help="live only: start the stack and wait so a person can use the IDE; stops when "
+        "work/manual-stop exists or on Ctrl-C",
+    )
     parser.add_argument("--serve", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
     args = parser.parse_args()
 
@@ -588,6 +594,8 @@ def main() -> int:
         or not os.environ.get("GEMINI_API_KEY")
     ):
         raise SystemExit("Live mode needs CODESPY_LIVE_GEMINI=1 and GEMINI_API_KEY.")
+    if args.manual and not args.live:
+        raise SystemExit("--manual needs --live: a person is asking the real model.")
     if args.website and not args.live:
         raise SystemExit(
             "--website needs --live: the recorded turns do not build a website."
@@ -702,6 +710,21 @@ def run_stack(args) -> int:
             else:
                 raise RuntimeError("the local stack did not start")
             found = dict(pair.split("=", 1) for pair in ids.read_text().split())
+            if args.manual:
+                stop = work / "manual-stop"
+                stop.unlink(missing_ok=True)
+                (work / "manual-stack.env").write_text(
+                    f"REPOSITORY={found['CODESPY_E2E_REPOSITORY']}\n"
+                    f"SNAPSHOT={found['CODESPY_E2E_SNAPSHOT']}\n"
+                    "URL=http://127.0.0.1:5173/\n"
+                )
+                print(
+                    "stack ready: see work/manual-stack.env; create work/manual-stop to stop"
+                )
+                sys.stdout.flush()
+                while not stop.exists() and all(p.poll() is None for p in processes):
+                    time.sleep(2)
+                return 0
             env["CODESPY_DEMO_CITES"] = "0" if args.live else "1"
             env.update(
                 REPOSITORY=found["CODESPY_E2E_REPOSITORY"],
