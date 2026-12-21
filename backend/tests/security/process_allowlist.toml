@@ -39,6 +39,12 @@ what_runs = "sandbox container"
 executes_uploaded_code = true
 reason = "Runs a short, validated list of accessible browser actions against the session's preview page in one throwaway Chromium container: no network (the preview API is reached over a unix socket the host proxies and bounds), read-only root, seccomp profile, no capabilities, bounded memory, CPU and processes. The argument list is fixed; the page and actions travel over stdin. It also returns small pictures of each step, validated on the host before use."
 
+["app/adapters/sandbox/react_builder.py"]
+allows = "process"
+what_runs = "sandbox container"
+executes_uploaded_code = true
+reason = "Builds a session's React sources in one throwaway container from the pinned, offline starter image: no network, read-only root, no capabilities, bounded memory, CPU and processes, no package scripts. The argument list is fixed; the allowlisted source files travel over stdin and the container's one JSON answer is validated on the host (known step names, safe relative output paths, size limits) before anything is written to the workspace."
+
 ["app/adapters/sandbox/exec_bridge.py"]
 allows = "process"
 what_runs = "sandbox container"

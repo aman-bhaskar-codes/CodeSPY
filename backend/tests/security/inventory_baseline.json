@@ -42,6 +42,7 @@
     "app/services/agent/tools/edit_tools.py": 6,
     "app/services/agent/tools/exec_tools.py": 1,
     "app/services/agent/tools/git_tools.py": 1,
+    "app/services/agent/tools/react_build.py": 1,
     "app/services/analysis_sources.py": 2,
     "app/services/extensions/gallery.py": 3,
     "app/services/knowledge_graph/agent_port.py": 1,
@@ -125,6 +126,10 @@
     },
     {
       "file": "app/adapters/sandbox/preview_browser.py",
+      "what": "calls asyncio.create_subprocess_exec"
+    },
+    {
+      "file": "app/adapters/sandbox/react_builder.py",
       "what": "calls asyncio.create_subprocess_exec"
     },
     {
