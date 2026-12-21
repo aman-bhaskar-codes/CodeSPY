@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from collections.abc import Sequence
 from typing import Any, Literal, Protocol
 from uuid import UUID
 
@@ -13,6 +14,7 @@ from app.domain.scope import TenantContext
 from app.services.agent.tools.base import ToolContext, fail, succeed
 from app.services.agent.tools.exec_tools import ExecPlan, ExecTool
 from app.services.agent.tools.preview import PortTarget, PreviewUnavailableError, fetch_preview
+from app.services.agent.tools.preview_assets import Resource, fetch_resources
 
 
 class BrowserAction(AgentToolArgs):
@@ -73,7 +75,12 @@ class BrowserActionsArgs(AgentToolArgs):
 
 class BrowserActionsRenderer(Protocol):
     async def run(
-        self, html: bytes, actions: list[BrowserAction], *, uds: str | None = None
+        self,
+        html: bytes,
+        actions: list[BrowserAction],
+        *,
+        uds: str | None = None,
+        resources: Sequence[Resource] = (),
     ) -> dict[str, Any]: ...
 
 
@@ -126,13 +133,18 @@ class SessionBrowserActions(ExecTool):
             if isinstance(html, AgentToolResultV1):
                 return html
             args = BrowserActionsArgs.model_validate_json('{"actions":' + plan.argv[0] + "}")
+            resources, missing = await fetch_resources(
+                self.target, self.identity, self.session_id, self.port, html
+            )
             if self.live:
                 target = await self.target(self.identity.org_id, self.session_id, self.port)
                 if target is None or not target.uds:
                     raise PreviewUnavailableError
-                evidence = await self.renderer.run(html, args.actions, uds=target.uds)
+                evidence = await self.renderer.run(
+                    html, args.actions, uds=target.uds, resources=resources
+                )
             else:
-                evidence = await self.renderer.run(html, args.actions)
+                evidence = await self.renderer.run(html, args.actions, resources=resources)
         except (httpx.HTTPError, PreviewUnavailableError):
             return fail(
                 "unavailable", "browser_actions_failed", "The isolated browser could not finish."
@@ -146,6 +158,11 @@ class SessionBrowserActions(ExecTool):
             for frame in evidence.get("frames", ())
         )
         page_text = evidence["text"]
+        if missing:
+            page_text += (
+                "\nFiles this page links to that could not be loaded (it will look broken): "
+                + ", ".join(missing[:20])
+            )
         if self.live and evidence.get("apiResponses"):
             requests = "; ".join(
                 f"{method} {path} → HTTP {status}"
@@ -184,5 +201,7 @@ class SessionBrowserActions(ExecTool):
                 "browser_actions": evidence["outcomes"],
                 "blocked_requests": evidence["blocked"],
                 "page_errors": evidence["errors"],
+                "resources": len(resources),
+                "resources_missing": [path[:80] for path in missing[:8]],
             },
         ).model_copy(update={"frames": frames})

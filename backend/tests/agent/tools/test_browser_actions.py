@@ -3,6 +3,17 @@ from app.services.agent.tools.browser_actions import BrowserActionsArgs
 from pydantic import ValidationError
 
 
+@pytest.fixture(autouse=True)
+def no_linked_files(monkeypatch):
+    """These tests are about steps and verdicts, so the page links to nothing unless one says so."""
+    from app.services.agent.tools import browser_actions as module
+
+    async def none(*_args):
+        return [], []
+
+    monkeypatch.setattr(module, "fetch_resources", none)
+
+
 @pytest.mark.parametrize(
     "actions",
     [
@@ -36,7 +47,8 @@ class _Renderer:
     def __init__(self, failure):
         self.failure = failure
 
-    async def run(self, html, actions, *, uds=None):
+    async def run(self, html, actions, *, uds=None, resources=()):
+        self.resources = list(resources)
         return {
             "outcomes": ["click"],
             "text": "page",
@@ -115,3 +127,34 @@ async def test_a_missing_control_lists_the_ones_that_exist(monkeypatch):
     result = await tool.run_plan(None, SimpleNamespace(argv=(actions,)))  # type: ignore[arg-type]
     assert result.status == "invalid"
     assert 'button "Add"' in result.content
+
+
+async def test_the_page_files_reach_the_browser_and_a_missing_one_is_called_out(monkeypatch):
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from app.services.agent.tools import browser_actions as module
+    from app.services.agent.tools.browser_actions import SessionBrowserActions
+    from app.services.agent.tools.preview_assets import Resource
+
+    async def fake_fetch(*_args):
+        return b'<link rel="stylesheet" href="/s.css"><img src="/gone.png">'
+
+    async def fake_resources(*_args):
+        return [Resource("/s.css", "text/css", b"body{}")], ["/gone.png"]
+
+    monkeypatch.setattr(module, "fetch_preview", fake_fetch)
+    monkeypatch.setattr(module, "fetch_resources", fake_resources)
+    renderer = _Renderer(None)
+    tool = SessionBrowserActions(
+        object(),  # type: ignore[arg-type]
+        renderer,  # type: ignore[arg-type]
+        SimpleNamespace(),  # type: ignore[arg-type]
+        uuid4(),
+        5173,
+    )
+    plan = SimpleNamespace(argv=('[{"action":"observe"}]',))
+    result = await tool.run_plan(None, plan)  # type: ignore[arg-type]
+    assert [r.path for r in renderer.resources] == ["/s.css"]
+    assert result.data["resources"] == 1 and result.data["resources_missing"] == ["/gone.png"]
+    assert "/gone.png" in result.content and "look broken" in result.content

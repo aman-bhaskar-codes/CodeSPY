@@ -4,6 +4,7 @@ import asyncio
 import base64
 import contextlib
 import json
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -12,6 +13,7 @@ from uuid import uuid4
 import httpx
 from app.services.agent.tools.browser_actions import BrowserAction
 from app.services.agent.tools.preview import MAX_HTML, PreviewUnavailableError
+from app.services.agent.tools.preview_assets import Resource
 
 
 class DockerBrowserActions:
@@ -19,21 +21,17 @@ class DockerBrowserActions:
         self.image, self.seccomp = image, seccomp
 
     async def run(
-        self, html: bytes, actions: list[BrowserAction], *, uds: str | None = None
+        self,
+        html: bytes,
+        actions: list[BrowserAction],
+        *,
+        uds: str | None = None,
+        resources: Sequence[Resource] = (),
     ) -> dict[str, Any]:
         if len(html) > MAX_HTML:
             raise PreviewUnavailableError
         name = f"codespy-browser-actions-{uuid4().hex}"
-        payload = (
-            json.dumps(
-                {
-                    "html": base64.b64encode(html).decode(),
-                    "actions": [action.model_dump(exclude_none=True) for action in actions],
-                    "live": uds is not None,
-                }
-            ).encode()
-            + b"\n"
-        )
+        payload = build_payload(html, actions, live=uds is not None, resources=resources)
         try:
             process = await asyncio.create_subprocess_exec(
                 "docker",
@@ -176,6 +174,28 @@ class DockerBrowserActions:
 
 MAX_FRAMES = 12
 MAX_FRAME_BYTES = 30_000
+
+
+def build_payload(
+    html: bytes, actions: list[BrowserAction], *, live: bool, resources: Sequence[Resource]
+) -> bytes:
+    """One bounded first line (page, steps, manifest), then one line per file.
+
+    The first line stays small whatever the page links to: the files travel on their own lines, so
+    the existing 150,000-character limit on the first line still holds.
+    """
+    first = {
+        "html": base64.b64encode(html).decode(),
+        "actions": [action.model_dump(exclude_none=True) for action in actions],
+        "live": live,
+        "resources": [
+            {"path": item.path, "type": item.content_type, "size": len(item.data)}
+            for item in resources
+        ],
+    }
+    lines = [json.dumps(first).encode()]
+    lines += [base64.b64encode(item.data) for item in resources]
+    return b"\n".join(lines) + b"\n"
 
 
 def _clean_frames(raw: Any, actions: int) -> list[dict[str, Any]]:

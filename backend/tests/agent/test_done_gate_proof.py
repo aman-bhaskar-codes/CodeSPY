@@ -72,3 +72,11 @@ def test_a_shell_command_after_the_check_invalidates_it():
     gate.observe(BROWSER, browser(["click", "assert_visible"]))
     gate.observe("run_command", AgentToolResultV1(status="ok"))
     assert gate.at_finish().kind != "finish"
+
+
+def test_a_page_with_a_missing_linked_file_is_not_proof_even_if_the_assertion_held():
+    gate = edited_gate()
+    result = browser(["click", "assert_visible"])
+    result.data["resources_missing"] = ["/style.css"]
+    gate.observe(BROWSER, result)
+    assert gate.at_finish().kind == "repair"

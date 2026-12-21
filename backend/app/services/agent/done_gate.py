@@ -42,7 +42,8 @@ def browser_check_proves(result: AgentToolResultV1) -> bool:
     if actions is None:
         return True
     asserted = any(str(action).startswith("assert_") for action in actions)
-    return asserted and not result.data.get("page_errors")
+    broken_links = result.data.get("resources_missing")
+    return asserted and not result.data.get("page_errors") and not broken_links
 
 
 REPAIR_NOTE = (

@@ -12,7 +12,17 @@ async function run() {
   const lines = readline.createInterface({ input: process.stdin })[Symbol.asyncIterator]();
   const first = await lines.next();
   if (first.done || first.value.length > 150_000) throw new Error("input limit");
-  const { html, actions, live } = JSON.parse(first.value);
+  const { html, actions, live, resources = [] } = JSON.parse(first.value);
+  // The page's local files, sent after the first line: only these exact paths are ever served.
+  if (!Array.isArray(resources) || resources.length > 100) throw new Error("resource limit");
+  const manifest = new Map();
+  for (const item of resources) {
+    const line = await lines.next();
+    if (line.done || typeof item.path !== "string" || !item.path.startsWith("/")) throw new Error("resource");
+    const data = Buffer.from(line.value, "base64");
+    if (data.length !== item.size || data.length > 3 * 1024 * 1024) throw new Error("resource size");
+    manifest.set(item.path, { type: String(item.type), data });
+  }
   // Serialize API exchanges so each response is paired with its request.
   let pending = Promise.resolve();
   const apiResponses = [];
@@ -43,13 +53,24 @@ async function run() {
       api(request, response);
       return;
     }
+    const served = request.method === "GET" ? manifest.get(request.url.split("?")[0]) : undefined;
+    if (served) {
+      response.writeHead(200, {
+        "Content-Type": served.type, "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store",
+      }).end(served.data);
+      return;
+    }
     if (request.method !== "GET" || request.url !== "/") {
       response.writeHead(404).end();
       return;
     }
     response.writeHead(200, {
       "Content-Type": "text/html; charset=utf-8",
-      "Content-Security-Policy": "sandbox allow-scripts allow-same-origin; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'" + (live ? "; connect-src 'self'" : ""),
+      "Content-Security-Policy": "sandbox allow-scripts allow-same-origin; default-src 'none'; " +
+        (manifest.size > 0
+          ? "script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'"
+          : "script-src 'unsafe-inline'; style-src 'unsafe-inline'") +
+        "; form-action 'none'; base-uri 'none'" + (live ? "; connect-src 'self'" : ""),
     }).end(Buffer.from(html, "base64"));
   });
   server.listen(0, "127.0.0.1");
@@ -73,6 +94,11 @@ async function run() {
     await context.route("**/*", (route) => {
       const request = route.request();
       if (request.url() === address && request.method() === "GET" && request.isNavigationRequest()) {
+        return route.continue();
+      }
+      if (request.method() === "GET" && !request.isNavigationRequest() &&
+          request.url().startsWith(address) &&
+          manifest.has(new URL(request.url()).pathname)) {
         return route.continue();
       }
       if (live && request.url().startsWith(address + "api/") &&
