@@ -906,6 +906,17 @@ class SessionRunner:
             ModelToolSpec(s.name, s.description, s.parameters_schema) for s in run.registry.specs()
         )
         trimmed, compaction = compact(messages, budget_for(run.row.model_profile))
+        if (
+            run.gate is not None
+            and run.gate.repairs > 0
+            and run.gate.note
+            and trimmed
+            and trimmed[-1].role == "assistant"
+            and not trimmed[-1].tool_calls
+        ):
+            # The model just said it was done and the gate sent it back: say so as a message to it,
+            # not only in the system prompt, where a small model treats its finished answer as final.
+            trimmed = (*trimmed, ModelMessage("user", run.gate.note))
         if compaction.changed:
             logger.info(
                 "context compacted: %d -> %d tokens (%d results cut, %d exchanges condensed)",

@@ -35,6 +35,12 @@ async def test_finishing_after_an_edit_without_tests_is_sent_back_then_called_un
     assert len(requests) == 4  # the edit, then the answer asked again twice, then the last answer
     assert REPAIR_NOTE not in requests[0].system
     assert REPAIR_NOTE in requests[2].system and REPAIR_NOTE in requests[3].system
+    # The note also reaches the model as the last message: a finished answer is not the last word.
+    assert (
+        requests[1].messages[-1].role != "user" or REPAIR_NOTE not in requests[1].messages[-1].text
+    )
+    for later in (requests[2], requests[3]):
+        assert later.messages[-1].role == "user" and later.messages[-1].text == REPAIR_NOTE
 
 
 async def test_a_turn_without_edits_ends_at_once_and_ordinary_turns_are_not_gated(
