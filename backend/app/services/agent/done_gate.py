@@ -48,8 +48,10 @@ def browser_check_proves(result: AgentToolResultV1) -> bool:
 REPAIR_NOTE = (
     "You changed files in this turn but no test run has passed since your last change. Before you "
     "finish, run the tests with run_tests and fix any failure. For a web page, check it in the "
-    "browser with run_session_browser_actions instead. If you cannot test or check this work, say "
-    "so plainly in your answer instead of claiming it is verified."
+    "browser with run_session_browser_actions instead: use the page like a person would, then end "
+    "the batch with assert_visible on what they should now see (and an assert after a reload if it "
+    "must persist). Clicking or observing alone is not a check. If you cannot test or check this "
+    "work, say so plainly in your answer instead of claiming it is verified."
 )
 
 
