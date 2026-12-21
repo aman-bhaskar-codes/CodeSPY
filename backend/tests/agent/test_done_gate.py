@@ -70,3 +70,14 @@ def test_ceilings_name_what_was_hit():
     gate = DoneGate(TurnCeilings(max_seconds=10), clock=lambda: now[0] - 11)
     now[0] = 22
     assert gate.ceiling_hit(0) == "turn_time_ceiling"
+
+
+def test_a_browser_check_that_held_verifies_a_page_and_a_later_edit_resets_it():
+    gate = DoneGate()
+    gate.observe("create_file", ok())
+    gate.observe("run_session_browser_actions", AgentToolResultV1(status="invalid"))
+    assert gate.at_finish().kind == "repair"  # a failed assertion is not proof
+    gate.observe("run_session_browser_actions", ok())
+    assert gate.note == "" and gate.at_finish().kind == "finish"
+    gate.observe("apply_patch", ok())
+    assert gate.at_finish().kind == "repair"

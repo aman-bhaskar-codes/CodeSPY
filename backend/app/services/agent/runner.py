@@ -296,11 +296,7 @@ class SessionRunner:
         if build_preview:
             launch = StartFullStackPreview() if full_stack else StartStaticPreview()
             registry = ToolRegistry([*registry.tools(), launch])
-            if (
-                full_stack
-                and self.d.browser_actions is not None
-                and self.d.preview_target is not None
-            ):
+            if self.d.browser_actions is not None and self.d.preview_target is not None:
                 registry = ToolRegistry(
                     [
                         *registry.tools(),
@@ -935,10 +931,18 @@ class SessionRunner:
             system += (
                 "\n\nThe user chose Build and Preview. Build a dependency-free static web project "
                 "under public/ with public/index.html as its entry point. Create real files with "
-                "workspace tools. Wait for edits to be applied, verify the result, then call "
-                "start_static_preview exactly once to start the server and open it in their IDE. "
+                "workspace tools. Wait for edits to be applied, then call start_static_preview "
+                "exactly once to start the server and open it in their IDE. "
                 "Do not start or launch a server with another tool."
             )
+            if browser_actions_available:
+                system += (
+                    "\nAfter launch, you must verify the page yourself with "
+                    "run_session_browser_actions: click and fill as a person would and assert "
+                    "what appears, using exact accessible names. On a failed assertion, fix the "
+                    "page and run the check again. Report what you observed, and state any "
+                    "check that remains unresolved."
+                )
         return ModelRequest(
             system=system,
             messages=trimmed,
