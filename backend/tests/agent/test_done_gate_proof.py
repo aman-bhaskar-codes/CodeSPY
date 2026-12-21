@@ -1,11 +1,8 @@
-"""Milestone 0 reproductions: a browser result is not proof unless it asserted something and held.
-
-Each case is the gap named in the audit. They are strict ``xfail`` so the suite stays green today
-and fails loudly (forcing the marker out) the day the gate is fixed. Results use the shape the real
-browser tool returns (``data["browser_actions"]`` and ``data["page_errors"]``).
+"""A browser result is proof only if it asserted something, the page stayed healthy, and it is the
+latest outcome. Results use the shape the real browser tool returns (``data["browser_actions"]``
+and ``data["page_errors"]``).
 """
 
-import pytest
 from app.contracts.agent_tools import AgentToolResultV1
 from app.services.agent.done_gate import DoneGate
 
@@ -25,30 +22,44 @@ def edited_gate() -> DoneGate:
     return gate
 
 
-def test_an_observe_and_click_that_asserted_nothing_still_counts_today():
-    """Pins current behaviour so the fix is a deliberate, visible change."""
+def test_clicking_without_asserting_is_not_proof():
     gate = edited_gate()
     gate.observe(BROWSER, browser(["observe", "click"]))
+    assert gate.at_finish().kind == "repair"
+
+
+def test_an_assertion_that_held_on_a_healthy_page_is_proof():
+    gate = edited_gate()
+    gate.observe(BROWSER, browser(["click", "assert_visible"]))
     assert gate.at_finish().kind == "finish"
 
 
-@pytest.mark.xfail(strict=True, reason="gap: observe-only is accepted as proof (milestone 2)")
+def test_a_check_that_failed_then_passed_is_proof_again():
+    gate = edited_gate()
+    gate.observe(BROWSER, browser(["click"], status="invalid"))
+    gate.observe(BROWSER, browser(["click", "assert_visible"]))
+    assert gate.at_finish().kind == "finish"
+
+
+def test_a_result_without_the_executors_facts_keeps_its_old_meaning():
+    """An older recording carries no action list: it held, so it still verifies on replay."""
+    gate = edited_gate()
+    gate.observe(BROWSER, AgentToolResultV1(status="ok"))
+    assert gate.at_finish().kind == "finish"
+
+
 def test_observing_a_page_without_asserting_anything_is_not_proof():
     gate = edited_gate()
     gate.observe(BROWSER, browser(["observe"]))
     assert gate.at_finish().kind != "finish"
 
 
-@pytest.mark.xfail(strict=True, reason="gap: page errors do not block the verdict (milestone 2)")
 def test_an_assertion_that_held_but_threw_a_page_error_is_not_proof():
     gate = edited_gate()
     gate.observe(BROWSER, browser(["click", "assert_visible"], errors=1))
     assert gate.at_finish().kind != "finish"
 
 
-@pytest.mark.xfail(
-    strict=True, reason="gap: a later failed check keeps the earlier pass (milestone 2)"
-)
 def test_a_later_failed_check_supersedes_an_earlier_success():
     gate = edited_gate()
     gate.observe(BROWSER, browser(["click", "assert_visible"]))
@@ -56,9 +67,6 @@ def test_a_later_failed_check_supersedes_an_earlier_success():
     assert gate.at_finish().kind != "finish"
 
 
-@pytest.mark.xfail(
-    strict=True, reason="gap: a shell command may change files after a pass (milestone 2)"
-)
 def test_a_shell_command_after_the_check_invalidates_it():
     gate = edited_gate()
     gate.observe(BROWSER, browser(["click", "assert_visible"]))

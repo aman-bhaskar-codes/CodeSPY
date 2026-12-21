@@ -27,6 +27,24 @@ VERIFY_TOOL = "run_tests"
 #: A page has no test runner: a browser check whose assertions all held is its proof.
 BROWSER_CHECK_TOOL = "run_session_browser_actions"
 
+#: Tools that can change the workspace without being a tracked edit.
+MAY_CHANGE_FILES = frozenset({"run_command"})
+
+
+def browser_check_proves(result: AgentToolResultV1) -> bool:
+    """Whether one browser result is proof: it ran, asserted something, and the page stayed healthy.
+
+    A result without the executor's facts (an older recording) keeps its old meaning: it held.
+    """
+    if result.status != "ok":
+        return False
+    actions = result.data.get("browser_actions")
+    if actions is None:
+        return True
+    asserted = any(str(action).startswith("assert_") for action in actions)
+    return asserted and not result.data.get("page_errors")
+
+
 REPAIR_NOTE = (
     "You changed files in this turn but no test run has passed since your last change. Before you "
     "finish, run the tests with run_tests and fix any failure. For a web page, check it in the "
@@ -71,8 +89,15 @@ class DoneGate:
         self.tools += 1
         if tool in EDIT_TOOLS and result.status == "ok":
             self.edited, self.verified = True, False
-        elif tool == BROWSER_CHECK_TOOL and result.status == "ok":
-            self.verified, self.note = True, ""
+        elif tool == BROWSER_CHECK_TOOL:
+            # The latest check decides: a failed or empty one revokes an earlier pass.
+            if browser_check_proves(result):
+                self.verified, self.note = True, ""
+            else:
+                self.verified = False
+        elif tool in MAY_CHANGE_FILES and result.status in {"ok", "partial"}:
+            # A shell command may have rewritten the page or its data: any earlier proof is stale.
+            self.verified = False
         elif tool == VERIFY_TOOL and result.status == "ok":
             tests = result.tests
             if tests is not None and tests.failed == 0 and tests.passed > 0:
