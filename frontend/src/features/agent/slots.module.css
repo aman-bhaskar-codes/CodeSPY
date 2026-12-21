@@ -1,0 +1,80 @@
+.start {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 14px;
+}
+.start h2 {
+  margin: 0;
+  font-size: 15px;
+}
+.lead {
+  margin: 0;
+  color: var(--cs-muted);
+  line-height: 1.5;
+}
+.sessions h3 {
+  margin: 0 0 6px;
+  color: var(--cs-muted);
+  font-size: 11px;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+.sessions ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sessions li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--cs-border);
+  border-radius: 10px;
+  background: var(--cs-panel);
+}
+.sessions li > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--cs-border);
+  border-radius: 14px;
+  background: var(--cs-panel);
+}
+.options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.options label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--cs-muted);
+  font-size: 12px;
+}
+.options select {
+  min-height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--cs-control-border);
+  border-radius: 999px;
+  background: var(--cs-canvas);
+  color: var(--cs-text);
+  font: inherit;
+}
+.card button,
+.sessions button {
+  min-height: 28px;
+  border-radius: 999px;
+}

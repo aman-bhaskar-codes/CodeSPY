@@ -1,6 +1,9 @@
 .panel {
   display: flex;
   flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
   height: 100%;
   min-height: 0;
   color: var(--cs-text);

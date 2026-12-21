@@ -1,4 +1,5 @@
-import { useState, type CSSProperties } from "react";
+import { useState } from "react";
+import styles from "./SessionManager.module.css";
 import { groupRows, type SessionRow } from "./sessionRows";
 
 export type Answer = "approved" | "rejected";
@@ -20,13 +21,6 @@ const BADGE_COLOUR: Record<SessionRow["badge"], string> = {
   idle: "var(--cs-muted)",
   stopped: "var(--cs-muted)",
   failed: "var(--cs-danger)",
-};
-
-const flat: CSSProperties = {
-  border: 0,
-  color: "inherit",
-  font: "inherit",
-  background: "transparent",
 };
 
 /** Every session in sections by what it needs from the person; low-risk requests can be answered in place. */
@@ -55,16 +49,9 @@ export function SessionManager({
   }
 
   return (
-    <div>
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          padding: "6px 12px",
-        }}
-      >
-        <span role="status" style={{ color: "var(--cs-muted)" }}>
+    <div className={styles.root}>
+      <div className={styles.top}>
+        <span role="status" className={styles.status}>
           {needing === 0
             ? "Nothing needs you."
             : needing === 1
@@ -72,133 +59,68 @@ export function SessionManager({
               : `${needing} sessions need you.`}
         </span>
         {onNew && (
-          <button
-            type="button"
-            onClick={onNew}
-            style={{
-              ...flat,
-              cursor: "pointer",
-              color: "var(--cs-action)",
-              textDecoration: "underline",
-            }}
-          >
+          <button type="button" className={styles.new} onClick={onNew}>
             New session
           </button>
         )}
       </div>
       {problem && (
-        <p
-          role="alert"
-          style={{ padding: "0 12px", color: "var(--cs-danger)" }}
-        >
+        <p role="alert" className={styles.problem}>
           {problem}
         </p>
       )}
       {groups.map((group) => (
-        <section key={group.key} aria-label={group.key}>
-          <h3
-            style={{
-              margin: 0,
-              padding: "6px 12px 2px",
-              fontSize: "inherit",
-              textTransform: "uppercase",
-              letterSpacing: 0.4,
-              color: "var(--cs-muted)",
-            }}
-          >
+        <section
+          key={group.key}
+          aria-label={group.key}
+          className={styles.group}
+        >
+          <h3>
             {group.key} ({group.rows.length})
           </h3>
-          <ul role="list" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+          <ul role="list" className={styles.list}>
             {group.rows.map((row) => (
               <li key={row.id}>
                 <button
                   type="button"
+                  className={styles.row}
                   disabled={!row.target}
                   aria-current={row.id === current ? "true" : undefined}
                   onClick={() => onOpen(row)}
-                  style={{
-                    ...flat,
-                    display: "block",
-                    width: "100%",
-                    textAlign: "left",
-                    padding: "6px 12px",
-                    cursor: row.target ? "pointer" : "default",
-                    background:
-                      row.id === current
-                        ? "var(--vscode-list-inactiveSelectionBackground, transparent)"
-                        : "transparent",
-                  }}
                 >
-                  <span
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      gap: 8,
-                    }}
-                  >
+                  <span className={styles.line}>
+                    <span className={styles.title}>{row.title}</span>
                     <span
-                      style={{
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {row.title}
-                    </span>
-                    <span
-                      style={{
-                        color: BADGE_COLOUR[row.badge],
-                        whiteSpace: "nowrap",
-                      }}
+                      className={styles.badge}
+                      style={{ color: BADGE_COLOUR[row.badge] }}
                     >
                       {row.badge}
                     </span>
                   </span>
                   {row.lastMessage && (
-                    <span
-                      style={{
-                        display: "block",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {row.lastMessage}
-                    </span>
+                    <span className={styles.last}>{row.lastMessage}</span>
                   )}
-                  <span style={{ color: "var(--cs-muted)" }}>{row.detail}</span>
+                  <span className={styles.detail}>{row.detail}</span>
                 </button>
                 {row.waiting && (
                   <div
                     role="group"
                     aria-label={`${row.waiting.title} in ${row.title}`}
-                    style={{
-                      margin: "0 12px 6px",
-                      padding: "6px 8px",
-                      borderLeft: "3px solid var(--cs-warning)",
-                    }}
+                    className={styles.waiting}
                   >
                     <strong>{row.waiting.title}</strong>
                     {row.waiting.steps ? (
-                      <ol style={{ margin: "2px 0", paddingLeft: 20 }}>
+                      <ol>
                         {row.waiting.steps.map((step, index) => (
                           <li key={index}>{step}</li>
                         ))}
                       </ol>
                     ) : (
                       row.waiting.detail && (
-                        <code
-                          style={{
-                            display: "block",
-                            margin: "2px 0",
-                            overflowWrap: "anywhere",
-                          }}
-                        >
-                          {row.waiting.detail.slice(0, 300)}
-                        </code>
+                        <code>{row.waiting.detail.slice(0, 300)}</code>
                       )
                     )}
-                    <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
+                    <div className={styles.actions}>
                       {row.waiting.inline ? (
                         <>
                           <button
