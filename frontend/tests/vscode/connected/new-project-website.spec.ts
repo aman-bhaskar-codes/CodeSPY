@@ -45,12 +45,20 @@ test("a New Project: the agent builds a minimal website, runs it and tests it on
   await drives.click();
   await expect(drives).toBeChecked({ timeout: 10_000 });
   await page.getByRole("checkbox", { name: "Build and preview" }).check();
+  // CODESPY_FULL_STACK=1: the agent writes a server too; launching it asks, and the test says yes like a person would.
+  const fullStack = process.env.CODESPY_FULL_STACK === "1";
+  if (fullStack)
+    await page
+      .getByRole("combobox", { name: "Project stack" })
+      .selectOption("full-stack");
   // CODESPY_VAGUE_PROMPT=1: what a person really types, with no file names and no labels to hold on to.
   const vague = process.env.CODESPY_VAGUE_PROMPT === "1";
   await composer.fill(
-    vague
-      ? "Make me a simple to-do app."
-      : "Create a minimal website: one public/index.html with inline CSS and JavaScript and no external assets. " +
+    fullStack
+      ? "Make me a notes app where I can save notes and they are still there after a reload."
+      : vague
+        ? "Make me a simple to-do app."
+        : "Create a minimal website: one public/index.html with inline CSS and JavaScript and no external assets. " +
           "It has a heading that says Hello from CodeSPY, one short paragraph, and a button named Say hi that shows the message Hi there! when clicked. " +
           "Launch it with the preview tool, then use the browser tool to click the button and assert the message is visible. Finish with a short report.",
   );
@@ -69,10 +77,28 @@ test("a New Project: the agent builds a minimal website, runs it and tests it on
   };
   const timeline = () =>
     seen
-      .slice(-25)
+      .filter(
+        (event) =>
+          !/^(session\.limits|message\.(started|delta))$/.test(event.type),
+      )
+      .slice(-70)
       .map((event) => {
-        const { tool, status, code, stop_reason: stop } = event.payload;
-        return [event.seq, event.type, tool, status, code, stop]
+        const {
+          tool,
+          status,
+          code,
+          stop_reason: stop,
+          display,
+        } = event.payload;
+        return [
+          event.seq,
+          event.type,
+          tool,
+          status,
+          code,
+          stop,
+          display?.slice(0, 120),
+        ]
           .filter((part) => part !== undefined)
           .join(" ");
       })
@@ -80,6 +106,10 @@ test("a New Project: the agent builds a minimal website, runs it and tests it on
   await expect
     .poll(
       async () => {
+        if (fullStack) {
+          const allow = page.getByRole("button", { name: "Allow once" });
+          if (await allow.count()) await allow.first().click();
+        }
         const items = await events();
         const error = items.find((event) => event.type === "error");
         if (error) throw new Error(`Agent error: ${error.payload.code}`);
@@ -113,9 +143,13 @@ test("a New Project: the agent builds a minimal website, runs it and tests it on
     });
 
   const html = await files.read("public/index.html");
-  await expect(page.getByRole("button", { name: "Allow once" })).toHaveCount(0);
+  if (!fullStack)
+    await expect(page.getByRole("button", { name: "Allow once" })).toHaveCount(
+      0,
+    );
   const preview = page.frameLocator('iframe[title="Workspace app preview"]');
-  if (vague) {
+  console.log(`run summary:\n${timeline()}`);
+  if (vague || fullStack) {
     // Whatever the agent chose to build: a real page with something to type into and something to press.
     expect(html.length).toBeGreaterThan(200);
     await expect(preview.getByRole("textbox").first()).toBeVisible({
@@ -129,6 +163,19 @@ test("a New Project: the agent builds a minimal website, runs it and tests it on
     ).toBeVisible({ timeout: 30_000 });
     await preview.getByRole("button", { name: "Say hi" }).click();
     await expect(preview.getByText("Hi there!")).toBeVisible();
+  }
+  if (fullStack) {
+    // The point of the prompt: what a person saves is still there after a reload.
+    const note = `Remember the milk ${Date.now()}`;
+    await preview.getByRole("textbox").first().fill(note);
+    await preview.getByRole("button").first().click();
+    await expect(preview.getByText(note)).toBeVisible({ timeout: 15_000 });
+    await page
+      .locator('iframe[title="Workspace app preview"]')
+      .evaluate((frame: HTMLIFrameElement) => {
+        frame.src = frame.src;
+      });
+    await expect(preview.getByText(note)).toBeVisible({ timeout: 30_000 });
   }
   if (process.env.CODESPY_RECORD_DEMO === "1") await page.waitForTimeout(2500);
 });
