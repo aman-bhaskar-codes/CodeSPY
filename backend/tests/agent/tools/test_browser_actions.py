@@ -30,3 +30,56 @@ def test_browser_actions_can_target_accessible_controls():
         }
     )
     assert [action.action for action in args.actions] == ["fill", "filter", "reload"]
+
+
+class _Renderer:
+    def __init__(self, failure):
+        self.failure = failure
+
+    async def run(self, html, actions, *, uds=None):
+        return {
+            "outcomes": ["click"],
+            "text": "page",
+            "failure": self.failure,
+            "blocked": 0,
+            "errors": 0,
+            "frames": [],
+        }
+
+
+@pytest.mark.parametrize(
+    ("reason", "expected"),
+    [
+        ("left_page", "preventDefault"),
+        ("not_found", "label text"),
+        ("something_else", None),
+    ],
+)
+async def test_a_failed_step_says_why_in_words_the_agent_can_act_on(monkeypatch, reason, expected):
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from app.services.agent.tools import browser_actions as module
+    from app.services.agent.tools.browser_actions import SessionBrowserActions
+
+    async def fake_fetch(*_args):
+        return b"<html></html>"
+
+    monkeypatch.setattr(module, "fetch_preview", fake_fetch)
+    failure = {"index": 1, "action": "reload", "role": None, "name": None, "reason": reason}
+    tool = SessionBrowserActions(
+        object(),  # type: ignore[arg-type]
+        _Renderer(failure),  # type: ignore[arg-type]
+        SimpleNamespace(),  # type: ignore[arg-type]
+        uuid4(),
+        5173,
+    )
+    actions = '[{"action":"observe"},{"action":"reload"}]'
+    plan = SimpleNamespace(argv=(actions,))
+    result = await tool.run_plan(None, plan)  # type: ignore[arg-type]
+    assert result.status == "invalid"
+    assert "failed at step 2: reload" in result.summary
+    if expected:
+        assert expected in result.summary
+    else:
+        assert result.summary.endswith("reload.")

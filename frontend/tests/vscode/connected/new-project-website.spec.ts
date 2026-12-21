@@ -98,6 +98,11 @@ test("a New Project: the agent builds a minimal website, runs it and tests it on
           code,
           stop,
           display?.slice(0, 120),
+          // A rejected browser step: show what was sent and why, so a bad call can be fixed at its source.
+          (status === "invalid" || tool === "run_session_browser_actions") &&
+          event.type !== "tool.call.started"
+            ? JSON.stringify(event.payload).slice(0, 700)
+            : undefined,
         ]
           .filter((part) => part !== undefined)
           .join(" ");

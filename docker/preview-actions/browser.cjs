@@ -152,8 +152,15 @@ async function run() {
         if (["click", "reload", "filter"].includes(action.action)) await settleApi();
         outcomes.push(action.action);
         await snap(outcomes.length - 1);
-      } catch {
-        failure = { index: outcomes.length, action: action.action, role: action.role, name: action.name };
+      } catch (caught) {
+        // A short fixed reason, so the agent can tell a broken page from a wrong step; never raw error text.
+        const text = String(caught && caught.message);
+        const reason = text.includes("navigation blocked") ? "left_page"
+          : text.includes("preview API") ? "api_not_settled"
+          : /Timeout/.test(text) && action.action === "reload" ? "reload_timeout"
+          : /Timeout/.test(text) ? "not_found"
+          : "failed";
+        failure = { index: outcomes.length, action: action.action, role: action.role, name: action.name, reason };
         await snap(outcomes.length);
         break;
       }

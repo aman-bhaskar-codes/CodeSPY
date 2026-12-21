@@ -50,6 +50,23 @@ def step_label(index: int, action: BrowserAction) -> str:
     return f"{index + 1}. {verbs[action.action]}"[:160]
 
 
+#: Why a step failed, in words the agent can act on; always from this fixed set.
+FAILURE_REASONS = {
+    "left_page": (
+        " The page left the preview address (a form submit or link navigated away): "
+        "handle submits in JavaScript with preventDefault and fetch, then check again."
+    ),
+    "api_not_settled": (
+        " A request to the app's API never finished: check the server route and its response."
+    ),
+    "reload_timeout": " The page did not finish loading after a reload.",
+    "not_found": (
+        " No element matched that exact role and name, or it was not ready in time: "
+        "check the label text in the page."
+    ),
+}
+
+
 class BrowserActionsArgs(AgentToolArgs):
     actions: list[BrowserAction] = Field(min_length=1, max_length=12)
 
@@ -138,10 +155,11 @@ class SessionBrowserActions(ExecTool):
         if (failure := evidence.get("failure")) is not None:
             action = args.actions[failure["index"]]
             where = f" on {action.role} {action.name!r}" if action.name else ""
+            why = FAILURE_REASONS.get(failure.get("reason"), "")
             result = succeed(
                 page_text,
                 summary=f"Browser check failed at step {failure['index'] + 1}: "
-                f"{action.action}{where}.",
+                f"{action.action}{where}.{why}",
             )
             return result.model_copy(
                 update={
