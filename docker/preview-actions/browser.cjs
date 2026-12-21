@@ -114,7 +114,13 @@ async function run() {
       blocked += 1;
       return socket.close();
     });
-    const page = await context.newPage();
+    // A renderer can die while many browsers start at once; nothing has run yet, so one retry is safe.
+    let page;
+    try { page = await context.newPage(); }
+    catch (error) {
+      if (!/crashed/i.test(String(error && error.message))) throw error;
+      page = await context.newPage();
+    }
     const apiInFlight = new Set();
     const track = (request) => {
       if (live && request.url().startsWith(address + "api/")) apiInFlight.add(request);
@@ -143,7 +149,7 @@ async function run() {
     page.on("pageerror", () => { errors += 1; });
     page.on("dialog", (dialog) => { void dialog.dismiss().catch(() => undefined); });
     page.setDefaultTimeout(2500);
-    await page.goto(address, { waitUntil: "domcontentloaded", timeout: 3000 });
+    await page.goto(address, { waitUntil: "domcontentloaded", timeout: 15000 });
     const outcomes = [];
     const frames = [];
     // One small picture per action, for the person watching; never sent to the model.
@@ -231,4 +237,4 @@ async function run() {
   }
 }
 
-run().catch(() => { process.exitCode = 1; });
+run().catch((error) => { console.error(String(error && error.message).slice(0, 300)); process.exitCode = 1; });
