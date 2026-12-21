@@ -644,12 +644,12 @@ export function errorKind(error: ErrorView): { title: string; next: string } {
 export function ErrorCard({ error }: { error: ErrorView }) {
   const kind = errorKind(error);
   return (
-    <InlineNotice tone="danger">
-      <strong>{kind.title}.</strong> {error.message}{" "}
-      <span className={styles.muted}>
-        {kind.next} ({error.code})
-      </span>
-    </InlineNotice>
+    <div className={styles.error} role="alert">
+      <strong>{kind.title}.</strong>
+      <p>{error.message}</p>
+      <p className={styles.muted}>{kind.next}</p>
+      <code className={styles.errorCode}>{error.code}</code>
+    </div>
   );
 }
 

@@ -843,3 +843,21 @@
   margin: 0;
   margin-left: auto;
 }
+
+.error {
+  padding: 10px 12px;
+  border: 1px solid var(--cs-danger);
+  border-left-width: 3px;
+  border-radius: 10px;
+  background: var(--cs-danger-bg);
+}
+.error p {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+.errorCode {
+  display: block;
+  margin-top: 6px;
+  color: var(--cs-muted);
+  font-size: 11px;
+}
