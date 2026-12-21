@@ -1,11 +1,13 @@
 """Agent session routes (AEP/1, section 5): create, read, state, paged events and the SSE stream."""
 
+import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 from uuid import UUID, uuid4
 
 from app.api.agent_admin_routes import register_agent_admin_routes
 from app.api.agent_fs_routes import register_fs_routes
+from app.api.gallery_routes import register_gallery_routes
 from app.api.home_routes import register_home_routes
 from app.api.network_routes import register_network_routes
 from app.api.preferences_routes import register_preferences_routes
@@ -25,6 +27,7 @@ from app.contracts.agent_session import (
     AgentRestoreRequestV1,
     AgentSessionCreateRequestV1,
     AgentSessionListV1,
+    AgentTakeOverRequestV1,
 )
 from app.db.transaction import transaction
 from app.domain.scope import TenantContext
@@ -34,10 +37,13 @@ from app.services.agent.commands import AgentCommands
 from app.services.agent.event_log import AgentEventLog, Waiter, tail
 from app.services.agent.files import FileError, FileSaveConflict, WorkspaceFiles
 from app.services.agent.fs import WorkspaceFs
+from app.services.agent.journal import AgentJournal
 from app.services.agent.network import NetworkService
 from app.services.agent.processes import ProcessService
 from app.services.agent.sessions import AgentSessionService
 from app.services.agent.terminal import TerminalService
+from app.services.agent.workflow_shadow import select_workflow
+from app.services.extensions.wiring import gallery_from_environment
 from app.services.preview import PreviewLinks
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -73,16 +79,18 @@ def register_agent_routes(
     idempotency_key: Callable[[Request], str],
     poll_seconds: float = 2.0,
     commands: AgentCommands | None = None,
+    journal: AgentJournal | None = None,
     principal: Callable[[Request], Awaitable[UUID]] | None = None,
     origin: str | None = None,
     remote_targets: RemoteTargets | None = None,
     preview_links: PreviewLinks | None = None,
+    blueprint_context: Callable[..., Awaitable[str]] | None = None,
 ) -> AgentSessionService:
     service = AgentSessionService(
         factory,
         log,
-        audit=commands.runner.d.audit if commands is not None else None,
-        limits=commands.runner.d.limits if commands is not None else None,
+        audit=commands.audit if commands is not None else None,
+        limits=commands.limits if commands is not None else None,
     )
 
     @app.post("/api/v1/agent-sessions", status_code=201)
@@ -119,6 +127,20 @@ def register_agent_routes(
         ctx = await resource_context(request, agent_sessions, session_id)
         return (await service.state(ctx, session_id)).model_dump(mode="json")
 
+    @app.get("/api/v1/agent-sessions/{session_id}/tool-calls/{call_id}/frames")
+    async def read_tool_frames(request: Request, session_id: UUID, call_id: str) -> JSONResponse:
+        """The pictures kept from a browser check, for the session's owner."""
+        if journal is None or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", call_id):
+            raise HTTPException(404)
+        ctx = await resource_context(request, agent_sessions, session_id)
+        record = await journal.get(ctx.org_id, session_id, f"frames:{call_id}", "receipt")
+        if record is None:
+            raise HTTPException(404)
+        return JSONResponse(
+            content={"frames": record["frames"]},
+            headers={"Cache-Control": "private, no-store"},
+        )
+
     @app.get("/api/v1/agent-sessions/{session_id}/events")
     async def read_agent_events(
         request: Request, session_id: UUID, after: int = 0, limit: int = 200
@@ -151,10 +173,21 @@ def register_agent_routes(
         async def send_agent_message(request: Request, session_id: UUID) -> JSONResponse:
             body = await json_body(request, AgentMessageRequestV1, 131072)
             ctx = await resource_context(request, agent_sessions, session_id, write=True)
+            text = body.text
+            if body.blueprint is not None:
+                if blueprint_context is None or select_workflow(text) != "improve":
+                    raise HTTPException(
+                        422, "Blueprint evidence requires an explicit Improve request"
+                    )
+                target = await service.get(ctx, session_id)
+                evidence = await blueprint_context(ctx, target, body.blueprint)
+                text = f"{text}\n\nVerified Blueprint references\n{evidence}"
+                if len(text) > 32768:
+                    raise HTTPException(422, "Message with Blueprint references is too long")
             event = await commands.send_message(
                 ctx,
                 session_id,
-                body.text,
+                text,
                 [c.model_dump(mode="json", exclude_none=True) for c in body.context],
                 request_key=idempotency_key(request),
             )
@@ -199,6 +232,13 @@ def register_agent_routes(
             await commands.set_mode(ctx, session_id, body.mode)
             return {"mode": body.mode}
 
+        @app.post("/api/v1/agent-sessions/{session_id}/take-over")
+        async def set_agent_take_over(request: Request, session_id: UUID) -> dict[str, Any]:
+            body = await json_body(request, AgentTakeOverRequestV1)
+            ctx = await resource_context(request, agent_sessions, session_id, write=True)
+            await commands.set_take_over(ctx, session_id, body.enabled)
+            return {"take_over": body.enabled}
+
         @app.post(
             "/api/v1/agent-sessions/{session_id}/checkpoints/{checkpoint_id}/restore",
             status_code=202,
@@ -218,25 +258,32 @@ def register_agent_routes(
             resource_context=resource_context,
             json_body=json_body,
         )
-        deps = commands.runner.d
 
         async def stop_org_machines(org_id: UUID) -> None:
-            stop = getattr(deps.workspaces.sandbox, "stop_org", None)
+            stop = getattr(commands.workspaces.sandbox, "stop_org", None)
             if stop is not None:
                 await stop(org_id)
 
-        if principal is not None and deps.audit is not None and deps.kill is not None:
+        if principal is not None and commands.audit is not None and commands.kill is not None:
             register_agent_admin_routes(
                 app,
                 factory=factory,
                 principal=principal,
                 json_body=json_body,
-                audit=deps.audit,
-                kill=deps.kill,
+                audit=commands.audit,
+                kill=commands.kill,
                 on_engaged=stop_org_machines,
             )
         if principal is not None:
             register_usage_routes(app, factory=factory, principal=principal)
+            built = gallery_from_environment()
+            if built is not None:
+                gallery, gallery_key = built
+
+                async def authorize_gallery(request: Request) -> None:
+                    await principal(request)
+
+                register_gallery_routes(app, gallery, authorize=authorize_gallery, key=gallery_key)
             register_preferences_routes(
                 app, factory=factory, principal=principal, json_body=json_body
             )
@@ -250,7 +297,7 @@ def register_agent_routes(
         register_preview_link_route(app, preview_links, resource_context=resource_context)
         register_network_routes(app, NetworkService(commands), resource_context=resource_context)
         if principal is not None:
-            sandbox = deps.workspaces.sandbox
+            sandbox = commands.workspaces.sandbox
             register_home_routes(
                 app,
                 factory=factory,
@@ -258,7 +305,7 @@ def register_agent_routes(
                 homes=getattr(sandbox, "homes", None),
                 in_use=getattr(sandbox, "home_in_use", lambda org, who: False),
             )
-        gateway_audit = deps.audit
+        gateway_audit = commands.audit
 
         async def audit_remote(
             kind: str, ctx: TenantContext, session_id: UUID, subject: str, detail: dict[str, Any]

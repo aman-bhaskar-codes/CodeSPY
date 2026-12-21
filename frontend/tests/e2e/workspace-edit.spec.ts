@@ -109,7 +109,7 @@ test("a file is opened, edited and saved with Ctrl+S, and the save is on the ser
     .click();
   await expect(
     agent(page).getByRole("button", { name: "Workspace files" }),
-  ).toContainText("(1)");
+  ).toHaveAttribute("title", "Workspace files (1)"); // the badge on the icon counts the changed files
 });
 
 test("an agent edit during unsaved typing gives exactly one conflict and no lost text", async ({

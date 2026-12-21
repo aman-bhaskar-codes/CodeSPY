@@ -12,6 +12,7 @@ from app.contracts.ingestion import (
     AdmissionPolicyV2,
     AdmissionPolicyV3,
     AdmissionPolicyV4,
+    AdmissionPolicyV5,
     ArtifactManifestV1,
     ManifestEntryV1,
     Reason,
@@ -39,6 +40,36 @@ LANGUAGES = {
     ".yml": "yaml",
     ".txt": "text",
 }
+
+_MACHO_MAGIC = {
+    b"\xfe\xed\xfa\xce",
+    b"\xfe\xed\xfa\xcf",
+    b"\xce\xfa\xed\xfe",
+    b"\xcf\xfa\xed\xfe",
+}
+
+
+def sniff_binary_format(prefix: bytes) -> str | None:
+    """Recognise ELF, PE or Mach-O from the first bytes; anything doubtful is not recognised.
+
+    Only structure present in ``prefix`` counts: a PE whose header pointer leaves the prefix, or a
+    fat Mach-O with an implausible architecture count (that is a Java class file), is None.
+    """
+    if len(prefix) < 16:
+        return None
+    if prefix[:4] == b"\x7fELF":
+        return "elf" if prefix[4] in (1, 2) and prefix[5] in (1, 2) and prefix[6] == 1 else None
+    if prefix[:2] == b"MZ" and len(prefix) >= 0x40:
+        offset = int.from_bytes(prefix[0x3C:0x40], "little")
+        if 0x40 <= offset <= len(prefix) - 4 and prefix[offset : offset + 4] == b"PE\0\0":
+            return "pe"
+        return None
+    if prefix[:4] in _MACHO_MAGIC:
+        return "macho"
+    if prefix[:4] == b"\xca\xfe\xba\xbe" and 1 <= int.from_bytes(prefix[4:8], "big") <= 8:
+        return "macho"
+    return None
+
 
 # Extra source languages admitted only by AdmissionPolicyV3. Kept literal because this module is
 # copied into the admission image without the analyzers package; a test asserts they agree.
@@ -226,16 +257,41 @@ def inspect_zip_bytes(
                 parts = {x.casefold() for x in path.parts}
                 language = (
                     EXTENDED_LANGUAGES
-                    if isinstance(policy, (AdmissionPolicyV3, AdmissionPolicyV4))
+                    if isinstance(policy, (AdmissionPolicyV3, AdmissionPolicyV4, AdmissionPolicyV5))
                     else LANGUAGES
                 ).get(path.suffix.casefold())
                 lock_metadata = (
-                    isinstance(policy, (AdmissionPolicyV2, AdmissionPolicyV3, AdmissionPolicyV4))
+                    isinstance(
+                        policy,
+                        (
+                            AdmissionPolicyV2,
+                            AdmissionPolicyV3,
+                            AdmissionPolicyV4,
+                            AdmissionPolicyV5,
+                        ),
+                    )
                     and path.name == "uv.lock"
                 )
+                binary_format = (
+                    sniff_binary_format(prefix) if isinstance(policy, AdmissionPolicyV5) else None
+                )
+                if binary_format:
+                    language = binary_format
+                bundle = (
+                    isinstance(policy, AdmissionPolicyV5)
+                    and binary_format is None
+                    and path.suffix.casefold() in {".js", ".mjs", ".cjs"}
+                    and bool(parts & {"build", "dist"})
+                    and not parts & {".git", "node_modules", "vendor", "__pycache__"}
+                )
+                if bundle:
+                    language = "js_bundle"
                 if lock_metadata:
                     language = "toml"
-                if isinstance(policy, AdmissionPolicyV4) and path.name == "go.mod":
+                if (
+                    isinstance(policy, (AdmissionPolicyV4, AdmissionPolicyV5))
+                    and path.name == "go.mod"
+                ):
                     language = "gomod"
                 reason: Reason | None = None
                 if path.name.casefold() in {
@@ -245,17 +301,36 @@ def inspect_zip_bytes(
                     "credentials",
                 } or path.suffix.casefold() in {".pem", ".key"}:
                     reason = "sensitive_path"
-                elif parts & {".git", "node_modules", "vendor", "build", "dist", "__pycache__"}:
+                elif not bundle and parts & {
+                    ".git",
+                    "node_modules",
+                    "vendor",
+                    "build",
+                    "dist",
+                    "__pycache__",
+                }:
                     reason = "generated_dependency"
                 elif path.suffix.casefold() in {".zip", ".tar", ".gz", ".asar", ".jar"}:
                     reason = "nested_archive"
-                elif size > policy.eligible_file_bytes or (
-                    isinstance(policy, (AdmissionPolicyV2, AdmissionPolicyV3, AdmissionPolicyV4))
+                elif size > (
+                    policy.binary_file_bytes
+                    if (binary_format or bundle) and isinstance(policy, AdmissionPolicyV5)
+                    else policy.eligible_file_bytes
+                ) or (
+                    isinstance(
+                        policy,
+                        (
+                            AdmissionPolicyV2,
+                            AdmissionPolicyV3,
+                            AdmissionPolicyV4,
+                            AdmissionPolicyV5,
+                        ),
+                    )
                     and lock_metadata
                     and size > policy.metadata_file_bytes
                 ):
                     reason = "oversized"
-                elif b"\0" in prefix or not text_valid:
+                elif binary_format is None and (b"\0" in prefix or not text_valid):
                     reason = "binary"
                 elif language is None:
                     reason = "unsupported_language"

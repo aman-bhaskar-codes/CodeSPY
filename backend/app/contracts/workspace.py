@@ -38,6 +38,14 @@ class SandboxSpecV1(Contract):
     disk_mib: int = Field(default=10240, ge=1024, le=32768)
     pids: int = Field(default=256, ge=16, le=4096)
     egress: Literal["none", "registry_proxy"] = "none"
+    #: Who the session's commits are by, when the workspace is a Git working tree: the signed-in
+    #: person, never the agent.
+    git_author_name: (
+        Annotated[str, Field(min_length=1, max_length=100, pattern=r"^[^\x00-\x1f\x7f<>]+$")] | None
+    ) = None
+    git_author_email: (
+        Annotated[str, Field(max_length=200, pattern=r"^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$")] | None
+    ) = None
     command_timeout_s: int = Field(default=600, ge=1, le=600)
     idle_seconds: int = Field(default=900, ge=60, le=3600)
     lifetime_seconds: int = Field(default=14400, ge=300, le=28800)

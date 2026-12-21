@@ -30,6 +30,7 @@ import * as vscode from "vscode";
 import "./views/agentView";
 import "./views/sessionsView";
 import "./views/agentPanels";
+import { markServicesReady } from "./views/servicesReady";
 import { startSessionConnector } from "./views/sessionConnector";
 import "./editors/reportEditor";
 import { registerCore } from "./extension";
@@ -183,9 +184,19 @@ async function start(container: HTMLElement, options: { chat?: boolean }) {
     ),
     { userHome: vscode.Uri.file("/") },
   );
+  markServicesReady();
 
   await afterInitialize();
   if (remoteState === "starting" && named) showDevEnvironmentItem();
+  if (remoteState === "ready" && named) {
+    void import("./terminal/restoreRemoteTerminals")
+      .then(({ restoreRemoteTerminals }) =>
+        restoreRemoteTerminals(named.sessionId),
+      )
+      .catch((error: unknown) =>
+        console.warn("Terminal recovery failed", error),
+      );
+  }
   if (named) {
     startSessionConnector(named.sessionId);
     startAgentDiagnostics(named.sessionId, WORKSPACE_SCHEME);

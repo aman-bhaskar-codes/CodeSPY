@@ -11,11 +11,14 @@
     "app/admission/process.py": 8,
     "app/admission/zip_inventory.py": 1,
     "app/agents/prompts/__init__.py": 1,
+    "app/analyzers/binary_pipeline.py": 2,
+    "app/analyzers/binary_process.py": 1,
     "app/analyzers/entrypoint.py": 5,
     "app/analyzers/runner.py": 8,
     "app/analyzers/scip_index.py": 3,
-    "app/analyzers/source.py": 2,
+    "app/analyzers/source.py": 3,
     "app/api/terminal_route.py": 1,
+    "app/host_main.py": 1,
     "app/indexing/adapter.py": 6,
     "app/indexing/staging.py": 1,
     "app/mcp/source_runtime.py": 1,
@@ -24,25 +27,30 @@
     "app/scanners/dependency_adapter.py": 1,
     "app/scanners/dependency_worker.py": 1,
     "app/scanners/entrypoint.py": 2,
+    "app/scanners/inputs.py": 3,
     "app/scanners/ownership.py": 5,
     "app/scanners/runtime.py": 2,
     "app/scanners/source.py": 1,
-    "app/services/agent/commands.py": 1,
+    "app/services/agent/commands.py": 2,
+    "app/services/agent/control.py": 1,
     "app/services/agent/files.py": 2,
     "app/services/agent/fs.py": 1,
     "app/services/agent/network.py": 1,
     "app/services/agent/processes.py": 1,
-    "app/services/agent/runner.py": 2,
+    "app/services/agent/runner.py": 1,
     "app/services/agent/terminal.py": 1,
     "app/services/agent/tools/edit_tools.py": 6,
     "app/services/agent/tools/exec_tools.py": 1,
     "app/services/agent/tools/git_tools.py": 1,
+    "app/services/agent/tools/react_build.py": 1,
     "app/services/analysis_sources.py": 2,
+    "app/services/extensions/gallery.py": 3,
     "app/services/knowledge_graph/agent_port.py": 1,
     "app/services/structural_results.py": 1,
     "app/source_read/adapter.py": 3,
     "app/source_read/entrypoint.py": 1,
     "app/source_read/extract.py": 1,
+    "app/worker_main.py": 3,
     "app/workers/operations/index_snapshot.py": 2
   },
   "model_call_sites": [
@@ -89,6 +97,10 @@
   ],
   "process_sites": [
     {
+      "file": "app/adapters/sandbox/browser_actions.py",
+      "what": "calls asyncio.create_subprocess_exec"
+    },
+    {
       "file": "app/adapters/sandbox/devcontainer.py",
       "what": "calls asyncio.create_subprocess_exec"
     },
@@ -113,6 +125,14 @@
       "what": "calls asyncio.create_subprocess_exec"
     },
     {
+      "file": "app/adapters/sandbox/preview_browser.py",
+      "what": "calls asyncio.create_subprocess_exec"
+    },
+    {
+      "file": "app/adapters/sandbox/react_builder.py",
+      "what": "calls asyncio.create_subprocess_exec"
+    },
+    {
       "file": "app/adapters/typescript.py",
       "what": "calls subprocess.run"
     },
@@ -123,6 +143,14 @@
     {
       "file": "app/admission/process.py",
       "what": "calls asyncio.create_subprocess_exec"
+    },
+    {
+      "file": "app/analyzers/binary_process.py",
+      "what": "calls subprocess.run"
+    },
+    {
+      "file": "app/analyzers/binary_process.py",
+      "what": "imports subprocess"
     },
     {
       "file": "app/analyzers/facts/__init__.py",
@@ -433,11 +461,25 @@
       "path": "/api/v1/agent-sessions/{session_id}/stream"
     },
     {
+      "capability": "agent_command",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/agent-sessions/{session_id}/take-over"
+    },
+    {
       "capability": "agent_terminal",
       "method": "WS",
       "mutation": false,
       "mutation_guard": null,
       "path": "/api/v1/agent-sessions/{session_id}/terminal"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/agent-sessions/{session_id}/tool-calls/{call_id}/frames"
     },
     {
       "capability": "authenticated",
@@ -664,6 +706,13 @@
       "path": "/api/v1/repositories/{repository_id}/ast-facts"
     },
     {
+      "capability": "analysis_run",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/binary-facts"
+    },
+    {
       "capability": "repo_write",
       "method": "POST",
       "mutation": true,
@@ -829,6 +878,27 @@
       "method": "GET",
       "mutation": false,
       "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/architecture-reports/{report_id}/blueprint"
+    },
+    {
+      "capability": "repo_read",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/architecture-reports/{report_id}/blueprint/verify-claim"
+    },
+    {
+      "capability": "repo_read",
+      "method": "POST",
+      "mutation": true,
+      "mutation_guard": "session+origin+csrf",
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/architecture-reports/{report_id}/blueprint/verify-quote"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
       "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/architecture-reports/{report_id}/graph"
     },
     {
@@ -900,6 +970,69 @@
       "mutation": false,
       "mutation_guard": null,
       "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/ast-facts/routes"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/files"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/files/{file_id}"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/files/{file_id}/bytes"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/files/{file_id}/{part}"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/report"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/report/markdown"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/bundle-facts"
+    },
+    {
+      "capability": "repo_read",
+      "method": "GET",
+      "mutation": false,
+      "mutation_guard": null,
+      "path": "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/bundle-facts/files/{file_id}"
     },
     {
       "capability": "repo_read",
@@ -1232,7 +1365,7 @@
     }
   ],
   "sql": {
-    "constant_sites": 78,
+    "constant_sites": 83,
     "non_constant_sites": [
       {
         "file": "app/repositories/accounting_repository.py",
@@ -1261,20 +1394,6 @@
         "kind": "expression",
         "snippet": "statement",
         "verdict": "the loop variable runs over a tuple of fixed statements"
-      },
-      {
-        "file": "app/services/publication.py",
-        "id": "738e2e09d69f",
-        "kind": "fstring",
-        "snippet": "f\"SET LOCAL statement_timeout='{self.statement_seconds}s'\"",
-        "verdict": "an integer from settings, checked to be 1 to 20 in the constructor and converted with int()"
-      },
-      {
-        "file": "app/services/publication.py",
-        "id": "7d89ad1bc88b",
-        "kind": "fstring",
-        "snippet": "f\"SET LOCAL idle_in_transaction_session_timeout='{self.idle_seconds}s'\"",
-        "verdict": "an integer from settings, checked to be 1 to 90 in the constructor and converted with int()"
       }
     ]
   }

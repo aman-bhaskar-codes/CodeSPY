@@ -29,10 +29,13 @@ from app.db.transaction import transaction
 from app.domain.errors import ScopeViolation
 from app.domain.scope import TenantContext
 from app.models.agent_tables import agent_sessions
+from app.models.tables import principals
 from app.models.workspace_tables import workspace_revisions, workspaces
 from app.ports.sandbox import SandboxPort
 from app.services.agent.event_log import AgentEventLog
+from app.services.agent.lease import fence_workspace_edit
 from app.services.workspace.apply import apply_idempotently
+from app.services.workspace.author import git_author
 from app.services.workspace.changes import (
     Applied,
     already_applied,
@@ -102,12 +105,27 @@ class WorkspaceService:
                         base_snapshot_id=snapshot_id,
                     )
                 )
+        async with transaction(self.factory) as s:
+            person = (
+                await s.execute(
+                    select(principals.c.subject_key, principals.c.display_name).where(
+                        principals.c.id == ctx.principal_id
+                    )
+                )
+            ).first()
+        author = (
+            git_author(ctx.principal_id, person.subject_key, person.display_name)
+            if person
+            else None
+        )
         handle = await self.sandbox.acquire(
             SandboxSpecV1(
                 org_id=ctx.org_id,
                 session_id=session_id,
                 image=self.image,
                 principal_id=ctx.principal_id,
+                git_author_name=author[0] if author else None,
+                git_author_email=author[1] if author else None,
             )
         )
         await self.sandbox.materialize(
@@ -191,7 +209,10 @@ class WorkspaceService:
                 view = await self.sandbox.status(workspace.handle)
             else:
                 recovered = False
-                view, _ = await apply_idempotently(self.sandbox, workspace.handle, changes)
+                async with fence_workspace_edit(
+                    self.factory, workspace.ctx.org_id, workspace.session_id
+                ):
+                    view, _ = await apply_idempotently(self.sandbox, workspace.handle, changes)
             revision = await self._record(
                 workspace,
                 changes,

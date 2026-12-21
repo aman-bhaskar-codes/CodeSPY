@@ -120,3 +120,28 @@ it("counts only the latest test run of a runner: a failure a later run no longer
   });
   expect(agentProblems(other).map((p) => p.kind)).toEqual(["test"]); // another runner does not clear pytest's failure
 });
+
+it("does not count a failed tool call that a later call of the same tool no longer shows", () => {
+  const call = (id: string, status: string, args = "[a]", tool = "browser") =>
+    ({ id, tool, status, argsPreview: args, summary: "", turn: 1 }) as never;
+  const failedOnly = view({ tools: { a: call("a", "invalid") } });
+  expect(agentProblems(failedOnly).map((p) => p.kind)).toEqual(["tool"]);
+  const retried = view({
+    tools: { a: call("a", "invalid"), b: call("b", "ok") },
+  });
+  expect(agentProblems(retried)).toEqual([]);
+  // a re-check after a fix has other steps, and still clears the earlier failure
+  const rechecked = view({
+    tools: { a: call("a", "invalid"), b: call("b", "ok", "[other]") },
+  });
+  expect(agentProblems(rechecked)).toEqual([]);
+  // another tool passing proves nothing about this one
+  const elsewhere = view({
+    tools: { a: call("a", "invalid"), b: call("b", "ok", "[a]", "run_tests") },
+  });
+  expect(agentProblems(elsewhere)).toHaveLength(1);
+  const failedAgain = view({
+    tools: { a: call("a", "ok"), b: call("b", "invalid") },
+  });
+  expect(agentProblems(failedAgain)).toHaveLength(1);
+});

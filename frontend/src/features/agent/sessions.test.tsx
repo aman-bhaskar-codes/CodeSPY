@@ -44,20 +44,20 @@ function ev(
 function commands(): AgentCommands {
   return {
     sendMessage: vi.fn().mockResolvedValue(undefined),
+    loadFrames: vi.fn().mockResolvedValue([]),
     answerApproval: vi.fn().mockResolvedValue(undefined),
     decidePatch: vi.fn().mockResolvedValue(undefined),
     interrupt: vi.fn().mockResolvedValue(undefined),
     setMode: vi.fn().mockResolvedValue(undefined),
+    setTakeOver: vi.fn().mockResolvedValue(undefined),
     restoreCheckpoint: vi.fn().mockResolvedValue(undefined),
-    readFile: vi
-      .fn()
-      .mockResolvedValue({
-        path: "a.py",
-        content: "x",
-        sha256: "h",
-        size: 1,
-        revision: 0,
-      }),
+    readFile: vi.fn().mockResolvedValue({
+      path: "a.py",
+      content: "x",
+      sha256: "h",
+      size: 1,
+      revision: 0,
+    }),
     writeFile: vi
       .fn()
       .mockResolvedValue({ path: "a.py", sha256: "h2", revision: 1 }),
@@ -216,7 +216,12 @@ describe("plan mode", () => {
   it("never offers to review or apply an edit", () => {
     mount(session("plan", ...patch));
     expect(screen.queryByRole("button", { name: "Review changes" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /apply/i })).toBeNull();
+    // A tool row named apply_patch is a disclosure (aria-expanded), not an action.
+    expect(
+      screen
+        .queryAllByRole("button", { name: /apply/i })
+        .filter((button) => !button.hasAttribute("aria-expanded")),
+    ).toEqual([]);
     expect(
       screen.getByText("Edits are not allowed in plan mode."),
     ).toBeInTheDocument();

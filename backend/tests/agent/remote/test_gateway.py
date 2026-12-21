@@ -41,6 +41,14 @@ def _upstream() -> FastAPI:
         response.set_cookie("vscode-tkn", TOKEN)
         return response
 
+    @app.get("/vscode-remote-resource")
+    async def resource(request: Request) -> JSONResponse:
+        assert request.query_params.getlist("tkn") == [TOKEN]
+        return JSONResponse(
+            {"path": request.query_params["path"]},
+            headers={"Content-Security-Policy": "default-src 'none'; sandbox"},
+        )
+
     @app.post("/" + V + "/post")
     async def post(request: Request) -> dict[str, int]:
         return {"bytes": len(await request.body())}
@@ -149,6 +157,17 @@ def test_http_adds_the_token_and_drops_what_identifies_the_person(upstream_port)
     assert not {"cookie", "authorization", "x-csrf-token"} & seen
     assert "set-cookie" not in {k.lower() for k in r.headers}
     assert TOKEN not in r.headers.get("location", "") and TOKEN not in str(dict(r.headers))
+
+
+def test_remote_resources_use_the_servers_unversioned_handler(upstream_port):
+    app, _, _ = _gateway(upstream_port)
+    response = TestClient(app).get(
+        _url(uuid4(), "vscode-remote-resource"),
+        params={"path": "/extensions/a & b/icon.png", "tkn": "browser-chosen"},
+    )
+    assert response.status_code == 200
+    assert response.json() == {"path": "/extensions/a & b/icon.png"}
+    assert response.headers["Content-Security-Policy"] == "default-src 'none'; sandbox"
 
 
 def test_a_redirect_does_not_carry_the_token_to_the_browser(upstream_port):

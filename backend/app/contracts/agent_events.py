@@ -22,6 +22,10 @@ REPLAY_LIMIT = 2000
 HEARTBEAT_SECONDS = 15.0
 
 Mode = Literal["plan", "act"]
+WorkflowRoute = Literal[
+    "evidence_lookup", "reverse_engineer", "improve", "preview_check", "clarify"
+]
+ToolSource = Literal["builtin", "codespy_mcp", "workspace_preview"]
 SessionStatus = Literal[
     "idle", "running", "waiting_approval", "interrupted", "completed", "failed", "cancelled"
 ]
@@ -225,6 +229,18 @@ class PlanDecided(_Payload):
     by: ID
 
 
+class OfferedTool(_Payload):
+    id: ID
+    source: ToolSource
+
+
+class WorkflowRouted(_Payload):
+    workflow: WorkflowRoute
+    mode: Mode
+    tools: list[OfferedTool] = Field(max_length=100)
+    skill: ID | None = None
+
+
 class ToolCallProposed(_Payload):
     tool_call_id: ID
     tool: ID
@@ -253,6 +269,8 @@ class ToolCallCompleted(_Payload):
     redactions: int = Field(default=0, ge=0)
     content_ref: ID | None = None
     evidence: tuple[EvidenceRef, ...] = Field(default=(), max_length=50)
+    #: How many pictures of the run can be fetched for this call.
+    frame_count: int = Field(default=0, ge=0, le=12)
 
 
 class ApprovalSubject(_Payload):
@@ -365,6 +383,7 @@ PAYLOADS: dict[str, type[_Payload]] = {
     "plan.proposed": PlanProposed,
     "plan.updated": PlanUpdated,
     "plan.decided": PlanDecided,
+    "workflow.routed": WorkflowRouted,
     "tool.call.proposed": ToolCallProposed,
     "tool.call.started": ToolCallStarted,
     "tool.call.output": ToolCallOutput,

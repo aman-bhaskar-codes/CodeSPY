@@ -116,6 +116,19 @@ class SourceViewService:
         await self._verify_scope_and_representation(request, policy)
         return result
 
+    async def verified_bytes(
+        self, org_id: UUID, repository_id: UUID, snapshot_id: UUID, file_id: UUID
+    ) -> bytes:
+        """The whole verified file, for callers that apply their own masking before serving it.
+
+        The caller must already have authorised the principal for the repository. The same limits
+        apply as for source views (2 MiB, an isolated reader, hash and size re-verified).
+        """
+        row = await self._get_source_file(org_id, snapshot_id, file_id)
+        return await self._extract_raw_source_bytes(
+            org_id, repository_id, snapshot_id, row.path, row.sha256, row.id, row.size_bytes
+        )
+
     async def _verify_scope_and_representation(
         self,
         request: SourceViewRequestV1,

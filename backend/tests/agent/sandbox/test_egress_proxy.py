@@ -27,6 +27,17 @@ def test_host_rules_exact_wildcard_and_never_an_address():
         and "registry.npmjs.org" in REGISTRIES
         and "github.com" in REGISTRIES
     )
+    # Git over HTTPS (clone, fetch, push) and the GitHub API need all four of these, and no wildcard
+    for git_host in (
+        "github.com",
+        "api.github.com",
+        "codeload.github.com",
+        "objects.githubusercontent.com",
+    ):
+        assert host_allowed(git_host, REGISTRIES), git_host
+    assert not host_allowed("gist.github.com", REGISTRIES) and not host_allowed(
+        "evil-github.com", REGISTRIES
+    )
 
 
 @pytest.mark.parametrize(

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from app.analyzers.pipeline import analyze
 from app.contracts.ast_facts import AstDraftV1
+from app.contracts.binary_facts import BinaryDraftV1
 from app.contracts.structure import SourceInputV1, StructuralDraftV1
 from app.domain.canonical_json import canonical_bytes
 
@@ -28,7 +29,7 @@ def main() -> None:
     source = SourceInputV1.model_validate_json(raw)
     if source.toolchain_hash != Path("/opt/codespy/toolchain.sha256").read_text().strip():
         raise ValueError("toolchain identity differs")
-    draft: StructuralDraftV1 | AstDraftV1 | None
+    draft: StructuralDraftV1 | AstDraftV1 | BinaryDraftV1 | None
     output: bytes
     if scip:
         # The precise-index lane: the same verified source reader, then the pinned indexer.
@@ -46,6 +47,10 @@ def main() -> None:
                 units, Path(work), timeout=float(source.config.limits.analysis_seconds) - 20
             )
         draft = None
+    elif "binary_facts" in source.config.adapters:
+        from app.analyzers.binary_pipeline import analyze_binaries
+
+        draft = analyze_binaries(source, Path("/input"))
     elif "ast_facts" in source.config.adapters:
         from app.analyzers.facts_pipeline import analyze_facts
 

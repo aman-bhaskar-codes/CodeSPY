@@ -85,3 +85,7 @@ docs/DEMO_BUDGET.md
 docs/engineering/phase4-progress.md
 frontend/test-results-vscode-connected/
 frontend/test-results-vscode-remote/
+
+# Generated hashed requirements for the API and worker images (see the Dockerfiles)
+infra/api/requirements.txt
+infra/worker/requirements.txt

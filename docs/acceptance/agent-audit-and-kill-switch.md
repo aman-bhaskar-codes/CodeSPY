@@ -26,3 +26,9 @@
 - The global switch has no route: it is set by an operator through the database role that owns it.
 - Retention: the plan keeps the trail for a year; no job deletes anything, and the guard would refuse deleting from it.
 - The chain proves order and integrity within the database's own history; it is not anchored outside it.
+
+## Cancel during a model response
+
+The leased worker checks for a persisted Cancel request while awaiting a model response. It closes the stream before finalizing the session and releasing the lease. Interrupt still takes effect at a step boundary. The offline regression uses a stalled stream and checks that cancellation closes it without recording a completed assistant message.
+
+Local tests verified that cancelling a running Docker command removes its command container and journals an unknown outcome. Losing the worker lease also removes the command container. The global kill switch closes an active scripted model response and records the interruption in the audit trail. A live provider run remains unverified.

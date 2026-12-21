@@ -119,6 +119,8 @@ async def test_list_over_http(factory, tmp_path):
             "cost_micros_settled",
             "repository_id",
             "snapshot_id",
+            "last_message",
+            "waiting",
         }
         assert top["repository_id"] == str(repo) and top["status"] == "idle"
         datetime.fromisoformat(top["updated_at"])

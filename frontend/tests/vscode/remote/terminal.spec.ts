@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { openWorkbench, runCommand } from "../connected/support";
 
-const CONTAINER = "codespy-remote-test-server";
+const CONTAINER = process.env.REMOTE_CONTAINER ?? "codespy-remote-test-server";
 const WORKSPACE = process.env.REMOTE_WORKSPACE ?? "";
 const read = (name: string) =>
   existsSync(join(WORKSPACE, name))

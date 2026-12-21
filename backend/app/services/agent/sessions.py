@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal, cast
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, insert, select
@@ -16,13 +16,14 @@ from app.contracts.agent_session import (
     AgentSessionCreateRequestV1,
     AgentSessionSummaryV1,
     AgentSessionV1,
+    AgentSessionWaitingV1,
     AgentStateV1,
 )
 from app.db.transaction import transaction
 from app.domain.canonical_json import semantic_digest
 from app.domain.errors import DuplicateConflict, ScopeViolation
 from app.domain.scope import TenantContext
-from app.models.agent_tables import agent_events, agent_sessions
+from app.models.agent_tables import agent_approvals, agent_events, agent_sessions
 from app.models.phase2_tables import PHASE2_TABLES
 from app.models.tables import memberships
 from app.services.agent.audit import AuditLog
@@ -31,7 +32,9 @@ from app.services.agent.limits import LimitService
 from app.services.agent.state import reduce_events
 
 MAX_PAGE = 500
+Risk = Literal["low", "medium", "high"]
 TITLE_CHARS = 60
+LAST_MESSAGE_CHARS = 200
 DEFAULT_TITLE = "New session"
 
 
@@ -46,6 +49,7 @@ def _view(row: Any) -> AgentSessionV1:
         model_profile=row.model_profile,
         last_seq=int(row.last_seq),
         created_at=created.isoformat(),
+        take_over=(row.limits_json or {}).get("take_over") is True,
     )
 
 
@@ -201,7 +205,11 @@ class AgentSessionService:
             orgs = {r.org_id for r in sessions}
             wanted: dict[UUID, set[int]] = {i: set() for i in ids}
             if ids:
-                for event_type, fn in (("message.user", func.min), ("session.limits", func.max)):
+                for event_type, fn in (
+                    ("message.user", func.min),
+                    ("session.limits", func.max),
+                    ("message.completed", func.max),
+                ):
                     seqs = (
                         await s.execute(
                             select(agent_events.c.session_id, fn(agent_events.c.seq))
@@ -224,22 +232,30 @@ class AgentSessionService:
                             agent_events.c.org_id.in_(orgs),
                             agent_events.c.session_id.in_(ids),
                             agent_events.c.seq.in_({q for _, q in pairs}),
-                            agent_events.c.type.in_(("message.user", "session.limits")),
+                            agent_events.c.type.in_(
+                                ("message.user", "session.limits", "message.completed")
+                            ),
                         )
                     )
                 ).all()
         wanted_pairs = set(pairs)
         titles: dict[UUID, str] = {}
         costs: dict[UUID, int] = {}
+        last: dict[UUID, str] = {}
         for row in rows:
             if (row.session_id, int(row.seq)) not in wanted_pairs:
                 continue
             event = self.log._decode(row)
             if row.type == "message.user":
                 titles[row.session_id] = str(event.payload.get("text", ""))[:TITLE_CHARS]
+            elif row.type == "message.completed":
+                last[row.session_id] = " ".join(str(event.payload.get("text", "")).split())[
+                    :LAST_MESSAGE_CHARS
+                ]
             else:
                 costs[row.session_id] = int(event.payload.get("cost_micros_settled", 0))
         updated: dict[UUID, datetime] = {r.id: r.updated_at for r in sessions}
+        waiting = await self._waiting([r for r in sessions if r.status == "waiting_approval"])
         return [
             AgentSessionSummaryV1(
                 id=r.id,
@@ -250,6 +266,75 @@ class AgentSessionService:
                 cost_micros_settled=costs.get(r.id, 0),
                 repository_id=r.repository_id,
                 snapshot_id=r.base_snapshot_id,
+                last_message=last.get(r.id, ""),
+                waiting=waiting.get(r.id),
             )
             for r in sessions
         ]
+
+    async def _waiting(self, sessions: Sequence[Any]) -> dict[UUID, AgentSessionWaitingV1]:
+        """What each session waiting for the person is waiting on (its oldest open request)."""
+        out: dict[UUID, AgentSessionWaitingV1] = {}
+        for r in sessions:
+            async with transaction(self.factory) as s:
+                approval = (
+                    await s.execute(
+                        select(agent_approvals)
+                        .where(
+                            agent_approvals.c.org_id == r.org_id,
+                            agent_approvals.c.session_id == r.id,
+                            agent_approvals.c.status == "pending",
+                        )
+                        .order_by(agent_approvals.c.requested_seq)
+                        .limit(1)
+                    )
+                ).first()
+                if approval is None:
+                    continue
+                proposed: Sequence[Any] = []
+                if approval.subject_kind == "tool_call":
+                    proposed = (
+                        await s.execute(
+                            select(agent_events)
+                            .where(
+                                agent_events.c.org_id == r.org_id,
+                                agent_events.c.session_id == r.id,
+                                agent_events.c.type == "tool.call.proposed",
+                                agent_events.c.seq < approval.requested_seq,
+                            )
+                            .order_by(agent_events.c.seq.desc())
+                            .limit(25)
+                        )
+                    ).all()
+            title, detail, risk = _what_is_asked(approval, proposed, self.log)
+            out[r.id] = AgentSessionWaitingV1(
+                approval_id=approval.approval_id,
+                kind=approval.subject_kind,
+                title=title,
+                detail=detail,
+                risk=risk,
+            )
+        return out
+
+
+def _what_is_asked(
+    approval: Any, proposed: Sequence[Any], log: Any
+) -> tuple[str, str, Risk | None]:
+    """A title, a detail line and the risk for one open request."""
+    kind = approval.subject_kind
+    if kind == "patch":
+        return "Review file changes", str(approval.reason)[:400], None
+    if kind == "plan":
+        return "Approve the plan", str(approval.reason)[:400], None
+    if kind == "publish":
+        return "Approve publishing", str(approval.reason)[:400], None
+    for row in proposed:
+        payload = log._decode(row).payload
+        if payload.get("tool_call_id") == approval.subject_ref:
+            tool = str(payload.get("tool", "a tool"))
+            return (
+                f"Allow {tool}",
+                " ".join(str(payload.get("args_preview", "")).split())[:2048],
+                cast(Risk, payload.get("risk", "low")),
+            )
+    return "Allow a tool call", str(approval.reason)[:400], "medium"

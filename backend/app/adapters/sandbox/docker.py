@@ -15,7 +15,7 @@ import json
 import os
 import shutil
 import time
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -346,7 +346,7 @@ class DockerSandbox:
 
     async def _exec(
         self, handle: SandboxHandleV1, request: ExecRequestV1
-    ) -> AsyncIterator[ExecChunkV1]:
+    ) -> AsyncGenerator[ExecChunkV1, None]:
         sbx = self._resolve(handle)
         if request.timeout_s > sbx.spec.command_timeout_s:
             raise ExecRejected("timeout exceeds the sandbox limit")

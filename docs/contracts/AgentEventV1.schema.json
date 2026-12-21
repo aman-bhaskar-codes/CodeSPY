@@ -350,6 +350,33 @@
       "title": "Limits",
       "type": "object"
     },
+    "OfferedTool": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.:-]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "builtin",
+            "codespy_mcp",
+            "workspace_preview"
+          ],
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "source"
+      ],
+      "title": "OfferedTool",
+      "type": "object"
+    },
     "PlanStep": {
       "additionalProperties": false,
       "properties": {
@@ -1582,6 +1609,13 @@
           "title": "Evidence",
           "type": "array"
         },
+        "frame_count": {
+          "default": 0,
+          "maximum": 12,
+          "minimum": 0,
+          "title": "Frame Count",
+          "type": "integer"
+        },
         "redactions": {
           "default": 0,
           "minimum": 0,
@@ -1735,6 +1769,60 @@
         "tool_call_id"
       ],
       "title": "ToolCallStarted",
+      "type": "object"
+    },
+    "workflow.routed": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": [
+            "plan",
+            "act"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "skill": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_.:-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Skill"
+        },
+        "tools": {
+          "items": {
+            "$ref": "#/$defs/OfferedTool"
+          },
+          "maxItems": 100,
+          "title": "Tools",
+          "type": "array"
+        },
+        "workflow": {
+          "enum": [
+            "evidence_lookup",
+            "reverse_engineer",
+            "improve",
+            "preview_check",
+            "clarify"
+          ],
+          "title": "Workflow",
+          "type": "string"
+        }
+      },
+      "required": [
+        "workflow",
+        "mode",
+        "tools"
+      ],
+      "title": "WorkflowRouted",
       "type": "object"
     },
     "workspace.conflict": {

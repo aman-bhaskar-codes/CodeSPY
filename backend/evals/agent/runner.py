@@ -145,7 +145,7 @@ async def run_task(
         )
         await local.commands.send_message(ctx, session.id, task.prompt, request_key="eval")
         await _drive(local, log, factory, ctx, session.id, task, result, started + timeout_s)
-        workspace = await local.commands.runner.d.workspaces.open(
+        workspace = await local.commands.workspaces.open(
             ctx, session.id, repository_id, snapshot_id
         )
         sandbox = local.sandbox

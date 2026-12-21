@@ -25,6 +25,8 @@ READ = {
     "git_status",
     "git_diff",
     "delegate_explore",
+    "load_skill",
+    "cite_claim",
 }
 STEPS = [{"title": "Change main() to return 2"}, {"title": "Run the tests"}]
 

@@ -1,16 +1,30 @@
-"""Bounded SQS delivery against an explicitly owned local emulator queue."""
+"""Bounded SQS delivery: the owned local emulator queue (tests) or Amazon SQS (hosted)."""
 
+import re
 from typing import Any
 from urllib.parse import urlsplit
 
 from app.adapters.io import blocking_call
 from app.ports.queue import Delivery
 
+_AWS_ENDPOINT = re.compile(r"https://sqs\.[a-z0-9-]+\.amazonaws\.com(\.cn)?/?")
+_AWS_HOST = re.compile(r"sqs\.[a-z0-9-]+\.amazonaws\.com(\.cn)?")
+_AWS_PATH = re.compile(r"/\d{12}/[A-Za-z0-9_-]{1,80}(\.fifo)?")
+
 
 class SQSQueue:
-    def __init__(self, client: Any, url: str):
+    def __init__(self, client: Any, url: str, *, aws: bool = False):
+        """``aws`` selects Amazon SQS itself; otherwise only the owned test emulator is accepted."""
         parsed = urlsplit(url)
-        if (
+        if aws:
+            if (
+                not _AWS_ENDPOINT.fullmatch(client.meta.endpoint_url or "")
+                or parsed.scheme != "https"
+                or not _AWS_HOST.fullmatch(parsed.hostname or "")
+                or not _AWS_PATH.fullmatch(parsed.path)
+            ):
+                raise ValueError("an Amazon SQS client and queue URL are required")
+        elif (
             client.meta.endpoint_url != "http://127.0.0.1:4567"
             or parsed.scheme != "http"
             or parsed.hostname != "127.0.0.1"

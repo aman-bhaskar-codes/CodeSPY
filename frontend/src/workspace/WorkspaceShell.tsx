@@ -13,6 +13,7 @@ import {
   CircleAlert,
   FileCode2,
   FileText,
+  Binary,
   Files,
   GitBranch,
   LayoutDashboard,
@@ -86,12 +87,18 @@ const icons = {
   "upload-title": Upload,
   "inventory-title": Files,
   "structural-title": GitBranch,
+  "binary-title": Binary,
   "findings-title": ListChecks,
   "retrieval-title": Search,
   "workbench-title": Workflow,
   "source-title": FileText,
 };
 const WorkspaceView = createContext("workspace-home");
+
+/** The id of the view the person has open (a pane id, or "workspace-home"). */
+export function useActiveView(): string {
+  return useContext(WorkspaceView);
+}
 
 export function WorkspacePane({
   id,

@@ -28,6 +28,7 @@ from app.domain.errors import (
     StaleAttempt,
 )
 from app.models.phase2_tables import PHASE2_TABLES
+from app.observability import job_id_var, job_log
 from app.ports.queue import Delivery, QueuePort
 from app.repositories.job_repository import load_job
 from app.scanners.process import NativeProcessError
@@ -94,6 +95,13 @@ class JobConsumer:
             logger.warning("queue_ack_unavailable")
 
     async def handle(self, delivery: Delivery) -> None:
+        token = job_id_var.set(None)
+        try:
+            await self._handle(delivery)
+        finally:
+            job_id_var.reset(token)
+
+    async def _handle(self, delivery: Delivery) -> None:
         if len(delivery.body) > 4096:
             logger.warning("invalid_queue_envelope")
             await self._ack(delivery.receipt)
@@ -123,6 +131,8 @@ class JobConsumer:
             logger.warning("invalid_queue_envelope")
             await self._ack(delivery.receipt)
             return
+        job_id_var.set(str(envelope.job_id))
+        job_log.info("job_received", extra={"operation": envelope.operation})
         async with transaction(self.factory) as s:
             job = await load_job(s, envelope.org_id, envelope.job_id)
             source_kind = (

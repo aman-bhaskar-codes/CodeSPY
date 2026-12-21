@@ -36,6 +36,7 @@ from app.contracts.agent_events import (
 from app.db.transaction import transaction
 from app.domain.errors import DuplicateConflict, ScopeViolation
 from app.models.agent_tables import agent_events, agent_sessions
+from app.services.agent.lease import fence_agent_write
 
 NOTIFY_CHANNEL = "codespy_agent_events"
 READ_BATCH = 200
@@ -97,6 +98,7 @@ class AgentEventLog:
             raise ValueError("transient events are delivered to one connection and never stored")
         canonical = validate_payload(event_type, payload)
         plaintext = encode_payload(canonical)
+        await fence_agent_write(s, org_id, session_id)
         locked = await s.scalar(
             select(agent_sessions.c.last_seq)
             .where(agent_sessions.c.org_id == org_id, agent_sessions.c.id == session_id)
@@ -171,6 +173,16 @@ class AgentEventLog:
             )
         ).all()
         return [self._decode(r) for r in rows]
+
+    async def read_all(self, s: AsyncSession, org_id: UUID, session_id: UUID) -> list[AgentEventV1]:
+        events: list[AgentEventV1] = []
+        after = 0
+        while True:
+            page = await self.read_after(s, org_id, session_id, after, READ_BATCH)
+            events.extend(page)
+            if len(page) < READ_BATCH:
+                return events
+            after = page[-1].seq
 
     @staticmethod
     async def head(s: AsyncSession, org_id: UUID, session_id: UUID) -> int | None:

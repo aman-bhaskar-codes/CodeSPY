@@ -16,11 +16,15 @@ import os
 import re
 from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.adapters.sandbox.browser_actions import DockerBrowserActions
+from app.adapters.sandbox.devcontainer import DevContainerSandbox
 from app.adapters.sandbox.fake import FakeSandbox, ScriptedExec
+from app.adapters.sandbox.react_builder import DockerReactBuilder
 from app.contracts.workspace import ExecRequestV1, SnapshotRefV1
 from app.domain.scope import TenantContext
 from app.logging_safe import describe
@@ -34,7 +38,7 @@ from app.ports.agent_model import (
     TextDelta,
     ToolCallRequested,
 )
-from app.ports.sandbox import SnapshotFilesPort, content_hash
+from app.ports.sandbox import SandboxPort, SnapshotFilesPort, content_hash
 from app.services.agent.approvals import ApprovalService
 from app.services.agent.audit import AuditLog, KillSwitch
 from app.services.agent.commands import AgentCommands
@@ -47,6 +51,7 @@ from app.services.agent.runner import AgentDeps, SessionRunner
 from app.services.agent.tools.runners import REPORT_MARKER
 from app.services.usage import UsageRecorder
 from app.services.workspace.service import WorkspaceService
+from app.workers.agent_worker import AgentWorker
 
 logger = logging.getLogger(__name__)
 
@@ -121,15 +126,51 @@ class DemoAgentModel:
                 since += 1
                 planned = planned or any(c.name == "propose_plan" for c in message.tool_calls)
         last = messages[-1].text if messages[-1].role == "tool" else ""
-        offers_plan = any(tool.name == "propose_plan" for tool in request.tools)
-        if offers_plan and since == 1:
+        tool_names = {tool.name for tool in request.tools}
+        shows = "workbench_action" in tool_names  # the person handed the session over
+        if "propose_plan" not in tool_names and "apply_patch" not in tool_names:
+            if since == 0:
+                text, calls = self._decide(tag, 0, last, shows)
+            elif since == 1:
+                # Two findings, cited. The second overreaches on purpose: the server must catch it.
+                text, calls = (
+                    "Citing what I found.",
+                    [
+                        _call(
+                            f"{tag}c",
+                            "cite_claim",
+                            text="is_expired treats a token as expired only after its expiry",
+                            path=AUTH_FILE,
+                            start_line=4,
+                            end_line=8,
+                            quote="if now > exp:",
+                        ),
+                        _call(
+                            f"{tag}d",
+                            "cite_claim",
+                            text="too_old already includes the boundary",
+                            path=AUTH_FILE,
+                            start_line=19,
+                            end_line=20,
+                            quote="age >= limit",
+                        ),
+                    ],
+                )
+            else:
+                text, calls = (
+                    f"The expiry and age checks are in `{AUTH_FILE}`. "
+                    f"The boundary tests are in `{TEST_FILE}`. "
+                    "One of my two citations did not hold: `too_old` uses `>`, not `>=`.",
+                    [],
+                )
+        elif "propose_plan" in tool_names and since == 1:
             # Plan mode: read, then put a plan to the person instead of editing.
             text, calls = self._plan(tag)
         elif planned and last.startswith(("[denied]", "[invalid]")) and since == 2:
             text, calls = "Understood. I will not act on that plan.", []
         else:
             # An approved plan is one extra step before the usual script resumes.
-            text, calls = self._decide(tag, since - (1 if planned else 0), last)
+            text, calls = self._decide(tag, since - (1 if planned else 0), last, shows)
         for start in range(0, len(text), 30):
             yield TextDelta(text[start : start + 30])
             await asyncio.sleep(0.02)
@@ -157,14 +198,22 @@ class DemoAgentModel:
         )
 
     @staticmethod
-    def _decide(tag: str, since: int, last: str) -> tuple[str, list[ToolCallRequested]]:
+    def _decide(
+        tag: str, since: int, last: str, shows: bool = False
+    ) -> tuple[str, list[ToolCallRequested]]:
         refused = last.startswith(("[denied]", "[invalid]"))
         if since == 0:
+            show = (
+                [_call(f"{tag}w", "workbench_action", action="open_file", path=AUTH_FILE)]
+                if shows
+                else []
+            )
             return (
                 "I'll read the failing test and the code it covers.",
                 [
                     _call(f"{tag}a", "read_file", path=TEST_FILE),
                     _call(f"{tag}b", "read_file", path=AUTH_FILE),
+                    *show,
                 ],
             )
         if since == 1:
@@ -187,7 +236,8 @@ class DemoAgentModel:
         if since == 2:
             if refused:
                 return "Understood. I changed nothing.", []
-            return "Running the tests now.", [_call(f"{tag}t", "run_tests")]
+            show = [_call(f"{tag}v", "workbench_action", action="show_terminal")] if shows else []
+            return "Running the tests now.", [*show, _call(f"{tag}t", "run_tests")]
         failing = re.search(r"\b[1-9]\d* failed", last) is not None
         if since == 3:
             if refused:
@@ -321,7 +371,9 @@ class LocalAgent:
     commands: AgentCommands
     cipher: EventCipher
     scheduler: LocalScheduler
-    sandbox: FakeSandbox = field(repr=False)
+    sandbox: SandboxPort = field(repr=False)
+    worker: AgentWorker | None = None
+    journal: AgentJournal | None = None
 
 
 def build_local_agent(
@@ -332,6 +384,10 @@ def build_local_agent(
     snapshots: SnapshotFilesPort | None = None,
     exec_script: Callable[[ExecRequestV1, Mapping[str, bytes]], ScriptedExec] | None = None,
     policy: PolicyV1 | None = None,
+    sandbox: SandboxPort | None = None,
+    image: str = "local-demo",
+    durable_wakeups: bool = False,
+    command_factory: async_sessionmaker[AsyncSession] | None = None,
 ) -> LocalAgent:
     """The agent loop, its commands and its scheduler over one database role.
 
@@ -343,13 +399,15 @@ def build_local_agent(
     key = key or os.urandom(32)
     cipher = EventCipher(key)
     log = AgentEventLog(cipher)
-    sandbox = FakeSandbox(snapshots or DemoSnapshots())
-    sandbox.script_all(exec_script or _run)
+    if sandbox is None:
+        fake = FakeSandbox(snapshots or DemoSnapshots())
+        fake.script_all(exec_script or _run)
+        sandbox = fake
     journal = AgentJournal(factory, JournalCipher(hashlib.sha256(key + b"journal").digest()))
     audit = AuditLog()
     kill = KillSwitch(factory)
     approvals = ApprovalService(factory, log, audit)
-    workspaces = WorkspaceService(factory, sandbox, image="local-demo", log=log)
+    workspaces = WorkspaceService(factory, sandbox, image=image, log=log)
     source = snapshots or DemoSnapshots()
 
     async def base_files(row: SessionRow) -> _SnapshotBase:
@@ -369,6 +427,12 @@ def build_local_agent(
         workspaces,
         base_files=base_files,
         policy=policy or PolicyV1(),
+        local_workflow_routing=(
+            os.environ.get("AGENT_WORKFLOW_ROUTING", "local" if durable_wakeups else "off")
+            == "local"
+        ),
+        mcp_evidence_factory=factory if os.environ.get("AGENT_MCP_EVIDENCE") == "1" else None,
+        model_images=os.environ.get("AGENT_MODEL_IMAGES") == "1",
         kill=kill,
         audit=audit,
         limits=LimitService(
@@ -379,9 +443,30 @@ def build_local_agent(
             usage=UsageRecorder(),
         ),
     )
+    if isinstance(sandbox, DevContainerSandbox):
+        deps.preview_target = sandbox.port_target
+        browser_image = os.environ.get("AGENT_BROWSER_ACTIONS_IMAGE")
+        browser_seccomp = os.environ.get("AGENT_BROWSER_ACTIONS_SECCOMP")
+        if browser_image and browser_seccomp:
+            deps.browser_actions = DockerBrowserActions(browser_image, Path(browser_seccomp))
+        react_image = os.environ.get("AGENT_REACT_STARTER_IMAGE", "").strip()
+        if react_image:
+            deps.react_builder = DockerReactBuilder(react_image)
     runner = SessionRunner(deps)
     scheduler = LocalScheduler(runner)
+    command_factory = command_factory or factory
     commands = AgentCommands(
-        factory, log, SessionControl(factory, log, "local-api"), approvals, runner, scheduler
+        command_factory,
+        log,
+        SessionControl(factory, log, "local-api"),
+        ApprovalService(command_factory, log, audit),
+        None if durable_wakeups else scheduler,
+        workspaces=deps.workspaces,
+        checkpoints=runner.checkpoints,
+        audit=deps.audit,
+        kill=deps.kill,
+        limits=deps.limits,
+        base_files=deps.base_files,
     )
-    return LocalAgent(commands, cipher, scheduler, sandbox)
+    worker = AgentWorker(factory, runner) if durable_wakeups else None
+    return LocalAgent(commands, cipher, scheduler, sandbox, worker, journal)

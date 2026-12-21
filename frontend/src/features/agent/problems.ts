@@ -50,13 +50,23 @@ export function agentProblems(
         line: source && "start_line" in source ? source.start_line : undefined,
       });
     }
-  for (const tool of Object.values(view.tools))
-    if (PROBLEM_TOOL_STATUSES.has(tool.status))
+  // As with a test runner, the latest run of a tool is what counts: a failure that a later call of the same tool no longer shows (a retry, or a re-check after a fix) is not outstanding.
+  const tools = Object.values(view.tools);
+  const lastOk = new Map<string, number>();
+  tools.forEach((tool, index) => {
+    if (tool.status === "ok") lastOk.set(tool.tool, index);
+  });
+  tools.forEach((tool, index) => {
+    if (
+      PROBLEM_TOOL_STATUSES.has(tool.status) &&
+      (lastOk.get(tool.tool) ?? -1) < index
+    )
       out.push({
         id: `tool:${tool.id}`,
         kind: "tool",
         message: `${tool.tool} ${tool.status.replaceAll("_", " ")}${tool.summary ? `: ${tool.summary}` : ""}`,
       });
+  });
   for (const error of view.errors)
     out.push({
       id: `error:${error.seq}`,

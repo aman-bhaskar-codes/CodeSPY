@@ -92,6 +92,12 @@ dependencies = [
 
     "tree-sitter-swift==0.7.4",
 
+    # Static binary analysis (ADR 0017): parse and disassemble only; samples are never executed.
+
+    "lief==1.0.0",
+
+    "capstone==5.0.9",
+
     "tree-sitter-language-pack>=0.6.0",
 
     "networkx>=3.4.2",

@@ -47,6 +47,7 @@ from app.repositories.identity_repository import IdentityRepository
 from app.repositories.repository_repository import RepositoryRepository
 from app.services.agent.local_runtime import DEMO_FILES, build_local_agent
 from app.services.ast_finalization import AstFactsFinalizer
+from app.services.binary_finalization import BinaryFactsFinalizer
 from app.services.github_acquisition import GitHubAcquisitionService
 from app.services.job_finalization import JobFinalizer
 from app.services.knowledge_graph.scip_lane import ScipLane
@@ -59,6 +60,7 @@ from app.workers.dispatcher import OutboxDispatcher
 from app.workers.operations.admit_source import StoredAdmissionProcessor
 from app.workers.operations.analyze_structure import StructuralAnalysisOperation
 from app.workers.operations.ast_facts import AstFactsOperation, ProfileDispatchOperation
+from app.workers.operations.binary_facts import BinaryFactsOperation
 from app.workers.recovery import RecoveryWorker
 from app.workers.runtime import WorkerRuntime
 from sqlalchemy import insert, text
@@ -219,7 +221,7 @@ async def run(args: argparse.Namespace) -> None:
         runner = DockerAdmissionRunner(
             args.image_file.read_text().strip(), root / "admission"
         )
-        await runner.qualify_analysis()
+        await runner.qualify()
 
         analysis_runner = None
         toolchain = None
@@ -290,6 +292,7 @@ async def run(args: argparse.Namespace) -> None:
                 readiness=ready,
                 agent_event_cipher=local_agent.cipher if local_agent else None,
                 agent_commands=local_agent.commands if local_agent else None,
+                agent_journal=local_agent.journal if local_agent else None,
             ),
         )
         if args.check:
@@ -321,6 +324,9 @@ async def run(args: argparse.Namespace) -> None:
                     if os.environ.get("CODESPY_SCIP_LANE") == "1"
                     and analysis_runner is not None
                     else None,
+                ),
+                BinaryFactsOperation(
+                    broker, store, BinaryFactsFinalizer(broker, store), analysis_runner
                 ),
             )
             if analysis_runner is not None

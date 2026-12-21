@@ -1,0 +1,65 @@
+.compact {
+  display: contents;
+}
+.pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--cs-border);
+  border-radius: 999px;
+  color: var(--cs-muted);
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+.pill:hover {
+  color: var(--cs-text);
+  background: var(--cs-raised);
+}
+.pill[data-on="true"] {
+  border-color: var(--cs-warning);
+  background: var(--cs-warning-bg);
+  color: var(--cs-text);
+}
+.pill input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.pill:has(input:focus-visible) {
+  outline: 2px solid var(--cs-focus);
+  outline-offset: 1px;
+}
+.note {
+  order: 8;
+  flex: 1 1 100%;
+  min-width: 0;
+  color: var(--cs-muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+.stop {
+  order: 2;
+  min-height: 28px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--cs-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.stop:hover {
+  background: var(--cs-raised);
+}
+.problem {
+  order: 9;
+  flex-basis: 100%;
+  color: var(--cs-danger);
+  font-size: 12px;
+}

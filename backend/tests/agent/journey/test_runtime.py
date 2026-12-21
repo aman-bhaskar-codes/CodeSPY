@@ -51,6 +51,31 @@ def test_limits_and_retention_can_be_set():
     )
 
 
+def test_local_only_uses_ollama_and_refuses_gemini_even_with_opt_in():
+    env = {name: value for name, value in BASE.items() if name != "AGENT_MODEL"}
+    env.update(AGENT_LOCAL_ONLY="1", OLLAMA_MODEL="qwen3:4b", GEMINI_API_KEY="unused")
+    local = AgentRuntimeSettings.from_env(env)
+    assert local.model == "ollama" and local.ollama_model == "qwen3:4b"
+    assert local.gemini_key is None
+    with pytest.raises(SettingsError, match="AGENT_LOCAL_ONLY"):
+        AgentRuntimeSettings.from_env({**env, "AGENT_MODEL": "gemini", "CODESPY_LIVE_GEMINI": "1"})
+    with pytest.raises(SettingsError, match="OLLAMA_MODEL"):
+        AgentRuntimeSettings.from_env({**env, "OLLAMA_MODEL": "model:cloud"})
+
+
+def test_local_durable_routing_defaults_on_and_can_be_disabled():
+    assert not settings().local_workflow_routing
+    assert settings(AGENT_DURABLE_WAKEUPS="1").local_workflow_routing
+    assert not settings(
+        AGENT_DURABLE_WAKEUPS="1", AGENT_WORKFLOW_ROUTING="off"
+    ).local_workflow_routing
+    assert not settings(
+        AGENT_DURABLE_WAKEUPS="1", CODESPY_ENVIRONMENT="hosted"
+    ).local_workflow_routing
+    with pytest.raises(SettingsError, match="AGENT_WORKFLOW_ROUTING"):
+        settings(AGENT_WORKFLOW_ROUTING="unknown")
+
+
 @pytest.mark.parametrize(
     ("change", "text"),
     [

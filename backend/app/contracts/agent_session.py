@@ -32,6 +32,23 @@ class AgentSessionV1(Contract):
     model_profile: ProfileName
     last_seq: int = Field(ge=0)
     created_at: str
+    #: "Agent drives": the person handed the session to the agent.
+    take_over: bool = False
+
+
+class AgentTakeOverRequestV1(Contract):
+    enabled: bool
+
+
+class AgentSessionWaitingV1(Contract):
+    """What a session waiting for the person is waiting on, in words and with its risk."""
+
+    approval_id: Annotated[str, Field(max_length=128)]
+    kind: Literal["tool_call", "patch", "plan", "publish"]
+    title: Annotated[str, Field(max_length=120)]
+    detail: Annotated[str, Field(max_length=2048)] = ""
+    #: The tool's risk for a tool call; the manager decides inline only when it is low.
+    risk: Literal["low", "medium", "high"] | None = None
 
 
 class AgentSessionSummaryV1(Contract):
@@ -43,16 +60,26 @@ class AgentSessionSummaryV1(Contract):
     cost_micros_settled: int = Field(ge=0)
     repository_id: UUID
     snapshot_id: UUID
+    #: The start of the agent's latest reply, so a list shows where each session stands.
+    last_message: Annotated[str, Field(max_length=200)] = ""
+    waiting: AgentSessionWaitingV1 | None = None
 
 
 class AgentSessionListV1(Contract):
     items: tuple[AgentSessionSummaryV1, ...]
 
 
+class BlueprintSelectionV1(Contract):
+    report_id: UUID
+    section: Annotated[str, Field(min_length=1, max_length=64)]
+    statement_index: Annotated[int, Field(ge=0, lt=8)]
+
+
 class AgentMessageRequestV1(Contract):
     text: Annotated[str, Field(min_length=1, max_length=32768)]
     context: tuple[ContextChip, ...] = Field(default=(), max_length=50)
     queue: bool = False
+    blueprint: BlueprintSelectionV1 | None = None
 
 
 class AgentApprovalDecisionV1(Contract):

@@ -125,8 +125,8 @@ async def test_while_a_switch_is_engaged_no_message_starts_and_release_allows_it
     assert "kill_switch.engaged" in kinds and "kill_switch.released" in kinds
 
 
-async def test_a_running_session_stops_at_its_next_step_and_can_be_resumed(factory, tmp_path):
-    slow = ScriptedTurn(text="working", tool_calls=[("c1", "list_dir", "{}")], delay_s=0.3)
+async def test_kill_switch_stops_an_active_model_stream_and_session_can_resume(factory, tmp_path):
+    slow = ScriptedTurn(text="working", tool_calls=[("c1", "list_dir", "{}")], delay_s=30)
     world, audit, kill = await world_with(
         factory, tmp_path, [slow, ScriptedTurn(text="never reached"), ScriptedTurn(text="resumed")]
     )
@@ -136,7 +136,7 @@ async def test_a_running_session_stops_at_its_next_step_and_can_be_resumed(facto
             await asyncio.sleep(0.02)
     async with world.factory() as s, s.begin():
         await kill.set(s, None, True, "global incident", None)  # the global switch
-    await world.scheduler.drain()
+    await asyncio.wait_for(world.scheduler.drain(), timeout=5)
     assert await world.status() == "interrupted"
     events = await world.events()
     stopped = [e for e in events if e.type == "error" and e.payload["code"] == "kill_switch"]

@@ -22,7 +22,7 @@ class NetworkUnavailable(Exception):  # noqa: N818
 class NetworkService:
     def __init__(self, commands: AgentCommands) -> None:
         self.commands = commands
-        self.workspaces = commands.runner.d.workspaces
+        self.workspaces = commands.workspaces
 
     async def _handle(self, ctx: TenantContext, session_id: UUID):  # type: ignore[no-untyped-def]
         row = await self.commands._own(ctx, session_id)
@@ -46,7 +46,7 @@ class NetworkService:
             raise NetworkUnavailable("this sandbox has no network modes")
         before = await self.current(ctx, session_id)
         now = str(await setter(workspace.handle, mode))
-        audit = self.commands.runner.d.audit
+        audit = self.commands.audit
         if audit is not None and now != before:
             async with transaction(self.commands.factory) as s:
                 await audit.append(

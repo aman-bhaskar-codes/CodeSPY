@@ -18,5 +18,6 @@ export default defineConfig({
     channel: process.env.CODESPY_PLAYWRIGHT_CHANNEL || "chrome",
     viewport: { width: 1280, height: 900 },
     trace: "retain-on-failure",
+    video: process.env.CODESPY_RECORD_DEMO === "1" ? "on" : "off",
   },
 });

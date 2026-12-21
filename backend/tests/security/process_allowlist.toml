@@ -27,6 +27,24 @@ what_runs = "sandbox container"
 executes_uploaded_code = true
 reason = "One `docker exec -i python3 git_credential_helper.py --serve` per dev container: the relay that carries Git credential requests to the host's broker over a pipe. The argument list is fixed; no user input."
 
+["app/adapters/sandbox/preview_browser.py"]
+allows = "process"
+what_runs = "sandbox container"
+executes_uploaded_code = true
+reason = "Renders a session's preview page in a short-lived Chromium container (no network, read-only root, no capabilities, bounded memory, CPU and processes) so a screenshot of what the workspace serves can be taken; the page's own script runs only there."
+
+["app/adapters/sandbox/browser_actions.py"]
+allows = "process"
+what_runs = "sandbox container"
+executes_uploaded_code = true
+reason = "Runs a short, validated list of accessible browser actions against the session's preview page in one throwaway Chromium container: no network (the preview API is reached over a unix socket the host proxies and bounds), read-only root, seccomp profile, no capabilities, bounded memory, CPU and processes. The argument list is fixed; the page and actions travel over stdin. It also returns small pictures of each step, validated on the host before use."
+
+["app/adapters/sandbox/react_builder.py"]
+allows = "process"
+what_runs = "sandbox container"
+executes_uploaded_code = true
+reason = "Builds a session's React sources in one throwaway container from the pinned, offline starter image: no network, read-only root, no capabilities, bounded memory, CPU and processes, no package scripts. The argument list is fixed; the allowlisted source files travel over stdin and the container's one JSON answer is validated on the host (known step names, safe relative output paths, size limits) before anything is written to the workspace."
+
 ["app/adapters/sandbox/exec_bridge.py"]
 allows = "process"
 what_runs = "sandbox container"
@@ -56,6 +74,12 @@ allows = "process"
 what_runs = "pinned analysis tool in no-network container"
 executes_uploaded_code = false
 reason = "Per-file native deadline for fact extraction inside the resource-limited analyzer; reads file text, never executes it."
+
+["app/analyzers/binary_process.py"]
+allows = "process"
+what_runs = "pinned analysis tool in no-network container"
+executes_uploaded_code = false
+reason = "Per-file native deadline for binary extraction in the analyzer: LIEF parses and Capstone decodes the sample's bytes, never loads or runs it."
 
 ["app/analyzers/scip_index.py"]
 allows = "process"

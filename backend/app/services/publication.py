@@ -14,6 +14,9 @@ from app.services.finalization_budget import FinalizationBudget, rollback_or_inv
 
 T = TypeVar("T")
 
+#: ``SET LOCAL`` takes no parameters; ``set_config(..., true)`` is the same, with bound values.
+_SET_LOCAL = text("SELECT set_config(:name, :value, true)")
+
 
 class PublicationExecutor:
     def __init__(
@@ -68,13 +71,16 @@ class PublicationExecutor:
                     terminate = discard
                 if dialect_name == "postgresql":
                     await session.execute(
-                        text(f"SET LOCAL statement_timeout='{self.statement_seconds}s'")
+                        _SET_LOCAL,
+                        {"name": "statement_timeout", "value": f"{self.statement_seconds}s"},
                     )
                     await session.execute(text("SET LOCAL lock_timeout='2s'"))
                     await session.execute(
-                        text(
-                            f"SET LOCAL idle_in_transaction_session_timeout='{self.idle_seconds}s'"
-                        )
+                        _SET_LOCAL,
+                        {
+                            "name": "idle_in_transaction_session_timeout",
+                            "value": f"{self.idle_seconds}s",
+                        },
                     )
                 result = await work(session, budget)
                 commit_started = True

@@ -9,7 +9,13 @@ from typing import Annotated, Any
 
 from pydantic import Field, model_validator
 
-from app.contracts.agent_events import EvidenceRef, TestFailure, ToolClass, ToolStatus
+from app.contracts.agent_events import (
+    EvidenceClaim,
+    EvidenceRef,
+    TestFailure,
+    ToolClass,
+    ToolStatus,
+)
 from app.domain.scope import Contract
 
 MAX_RESULT_CONTENT_BYTES = 32 * 1024
@@ -32,6 +38,26 @@ class TestSummaryV1(Contract):
     duration_ms: int | None = Field(default=None, ge=0)
 
 
+class ToolFrameV1(Contract):
+    """One small picture from an interactive check; it is never shown to the model."""
+
+    index: int = Field(ge=0, lt=12)
+    label: Annotated[str, Field(max_length=160)]
+    jpeg_base64: Annotated[str, Field(max_length=42_000)]
+
+
+class ReviewImageV1(Contract):
+    """One higher-quality picture of the page for the model to look at, when images are enabled.
+
+    Kept apart from events and the receipt like the timeline frames; only its presence is announced.
+    """
+
+    label: Annotated[str, Field(max_length=160)]
+    jpeg_base64: Annotated[str, Field(max_length=200_000)]
+    width: int = Field(ge=1, le=2000)
+    height: int = Field(ge=1, le=4000)
+
+
 class AgentToolResultV1(Contract):
     status: ToolStatus
     summary: Annotated[str, Field(max_length=1024)] = ""
@@ -50,6 +76,12 @@ class AgentToolResultV1(Contract):
     error_code: Annotated[str, Field(max_length=64, pattern=r"^[a-z0-9_]+$")] | None = None
     #: Set by the test tool when it understood the runner's report.
     tests: TestSummaryV1 | None = None
+    #: Set by ``cite_claim``: the claim the runner announces as an ``evidence.claim`` event.
+    claim: EvidenceClaim | None = None
+    #: Pictures kept apart from the event log and the receipt; only their count is announced.
+    frames: tuple[ToolFrameV1, ...] = Field(default=(), max_length=12)
+    #: At most one picture for the model; never in the event log or the receipt.
+    review_image: ReviewImageV1 | None = None
 
     @model_validator(mode="after")
     def _bounded(self) -> "AgentToolResultV1":

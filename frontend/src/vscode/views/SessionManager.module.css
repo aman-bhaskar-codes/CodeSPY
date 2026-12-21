@@ -1,0 +1,153 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 8px;
+}
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px 4px;
+}
+.status {
+  color: var(--cs-muted);
+  font-size: 12px;
+}
+.new {
+  min-height: 26px;
+  padding: 0 12px;
+  border: 1px solid var(--cs-control-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--cs-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.new:hover {
+  background: var(--cs-raised);
+}
+.problem {
+  margin: 0 12px;
+  color: var(--cs-danger);
+}
+.group h3 {
+  margin: 0;
+  padding: 10px 12px 4px;
+  color: var(--cs-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+.list {
+  margin: 0;
+  padding: 0 6px;
+  list-style: none;
+}
+.row {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.row:hover:not(:disabled) {
+  background: var(--cs-raised);
+}
+.row:disabled {
+  cursor: default;
+}
+.row[aria-current="true"] {
+  background: var(--vscode-list-inactiveSelectionBackground, var(--cs-raised));
+}
+.line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.title {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.badge::before {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
+}
+.last,
+.detail {
+  display: block;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.detail {
+  color: var(--cs-muted);
+  font-size: 11px;
+}
+.waiting {
+  margin: 2px 8px 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--cs-warning);
+  border-left-width: 3px;
+  border-radius: 8px;
+  background: var(--cs-warning-bg);
+}
+.waiting ol {
+  margin: 4px 0;
+  padding-left: 20px;
+}
+.waiting code {
+  display: block;
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.actions button {
+  min-height: 26px;
+  padding: 0 12px;
+  border: 1px solid var(--cs-control-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--cs-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.actions button:first-child {
+  border-color: transparent;
+  background: var(--cs-action);
+  color: var(--cs-action-ink);
+}
+.actions button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

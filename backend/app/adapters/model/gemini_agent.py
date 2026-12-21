@@ -11,8 +11,13 @@ the call's opaque ``provider_state``, which the loop journals and returns unchan
 per profile (``thinkingLevel`` for 3.x and later, a budget of 0 for 2.5-class models that allow it).
 """
 
+import asyncio
+import base64
+import contextlib
 import json
-from collections.abc import AsyncIterator, Mapping
+import logging
+import re
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote
@@ -32,6 +37,8 @@ from app.ports.agent_model import (
     ToolCallRequested,
 )
 from pydantic import SecretStr
+
+logger = logging.getLogger(__name__)
 
 GEMINI_HOST = "https://generativelanguage.googleapis.com"
 #: Checked live on 2026-12-01 with a free-tier key: gemini-2.5-flash answers 404 "no longer available to new users", the Pro
@@ -69,6 +76,9 @@ def _thinking(model: str, level: str) -> dict[str, Any]:
     return {"thinkingLevel": level}
 
 
+CONTINUE_TEXT = "Continue."
+
+
 def _contents(messages: tuple[ModelMessage, ...]) -> list[dict[str, Any]]:
     """The conversation as Gemini contents: tool results grouped, roles merged where they repeat."""
     names: dict[str, str] = {}
@@ -82,7 +92,11 @@ def _contents(messages: tuple[ModelMessage, ...]) -> list[dict[str, Any]]:
         else:
             contents.append({"role": role, "parts": parts})
 
+    pictures: list[dict[str, Any]] = []
     for message in messages:
+        if message.role != "tool" and pictures:
+            add("user", pictures)
+            pictures = []
         if message.role == "tool":
             name = names.get(message.tool_call_id or "")
             if name is None:
@@ -91,6 +105,17 @@ def _contents(messages: tuple[ModelMessage, ...]) -> list[dict[str, Any]]:
                 "user",
                 [{"functionResponse": {"name": name, "response": {"result": message.text}}}],
             )
+            # Pictures follow the whole group of results (Gemini wants the function responses first).
+            for image in message.images:
+                pictures.append({"text": f"Picture from the tool result: {image.label}"})
+                pictures.append(
+                    {
+                        "inlineData": {
+                            "mimeType": image.mime,
+                            "data": base64.b64encode(image.data).decode(),
+                        }
+                    }
+                )
         elif message.role == "assistant":
             parts: list[dict[str, Any]] = []
             if message.text:
@@ -106,6 +131,12 @@ def _contents(messages: tuple[ModelMessage, ...]) -> list[dict[str, Any]]:
             add("model", parts)
         else:
             add("user", [{"text": message.text}] if message.text else [])
+    if pictures:
+        add("user", pictures)
+    if contents and contents[-1]["role"] == "model":
+        # Gemini refuses a request that ends with the model's own turn (the done-gate sends an agent back to
+        # verify after it has answered in text); the instruction itself is in the system prompt.
+        add("user", [{"text": CONTINUE_TEXT}])
     return contents
 
 
@@ -146,6 +177,9 @@ class GeminiAgentModel:
         client: httpx.AsyncClient | None = None,
         base_url: str = GEMINI_HOST,
         timeout_s: float = 120.0,
+        retries: int = 2,
+        max_wait_s: float = 20.0,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         if not api_key.get_secret_value():
             raise ValueError("a Gemini API key is required")
@@ -157,6 +191,10 @@ class GeminiAgentModel:
         self._client = client
         self._owns_client = client is None
         self._timeout = httpx.Timeout(timeout_s, connect=10.0)
+        #: Retries before the first byte of an answer, for throttling and transient trouble only.
+        self._retries = max(0, retries)
+        self._max_wait = max_wait_s
+        self._sleep = sleep
 
     def stream(self, request: ModelRequest) -> AsyncIterator[ModelEvent]:
         return self._stream(request)
@@ -175,6 +213,28 @@ class GeminiAgentModel:
         return self._client
 
     async def _stream(self, request: ModelRequest) -> AsyncIterator[ModelEvent]:
+        """One answer, retrying a transient failure that happens before anything was streamed.
+
+        A retry never happens after the first event: the loop would then show half of one answer
+        and half of another. Quota exhaustion and every non-retryable failure are not retried, and a
+        wait the provider asks for that is longer than ``max_wait_s`` ends the retries too.
+        """
+        for attempt in range(self._retries + 1):
+            started = False
+            try:
+                async for event in self._attempt(request):
+                    started = True
+                    yield event
+                return
+            except ModelUnavailable as failure:
+                if started or not failure.retryable or attempt == self._retries:
+                    raise
+                wait = failure.retry_after if failure.retry_after is not None else 2.0**attempt
+                if wait > self._max_wait:
+                    raise
+                await self._sleep(wait)
+
+    async def _attempt(self, request: ModelRequest) -> AsyncIterator[ModelEvent]:
         model = self._models.get(request.profile, self._models["agent"])
         try:
             body = build_body(request, model, self._thinking)
@@ -199,7 +259,7 @@ class GeminiAgentModel:
                 timeout=self._timeout,
             ) as response:
                 if response.status_code >= 300:
-                    raise self._failure(response.status_code)
+                    raise await self._failure(response)
                 buffer = ""
                 async for chunk in response.aiter_text():
                     received += len(chunk)
@@ -261,14 +321,81 @@ class GeminiAgentModel:
         )
 
     @staticmethod
-    def _failure(status: int) -> ModelUnavailable:
+    async def _failure(response: httpx.Response) -> ModelUnavailable:
+        """The failure for an HTTP status. Only a bounded part of the body is read, and nothing of it
+        (it can echo the request) is kept except whether the quota is spent and how long to wait."""
+        status = response.status_code
         if status in (401, 403):
             return ModelUnavailable("model_authentication", retryable=False)
         if status == 429:
-            return ModelUnavailable("model_rate_limited", retryable=True)
+            quota, wait = await _throttle_details(response)
+            if quota:
+                return ModelUnavailable("model_quota_exhausted", retryable=False)
+            return ModelUnavailable("model_rate_limited", retryable=True, retry_after=wait)
         if status >= 500:
-            return ModelUnavailable("model_unavailable", retryable=True)
+            return ModelUnavailable(
+                "model_unavailable", retryable=True, retry_after=_header_wait(response)
+            )
+        logger.warning("gemini rejected a request: %s", await _rejection_hint(response))
         return ModelUnavailable("model_request_rejected", retryable=False)
+
+
+_ERROR_STATUS = re.compile(r"[A-Z_]{3,40}")
+_ERROR_FIELD = re.compile(r"at '([A-Za-z0-9_.\[\]]{1,120})'")
+
+
+async def _rejection_hint(response: httpx.Response) -> str:
+    """What to tell the owner about a rejected request without keeping the body: the HTTP status, the provider's
+    status word (for example INVALID_ARGUMENT) and the request field it points at (for example
+    ``tools[0].function_declarations[3].parameters``). The message itself can echo the request, so it is never kept."""
+    hint = f"http {response.status_code}"
+    try:
+        error = json.loads((await response.aread())[:8192])["error"]
+        status = str(error.get("status", ""))
+        field = _ERROR_FIELD.search(str(error.get("message", "")))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return hint
+    if _ERROR_STATUS.fullmatch(status):
+        hint += f" {status}"
+    if field:
+        hint += f" at {field.group(1)}"
+    return hint
+
+
+def _header_wait(response: httpx.Response) -> float | None:
+    raw = response.headers.get("retry-after", "")
+    try:
+        return max(0.0, float(raw))
+    except ValueError:
+        return None
+
+
+async def _throttle_details(response: httpx.Response) -> tuple[bool, float | None]:
+    """Whether a 429 means the quota for the period is spent (waiting seconds will not help), and
+    the wait the provider suggested. Per-minute limits are retryable; per-day limits and a limit of
+    zero (a tier without that model) are not."""
+    wait = _header_wait(response)
+    try:
+        body = json.loads((await response.aread())[:8192])
+        error = body["error"]
+    except (ValueError, KeyError, TypeError):
+        return False, wait
+    quota = False
+    for detail in error.get("details", []) if isinstance(error, dict) else []:
+        if not isinstance(detail, dict):
+            continue
+        for violation in detail.get("violations", []) or []:
+            ident = str(violation.get("quotaId", "")) if isinstance(violation, dict) else ""
+            if "PerDay" in ident:
+                quota = True
+        delay = str(detail.get("retryDelay", ""))
+        if delay.endswith("s"):
+            with contextlib.suppress(ValueError):
+                wait = float(delay[:-1])
+    message = str(error.get("message", "")) if isinstance(error, dict) else ""
+    if "limit: 0" in message:
+        quota = True
+    return quota, wait
 
 
 def _event_end(buffer: str) -> tuple[int, int] | None:

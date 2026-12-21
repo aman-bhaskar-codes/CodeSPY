@@ -1,0 +1,38 @@
+{
+  "go_service": [
+    ["listOrders", ["listOrders", "List"]],
+    ["createOrder", ["createOrder", "Create"]],
+    ["showUser", ["showUser", "Show"]],
+    ["receiveHook", ["receiveHook", "Log"]],
+    ["health", ["health", "Log"]],
+    ["orders listed", ["List"]],
+    ["user shown", ["Show"]],
+    ["order created", ["Create"]],
+    ["processRefund", []],
+    ["paymentWebhookSignature", []]
+  ],
+  "js_service": [
+    ["listOrders", ["listOrders", "list"]],
+    ["showUser", ["showUser", "show"]],
+    ["price", ["price"]],
+    ["load", ["load"]],
+    ["req.params.id", ["showUser"]],
+    ["res.json orders", ["listOrders"]],
+    ["res.json users", ["showUser"]],
+    ["module exports list", ["list"]],
+    ["requireAuthentication", []],
+    ["persistOrder", []]
+  ],
+  "java_service": [
+    ["owners.find", ["show", "find"]],
+    ["owners.register", ["create", "register"]],
+    ["pets.all", ["list", "all"]],
+    ["nightlyReport", ["nightlyReport"]],
+    ["name.length", ["register"]],
+    ["return pets", ["list", "query"]],
+    ["return owner", ["load"]],
+    ["return ok", ["health"]],
+    ["deleteOwner", []],
+    ["parsePaymentToken", []]
+  ]
+}

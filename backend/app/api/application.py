@@ -1,6 +1,7 @@
 """Application factory: importing API contracts opens no clients or connections."""
 
 import hashlib
+import hmac
 import json
 import secrets
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -11,12 +12,14 @@ from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from app.adapters.model.http_transport import ProviderTransportError
+from app.analyzers.binary.report import render_markdown as render_binary_markdown
 from app.analyzers.graph.render import TEXT as REPORT_TEMPLATES
 from app.analyzers.graph.render import graph_page
 from app.analyzers.graph.render import render_markdown as render_repository_markdown
 from app.analyzers.reporting import render_json, render_markdown
 from app.api.agent_routes import register_agent_routes
 from app.api.audit_routes import record as audit_record
+from app.api.gallery_routes import is_gallery_query
 from app.api.rate_limit import RateLimiter, classify
 from app.contracts.architecture_report import (
     ArchitectureGraphPageV1,
@@ -37,6 +40,17 @@ from app.contracts.ast_facts import (
     AstSnapshotSummaryV1,
     FileFactsV1,
 )
+from app.contracts.binary_facts import (
+    MAX_BYTES_WINDOW,
+    BinaryBytesWindowV1,
+    BinaryFileOverviewV1,
+    BinaryFilePageV1,
+    BinaryPart,
+    BinaryPartPageV1,
+    BinarySnapshotSummaryV1,
+)
+from app.contracts.binary_report import BinaryReportMarkdownV1, BinaryReportV1
+from app.contracts.bundle_facts import BundleFactsV1, BundleListV1
 from app.contracts.context import (
     ContextAssemblyRequestV1,
     ContextItemV1,
@@ -189,6 +203,7 @@ from app.domain.scope import TenantContext
 from app.models.investigation_tables import investigations
 from app.models.phase2_tables import PHASE2_TABLES
 from app.models.tables import memberships, repositories, source_files, source_snapshots
+from app.observability import RequestIdMiddleware, RequestMetrics
 from app.ports.embedding import EmbeddingPort
 from app.ports.model import ModelGatewayPort, ModelPort
 from app.ports.object_store import ObjectStore
@@ -203,11 +218,21 @@ from app.security.authorization import require_repository, require_snapshot
 from app.security.cursors import CursorCodec
 from app.security.oauth import OAuthRejected, OAuthService
 from app.security.sessions import SessionService, token_digest
-from app.services import ast_reads
+from app.services import ast_reads, binary_bytes, binary_reads, bundle_reads
 from app.services.agent.audit import AuditLog
 from app.services.agent.commands import AgentCommands
 from app.services.agent.event_log import AgentEventLog, EventCipher, LocalWaiter, Waiter
+from app.services.agent.journal import AgentJournal
 from app.services.analysis_sources import locate_source
+from app.services.architecture_blueprint import (
+    BlueprintClaimRequestV1,
+    BlueprintClaimResultV1,
+    BlueprintEvidenceVerifier,
+    BlueprintQuoteRequestV1,
+    BlueprintQuoteResultV1,
+    render_blueprint,
+    verify_blueprint_claim,
+)
 from app.services.architecture_reports import (
     ArchitectureReportService,
     ReportInputsPending,
@@ -280,7 +305,7 @@ from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
-from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy import and_, literal, select, tuple_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import NoResultFound
@@ -313,6 +338,8 @@ class ApiSettings(BaseModel):
     #: Limit requests per route class and caller (``rate_limit.py``); on unless a test turns it off.
     rate_limit: bool = True
     structural_toolchain_hash: str | None = None
+    #: Bearer token that opens ``GET /metrics``; without one the route does not exist.
+    metrics_token: str | None = Field(default=None, repr=False)
 
     @model_validator(mode="after")
     def qualified_structure(self) -> "ApiSettings":
@@ -353,10 +380,14 @@ class ApplicationPorts:
     agent_waiter: Waiter | None = None
     agent_poll_seconds: float = 2.0
     agent_commands: AgentCommands | None = None
+    agent_journal: AgentJournal | None = None
     agent_remote_targets: RemoteTargets | None = None
     agent_preview_links: PreviewLinks | None = None
     #: Gets an entry for each sensitive action (``audit_routes.py``); none means none are written.
     audit: AuditLog | None = None
+    #: Signs pagination cursors. Replicas of one deployment must share it, or a page fetched from
+    #: one cannot continue on another; unset (tests, one process) draws a fresh key.
+    cursor_secret: bytes | None = None
 
 
 def legacy_job_record(value: PublicJobRecord) -> JobRecordV2 | JobRecordV3:
@@ -415,8 +446,13 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
         allow_origins=[settings.origin],
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "DELETE"],
-        allow_headers=["Content-Type", "X-CSRF-Token", "Idempotency-Key"],
+        allow_headers=["Content-Type", "X-CSRF-Token", "Idempotency-Key", "X-Request-ID"],
+        expose_headers=["X-Request-ID"],
     )
+    metrics = RequestMetrics()
+    app.add_middleware(
+        RequestIdMiddleware, metrics=metrics
+    )  # outermost: even refused hosts get an id
     sessions = SessionService(ports.factory)
     jobs = JobService(ports.factory)
     indexes = IndexJobService(
@@ -427,7 +463,7 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
     submissions = SubmissionService(ports.factory, ports.store, policy=ports.admission_policy)
     structural = StructuralAnalysisService(ports.factory)
     architecture = ArchitectureReportService(ports.factory, structural)
-    cursors = CursorCodec(secrets.token_bytes(32))
+    cursors = CursorCodec(ports.cursor_secret or secrets.token_bytes(32))
     findings_query = FindingsQueryService(
         ports.factory,
         ports.scan_capabilities,
@@ -460,6 +496,7 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
         if (
             request.method in {"POST", "PUT", "DELETE", "PATCH"}
             and request.url.path != "/api/v1/webhooks/github"
+            and not is_gallery_query(request.url.path)
         ):
             resolved = await sessions.resolve(request.cookies.get(cookie))
             if resolved is None:
@@ -757,6 +794,16 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
         response.delete_cookie("codespy_oauth_browser", path="/api/v1/auth/github")
         response.headers["Cache-Control"] = "no-store"
         return response
+
+    if settings.metrics_token is not None:
+        expected = f"Bearer {settings.metrics_token}".encode()
+
+        @app.get("/metrics", include_in_schema=False)
+        async def metrics_endpoint(request: Request) -> Response:
+            given = request.headers.get("authorization", "").encode()
+            if not hmac.compare_digest(given, expected):
+                return Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})
+            return Response(metrics.render(), media_type="text/plain; version=0.0.4")
 
     @app.get("/health/live")
     async def health_live() -> dict[str, str]:
@@ -1423,6 +1470,208 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
             raise HTTPException(404)
         return facts
 
+    @app.post("/api/v1/repositories/{repository_id}/binary-facts", status_code=202)
+    async def create_binary_facts(request: Request, repository_id: UUID) -> AnalysisAcceptedV1:
+        ctx = await repository_context(request, repository_id, write=True)
+        body = await json_body(request, StructuralAnalysisRequestV1)
+        if not settings.structural_enabled or settings.structural_toolchain_hash is None:
+            raise HTTPException(503, detail="analysis_unavailable")
+        if ports.readiness is None or not await ports.readiness():
+            raise HTTPException(503, detail="analysis_unavailable")
+        config = AnalysisConfigV1(
+            toolchain_hash=settings.structural_toolchain_hash,
+            include_prefixes=body.include_prefixes,
+            adapters=("binary_facts",),
+            limits=StructuralLimitsV1(),
+        )
+        spec, job = await structural.create_analysis_spec(
+            ctx, repository_id, body.snapshot_id, config, key(request)
+        )
+        return AnalysisAcceptedV1(
+            spec_id=spec.id,
+            job_id=job.id,
+            snapshot_id=body.snapshot_id,
+            status_url=f"/api/v1/jobs/{job.id}",
+        )
+
+    @app.get("/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts")
+    async def binary_facts_summary(
+        request: Request, repository_id: UUID, snapshot_id: UUID
+    ) -> BinarySnapshotSummaryV1:
+        ctx = await repository_context(request, repository_id, write=False)
+        async with transaction(ports.factory) as s:
+            found = await binary_reads.summary(
+                s, ctx.org_id, ctx.principal_id, repository_id, snapshot_id
+            )
+        if found is None:
+            raise HTTPException(404)
+        return found
+
+    @app.get("/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/bundle-facts")
+    async def bundle_facts_list(
+        request: Request, repository_id: UUID, snapshot_id: UUID
+    ) -> BundleListV1:
+        ctx = await repository_context(request, repository_id, write=False)
+        async with transaction(ports.factory) as s:
+            found = await bundle_reads.bundles(
+                s, ctx.org_id, ctx.principal_id, repository_id, snapshot_id
+            )
+        if found is None:
+            raise HTTPException(404)
+        return found
+
+    @app.get(
+        "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/bundle-facts/files/{file_id}"
+    )
+    async def bundle_facts_file(
+        request: Request, repository_id: UUID, snapshot_id: UUID, file_id: UUID
+    ) -> BundleFactsV1:
+        ctx = await repository_context(request, repository_id, write=False)
+        async with transaction(ports.factory) as s:
+            found = await bundle_reads.bundle(
+                s, ctx.org_id, ctx.principal_id, repository_id, snapshot_id, file_id
+            )
+        if found is None:
+            raise HTTPException(404)
+        return found
+
+    @app.get("/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/report")
+    async def binary_facts_report(
+        request: Request, repository_id: UUID, snapshot_id: UUID
+    ) -> BinaryReportV1:
+        ctx = await repository_context(request, repository_id, write=False)
+        try:
+            async with transaction(ports.factory) as s:
+                found = await binary_reads.report(
+                    s, ctx.org_id, ctx.principal_id, repository_id, snapshot_id
+                )
+        except ValueError:
+            raise HTTPException(413, detail="report_too_large") from None
+        if found is None:
+            raise HTTPException(404)
+        return found
+
+    @app.get(
+        "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/report/markdown"
+    )
+    async def binary_facts_report_markdown(
+        request: Request, repository_id: UUID, snapshot_id: UUID
+    ) -> BinaryReportMarkdownV1:
+        ctx = await repository_context(request, repository_id, write=False)
+        try:
+            async with transaction(ports.factory) as s:
+                found = await binary_reads.report(
+                    s, ctx.org_id, ctx.principal_id, repository_id, snapshot_id
+                )
+        except ValueError:
+            raise HTTPException(413, detail="report_too_large") from None
+        if found is None:
+            raise HTTPException(404)
+        return BinaryReportMarkdownV1(digest=found.digest(), markdown=render_binary_markdown(found))
+
+    @app.get("/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/files")
+    async def binary_facts_files(
+        request: Request,
+        repository_id: UUID,
+        snapshot_id: UUID,
+        after: str | None = Query(default=None, max_length=1024),
+        limit: int = 100,
+    ) -> BinaryFilePageV1:
+        if not 1 <= limit <= 200:
+            raise HTTPException(422, detail="invalid limit")
+        ctx = await repository_context(request, repository_id, write=False)
+        async with transaction(ports.factory) as s:
+            found = await binary_reads.files_page(
+                s, ctx.org_id, ctx.principal_id, repository_id, snapshot_id, after, limit
+            )
+        if found is None:
+            raise HTTPException(404)
+        return found
+
+    @app.get(
+        "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/binary-facts/files/{file_id}"
+    )
+    async def binary_facts_file(
+        request: Request, repository_id: UUID, snapshot_id: UUID, file_id: UUID
+    ) -> BinaryFileOverviewV1:
+        ctx = await repository_context(request, repository_id, write=False)
+        async with transaction(ports.factory) as s:
+            found = await binary_reads.overview(
+                s, ctx.org_id, ctx.principal_id, repository_id, snapshot_id, file_id
+            )
+        if found is None:
+            raise HTTPException(404)
+        return found
+
+    @app.get(
+        "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}"
+        "/binary-facts/files/{file_id}/bytes"
+    )
+    async def binary_facts_bytes(
+        request: Request,
+        repository_id: UUID,
+        snapshot_id: UUID,
+        file_id: UUID,
+        offset: int = 0,
+        length: int = MAX_BYTES_WINDOW,
+    ) -> BinaryBytesWindowV1:
+        """Headers and code as hex, every other byte masked; never the original data sections."""
+        if offset < 0 or not 1 <= length <= MAX_BYTES_WINDOW:
+            raise HTTPException(422, detail="invalid window")
+        ctx = await repository_context(request, repository_id, write=False)
+        try:
+            async with transaction(ports.factory) as s:
+                found = await binary_bytes.read_window(
+                    s,
+                    ports.store,
+                    ports.source_reader,
+                    ctx.org_id,
+                    ctx.principal_id,
+                    repository_id,
+                    snapshot_id,
+                    file_id,
+                    offset,
+                    length,
+                )
+        except SourceReaderUnavailable as e:
+            code = 413 if str(e) == "source_read_limit" else 503
+            raise HTTPException(code, detail=str(e) or "source_reader_unavailable") from e
+        if found is None:
+            raise HTTPException(404)
+        return found
+
+    @app.get(
+        "/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}"
+        "/binary-facts/files/{file_id}/{part}"
+    )
+    async def binary_facts_part(
+        request: Request,
+        repository_id: UUID,
+        snapshot_id: UUID,
+        file_id: UUID,
+        part: BinaryPart,
+        offset: int = 0,
+        limit: int = 100,
+    ) -> BinaryPartPageV1:
+        if offset < 0 or not 1 <= limit <= 500:
+            raise HTTPException(422, detail="invalid page")
+        ctx = await repository_context(request, repository_id, write=False)
+        async with transaction(ports.factory) as s:
+            found = await binary_reads.part_page(
+                s,
+                ctx.org_id,
+                ctx.principal_id,
+                repository_id,
+                snapshot_id,
+                file_id,
+                part,
+                offset,
+                limit,
+            )
+        if found is None:
+            raise HTTPException(404)
+        return found
+
     @app.get("/api/v1/repositories/{repository_id}/analyses/{run_id}/report")
     async def get_analysis_report(
         request: Request, repository_id: UUID, run_id: UUID
@@ -1954,6 +2203,62 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
             render_repository_markdown(report), media_type="text/markdown; charset=utf-8"
         )
 
+    @app.get(
+        reports_base + "/{report_id}/blueprint",
+        response_class=Response,
+        responses={200: {"content": {"text/markdown": {"schema": {"type": "string"}}}}},
+    )
+    async def architecture_blueprint(
+        request: Request, repository_id: UUID, snapshot_id: UUID, report_id: UUID
+    ) -> Response:
+        ctx = await repository_context(request, repository_id)
+        report = await architecture.get(ctx, repository_id, snapshot_id, report_id)
+        async with transaction(ports.factory) as session:
+            await require_snapshot(session, ctx, repository_id, snapshot_id)
+            source = await locate_source(session, ctx.org_id, repository_id, snapshot_id)
+        markdown = await render_blueprint(report, source, ports.source_reader)
+        async with transaction(ports.factory) as session:
+            await require_snapshot(session, ctx, repository_id, snapshot_id)
+            current = await locate_source(session, ctx.org_id, repository_id, snapshot_id)
+        if current != source:
+            raise ScopeViolation("Blueprint source identity changed")
+        return Response(markdown, media_type="text/markdown; charset=utf-8")
+
+    @app.post(reports_base + "/{report_id}/blueprint/verify-quote")
+    async def verify_blueprint_quote(
+        request: Request, repository_id: UUID, snapshot_id: UUID, report_id: UUID
+    ) -> BlueprintQuoteResultV1:
+        ctx = await repository_context(request, repository_id)
+        body = await json_body(request, BlueprintQuoteRequestV1)
+        report = await architecture.get(ctx, repository_id, snapshot_id, report_id)
+        async with transaction(ports.factory) as session:
+            source = await locate_source(session, ctx.org_id, repository_id, snapshot_id)
+        verifier = BlueprintEvidenceVerifier(report, source, ports.source_reader)
+        match = await verifier.cite(body.evidence, exact_quote=body.exact_quote)
+        async with transaction(ports.factory) as session:
+            await require_snapshot(session, ctx, repository_id, snapshot_id)
+            if await locate_source(session, ctx.org_id, repository_id, snapshot_id) != source:
+                raise ScopeViolation("Blueprint source identity changed")
+        return BlueprintQuoteResultV1(exact_match=match is not None)
+
+    @app.post(reports_base + "/{report_id}/blueprint/verify-claim")
+    async def architecture_verify_claim(
+        request: Request, repository_id: UUID, snapshot_id: UUID, report_id: UUID
+    ) -> BlueprintClaimResultV1:
+        ctx = await repository_context(request, repository_id)
+        body = await json_body(request, BlueprintClaimRequestV1)
+        report = await architecture.get(ctx, repository_id, snapshot_id, report_id)
+        async with transaction(ports.factory) as session:
+            await require_snapshot(session, ctx, repository_id, snapshot_id)
+            source = await locate_source(session, ctx.org_id, repository_id, snapshot_id)
+        verifier = BlueprintEvidenceVerifier(report, source, ports.source_reader)
+        result = await verify_blueprint_claim(body.claim, report, verifier)
+        async with transaction(ports.factory) as session:
+            await require_snapshot(session, ctx, repository_id, snapshot_id)
+            if await locate_source(session, ctx.org_id, repository_id, snapshot_id) != source:
+                raise ScopeViolation("Blueprint source identity changed")
+        return result
+
     @app.get("/api/v1/architecture-report-templates")
     async def architecture_report_templates(request: Request) -> ArchitectureTemplatesV1:
         await principal(request)
@@ -2311,7 +2616,18 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
             lexical_limit=body.lexical_limit,
             dense_limit=body.dense_limit,
             dense_index_id=body.dense_index_id,
+            expand_graph=body.expand_graph,
         )
+        graph = None
+        if body.expand_graph and body.limit > 5:
+            try:
+                inputs = await KnowledgeGraphService(ports.factory).inputs(
+                    ctx, repository_id, snapshot_id
+                )
+            except (NoPublishedGraphError, GraphTooLargeError):
+                pass
+            else:
+                graph = inputs.build()
         async with transaction(ports.factory) as s:
             svc = HybridSearchService(
                 s,
@@ -2319,6 +2635,8 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
                     s, embedding_port=ports.embedding_port, query_embedder=ports.query_embedder
                 ),
             )
+            if graph is not None:
+                return await svc.search_hybrid(req, graph=graph)
             return await svc.search_hybrid(req)
 
     @app.post("/api/v1/repositories/{repository_id}/snapshots/{snapshot_id}/context/assemble")
@@ -3241,6 +3559,27 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
         return app.openapi_schema
 
     app.openapi = openapi  # type: ignore[method-assign]  # FastAPI custom schema hook
+
+    async def blueprint_context(ctx: Any, target: Any, selection: Any) -> str:
+        repo, snapshot = target.repository_id, target.snapshot_id
+        report = await architecture.get(ctx, repo, snapshot, selection.report_id)
+        section = next((item for item in report.sections if item.name == selection.section), None)
+        if section is None or selection.statement_index >= len(section.statements):
+            raise HTTPException(422, "Blueprint statement unavailable")
+        statement = section.statements[selection.statement_index]
+        async with transaction(ports.factory) as session:
+            await require_snapshot(session, ctx, repo, snapshot)
+            source = await locate_source(session, ctx.org_id, repo, snapshot)
+        verifier = BlueprintEvidenceVerifier(report, source, ports.source_reader)
+        refs = [await verifier.cite(ref) for ref in statement.evidence]
+        if statement.kind == "unknown" or not refs or not all(refs):
+            raise HTTPException(422, "Blueprint statement evidence is unavailable")
+        async with transaction(ports.factory) as session:
+            await require_snapshot(session, ctx, repo, snapshot)
+            if await locate_source(session, ctx.org_id, repo, snapshot) != source:
+                raise ScopeViolation("Blueprint source identity changed")
+        return "\n".join(ref for ref in refs if ref is not None)
+
     if ports.agent_event_cipher is not None:
         register_agent_routes(
             app,
@@ -3253,9 +3592,11 @@ def create_app(settings: ApiSettings, ports: ApplicationPorts) -> FastAPI:
             idempotency_key=key,
             poll_seconds=ports.agent_poll_seconds,
             commands=ports.agent_commands,
+            journal=ports.agent_journal,
             principal=principal,
             origin=settings.origin,
             remote_targets=ports.agent_remote_targets,
             preview_links=ports.agent_preview_links,
+            blueprint_context=blueprint_context,
         )
     return app

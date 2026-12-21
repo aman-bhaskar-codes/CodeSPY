@@ -13,6 +13,16 @@ export default defineConfig({
   ],
   use: {
     baseURL: "http://127.0.0.1:5192",
+    // These specs drive the classic shell, which is no longer the default.
+    storageState: {
+      cookies: [],
+      origins: [
+        {
+          origin: "http://127.0.0.1:5192",
+          localStorage: [{ name: "codespy.shell", value: "classic" }],
+        },
+      ],
+    },
     headless: true,
     channel: process.env.CODESPY_PLAYWRIGHT_CHANNEL || "chrome",
     trace: "retain-on-failure",

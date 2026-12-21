@@ -67,3 +67,88 @@ describe("session rows", () => {
     ).toBe("idle");
   });
 });
+
+describe("the manager's sections", () => {
+  it("sorts sessions by what they need and leaves empty sections out", async () => {
+    const { groupRows } = await import("./sessionRows");
+    const rows = toRows(
+      [
+        s("a", "completed", "2026-11-30T11:00:00Z"),
+        s("b", "running", "2026-11-30T11:50:00Z"),
+        s("c", "waiting_approval", "2026-11-29T10:00:00Z"),
+        s("d", "failed", "2026-11-30T10:00:00Z"),
+      ],
+      now,
+    );
+    expect(
+      groupRows(rows).map((g) => [g.key, g.rows.map((r) => r.id)]),
+    ).toEqual([
+      ["needs you", ["c"]],
+      ["running", ["b"]],
+      ["finished", ["a", "d"]],
+    ]);
+    expect(
+      groupRows(toRows([s("x", "idle", "2026-11-30T11:00:00Z")], now)).map(
+        (g) => g.key,
+      ),
+    ).toEqual(["finished"]);
+  });
+
+  it("carries the last reply and what a waiting session asks", () => {
+    const preview =
+      'Interactive preview on port 3000: [{"action":"click","role":"button","name":"Add task"}]';
+    const [row] = toRows(
+      [
+        s("w", "waiting_approval", "2026-11-30T11:00:00Z", {
+          last_message: "Checking the page.",
+          waiting: {
+            approval_id: "appr-1",
+            kind: "tool_call",
+            title: "Allow run_session_browser_actions",
+            detail: preview,
+            risk: "medium",
+          },
+        }),
+      ],
+      now,
+    );
+    expect(row.lastMessage).toBe("Checking the page.");
+    expect(row.waiting).toMatchObject({
+      approvalId: "appr-1",
+      steps: ["Click the Add task button"],
+      inline: false, // medium risk is opened and read, not answered from the list
+    });
+  });
+
+  it("allows an inline answer only for a low-risk tool call of a waiting session", () => {
+    const waiting = (kind: string, risk: string | null) =>
+      toRows(
+        [
+          s("w", "waiting_approval", "2026-11-30T11:00:00Z", {
+            waiting: { approval_id: "a", kind, title: "t", risk },
+          }),
+        ],
+        now,
+      )[0].waiting!.inline;
+    expect(waiting("tool_call", "low")).toBe(true);
+    expect(waiting("tool_call", "high")).toBe(false);
+    expect(waiting("patch", null)).toBe(false);
+    expect(waiting("plan", "low")).toBe(false);
+    // a stale request on a session that is not waiting is not shown at all
+    expect(
+      toRows(
+        [
+          s("r", "running", "2026-11-30T11:00:00Z", {
+            waiting: {
+              approval_id: "a",
+              kind: "tool_call",
+              title: "t",
+              risk: "low",
+            },
+          }),
+        ],
+        now,
+      )[0].waiting,
+    ).toBeNull();
+  });
+});

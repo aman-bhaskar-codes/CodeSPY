@@ -12,6 +12,12 @@ export interface PatchAnswer {
   hunks?: string[];
 }
 
+export interface RunFrame {
+  index: number;
+  label: string;
+  jpeg_base64: string;
+}
+
 /** What the panel can ask of a session. The real implementation talks to the API; tests pass fakes. */
 export interface AgentCommands {
   sendMessage: (sessionId: string, text: string) => Promise<void>;
@@ -27,7 +33,11 @@ export interface AgentCommands {
   ) => Promise<void>;
   interrupt: (sessionId: string) => Promise<void>;
   setMode: (sessionId: string, mode: "plan" | "act") => Promise<void>;
+  /** Agent drives: let the agent run plain test and build commands and edit without asking. */
+  setTakeOver: (sessionId: string, enabled: boolean) => Promise<void>;
   readFile: (sessionId: string, path: string) => Promise<WorkspaceFile>;
+  /** The small pictures kept from a browser check, in step order. */
+  loadFrames: (sessionId: string, toolCallId: string) => Promise<RunFrame[]>;
   writeFile: (sessionId: string, save: FileSave) => Promise<SavedFile>;
   restoreCheckpoint: (
     sessionId: string,
@@ -72,6 +82,18 @@ export interface SessionSummary {
   cost_micros_settled: number;
   repository_id?: string;
   snapshot_id?: string;
+  /** The start of the agent's latest reply. */
+  last_message?: string;
+  /** What the session waits on when it is waiting for the person. */
+  waiting?: SessionWaiting | null;
+}
+
+export interface SessionWaiting {
+  approval_id: string;
+  kind: "tool_call" | "patch" | "plan" | "publish";
+  title: string;
+  detail?: string;
+  risk?: "low" | "medium" | "high" | null;
 }
 
 /** The person's sessions, newest first; optionally only those on one repository. */
@@ -88,6 +110,12 @@ export async function listAgentSessions(
 }
 
 const path = (sessionId: string) => `/agent-sessions/${sessionId}`;
+
+/** Whether Agent drives is on for a session, as the server holds it. */
+export async function readTakeOver(sessionId: string): Promise<boolean> {
+  const session = await request<{ take_over?: boolean }>(path(sessionId));
+  return session.take_over === true;
+}
 
 const SESSION_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -141,6 +169,18 @@ export function createAgentCommands(csrf: string): AgentCommands {
       post(`${path(sessionId)}/patches/${encodeURIComponent(patchId)}`, answer),
     interrupt: (sessionId) => post(`${path(sessionId)}/interrupt`),
     setMode: (sessionId, mode) => post(`${path(sessionId)}/mode`, { mode }),
+    setTakeOver: (sessionId, enabled) =>
+      post(`${path(sessionId)}/take-over`, { enabled }),
+    loadFrames: (sessionId, toolCallId) =>
+      request<{ frames: RunFrame[] }>(
+        `${path(sessionId)}/tool-calls/${encodeURIComponent(toolCallId)}/frames`,
+      ).then((body) =>
+        body.frames.filter(
+          (frame) =>
+            typeof frame.jpeg_base64 === "string" &&
+            /^[A-Za-z0-9+/=]+$/.test(frame.jpeg_base64),
+        ),
+      ),
     readFile: (sessionId, file) =>
       request<WorkspaceFile>(
         `${path(sessionId)}/files?path=${encodeURIComponent(file)}`,

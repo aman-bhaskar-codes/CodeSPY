@@ -1,11 +1,13 @@
 """Services the read tools consult besides the sandbox. Each is optional: a tool whose service
 is not wired returns ``unavailable`` instead of guessing."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID
 
+from app.contracts.binary_facts import BinaryFileFactsV1
+from app.contracts.bundle_facts import BundleFactsV1
 from app.contracts.knowledge_graph import KgQueryV1, KgResultV1
 from app.contracts.workspace import FileChangeV1
 from app.services.workspace.changes import Applied
@@ -91,3 +93,11 @@ class KnowledgeGraphPort(Protocol):
     async def query(self, query: KgQueryV1) -> KgResultV1: ...
 
     async def evidence(self, evidence_id: UUID) -> EvidenceView | None: ...
+
+
+class BinaryFactsPort(Protocol):
+    """Published static facts of the snapshot's native binaries, read only."""
+
+    async def files(self) -> Sequence[BinaryFileFactsV1]: ...
+
+    async def bundles(self) -> Sequence[BundleFactsV1]: ...

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { inflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import {
   fromFileList,
@@ -10,6 +11,7 @@ import {
 } from "./folder";
 import {
   cloneRepository,
+  createBlankProject,
   openLocalFolder,
   OpenFolderError,
   workbenchUrl,
@@ -121,6 +123,37 @@ const progress = (signal = new AbortController().signal) => ({
   signal,
 });
 const fast = { pollMs: 0, sleep: async () => {} };
+
+it("admits a blank project starter before creating its session", async () => {
+  const api = fakeApi(["admission_queued", "admitted"]);
+  const putContent = api.putContent;
+  api.putContent = async (id, archive, signal) => {
+    const bytes = new Uint8Array(await archive.arrayBuffer());
+    const header = new DataView(bytes.buffer);
+    const nameEnd = 30 + header.getUint16(26, true);
+    expect(new TextDecoder().decode(bytes.slice(30, nameEnd))).toBe(
+      "README.md",
+    );
+    const start = nameEnd + header.getUint16(28, true);
+    const compressed = bytes.slice(start, start + header.getUint32(18, true));
+    const html =
+      header.getUint16(8, true) === 8 ? inflateRawSync(compressed) : compressed;
+    expect(new TextDecoder().decode(html)).toContain("# New project");
+    await putContent(id, archive, signal);
+  };
+
+  expect(await createBlankProject("First App", api, progress(), fast)).toEqual({
+    repositoryId: "r1",
+    snapshotId: "snap1",
+    sessionId: "sess1",
+  });
+  expect(api.log).toEqual([
+    "repo:First App",
+    "reserve:r1:First App.zip:true",
+    "put:s1:true",
+    "session:r1:snap1",
+  ]);
+});
 
 describe("open a local folder", () => {
   const selection = select("My Demo", [file("a.py", "print(1)")]);

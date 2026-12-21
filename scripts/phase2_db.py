@@ -13,7 +13,7 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 import psycopg
-from app.db.phase2_guard import validate_target
+from app.db.phase2_guard import CONNECTED_PORT, CONNECTED_PROJECT, validate_target
 from dotenv import dotenv_values
 from psycopg import sql
 from sqlalchemy.engine import URL
@@ -36,7 +36,7 @@ def compose(values, *args, capture=False):
             "--env-file",
             "/dev/null",
             "--project-name",
-            PROJECT,
+            values["CODESPY_TEST_PROJECT"],
             "-f",
             str(COMPOSE),
             *args,
@@ -68,12 +68,12 @@ def assert_container(values):
     info = json.loads(run(["docker", "inspect", ids[0]], capture=True).stdout)[0]
     labels = info["Config"]["Labels"]
     if (
-        labels.get("com.docker.compose.project") != PROJECT
+        labels.get("com.docker.compose.project") != values["CODESPY_TEST_PROJECT"]
         or labels.get("codespy.phase2.marker") != values["CODESPY_TEST_MARKER"]
     ):
         raise ValueError("test container ownership mismatch")
     if info["HostConfig"].get("PortBindings", {}).get("5432/tcp") != [
-        {"HostIp": "127.0.0.1", "HostPort": "55433"}
+        {"HostIp": "127.0.0.1", "HostPort": values["CODESPY_TEST_PORT"]}
     ]:
         raise ValueError("test port binding mismatch")
 
@@ -84,7 +84,7 @@ def assert_container(values):
         tags = item["Config"]["Labels"]
         service = tags.get("com.docker.compose.service")
         if (
-            tags.get("com.docker.compose.project") != PROJECT
+            tags.get("com.docker.compose.project") != values["CODESPY_TEST_PROJECT"]
             or tags.get("codespy.phase2.marker") != values["CODESPY_TEST_MARKER"]
             or service not in {"postgres", "localstack"}
         ):
@@ -124,7 +124,7 @@ def provision_extensions(values, database):
         port=int(values["CODESPY_TEST_PORT"]),
         database=database,
         marker=values["CODESPY_TEST_MARKER"],
-        project=PROJECT,
+        project=values["CODESPY_TEST_PROJECT"],
     )
     with connect(values, database) as c:
         for ext in ["uuid-ossp", "citext", "pg_trgm", "vector"]:
@@ -154,7 +154,7 @@ def verify_marker(values, database):
         port=int(values["CODESPY_TEST_PORT"]),
         database=database,
         marker=values["CODESPY_TEST_MARKER"],
-        project=PROJECT,
+        project=values["CODESPY_TEST_PROJECT"],
     )
     assert_container(values)
     with connect(values, database) as c:
@@ -171,7 +171,7 @@ def create_database(values, suffix="suite"):
         port=int(values["CODESPY_TEST_PORT"]),
         database=name,
         marker=values["CODESPY_TEST_MARKER"],
-        project=PROJECT,
+        project=values["CODESPY_TEST_PROJECT"],
     )
     with connect(values) as c:
         c.execute(
@@ -375,7 +375,7 @@ def provision_compatibility_role(values):
             raise ValueError("historical grant role must have no memberships")
 
 
-def prepare(path, *, services=("postgres", "localstack")):
+def prepare(path, *, services=("postgres", "localstack"), connected=False):
     if (
         not services
         or len(set(services)) != len(services)
@@ -387,8 +387,8 @@ def prepare(path, *, services=("postgres", "localstack")):
         raise ValueError("refusing to overwrite existing ownership file")
     values = {
         "CODESPY_TEST_HOST": "127.0.0.1",
-        "CODESPY_TEST_PORT": "55433",
-        "CODESPY_TEST_PROJECT": PROJECT,
+        "CODESPY_TEST_PORT": str(CONNECTED_PORT if connected else 55433),
+        "CODESPY_TEST_PROJECT": CONNECTED_PROJECT if connected else PROJECT,
         "CODESPY_TEST_MARKER": secrets.token_hex(16),
         "CODESPY_TEST_DATABASE": "codespy_p2_test_" + uuid4().hex[:12],
         "CODESPY_TEST_ADMIN_PASSWORD": secrets.token_urlsafe(24),
@@ -444,6 +444,15 @@ def test_suite(values, suite, schema_target="0009_api_commands"):
             "PYTHONPATH": str(ROOT / "backend") + os.pathsep + str(ROOT),
         }
         paths = {
+            "retrieval": ["backend/tests/retrieval/storage/test_graph_holdout.py"],
+            "agent_stop": [
+                "backend/tests/agent/journey/test_docker_slice.py",
+                "backend/tests/agent/journey/test_audit_and_kill.py",
+            ],
+            "agent": [
+                "backend/tests/agent/evals",
+                "backend/tests/agent/journey/test_vertical_slice.py",
+            ],
             "phase3": ["backend/tests/phase3"],
             "phase4": ["backend/tests/phase4"],
             "integration": [
@@ -492,7 +501,7 @@ def test_suite(values, suite, schema_target="0009_api_commands"):
                     if os.environ.get("CODESPY_TEST_SELECT")
                     else []
                 ),
-                *(["-s"] if suite in {"performance", "phase3"} else []),
+                *(["-s"] if suite in {"performance", "phase3", "retrieval"} else []),
                 "-o",
                 "addopts=-ra --strict-markers",
                 "-q",
@@ -508,6 +517,9 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("prepare")
     p.add_argument("--env-out", type=Path, required=True)
+    p.add_argument(
+        "--connected", action="store_true", help="use the browser test project"
+    )
     for command in ["cleanup", "test", "provision-extensions"]:
         p = sub.add_parser(command)
         p.add_argument("--env-file", type=Path, required=True)
@@ -516,6 +528,7 @@ def main():
                 "--schema-target",
                 default="0009_api_commands",
                 choices=[
+                    "head",
                     "0009_api_commands",
                     "0011_structural_authority",
                     "0012_scan_storage",
@@ -527,6 +540,9 @@ def main():
             p.add_argument(
                 "--suite",
                 choices=[
+                    "agent",
+                    "agent_stop",
+                    "retrieval",
                     "phase3",
                     "phase4",
                     "integration",
@@ -549,7 +565,10 @@ def main():
             )
     args = parser.parse_args()
     if args.command == "prepare":
-        prepare(args.env_out)
+        if args.connected:
+            prepare(args.env_out, services=("postgres",), connected=True)
+        else:
+            prepare(args.env_out)
         return
     values = read_env(args.env_file)
     if args.command == "cleanup":

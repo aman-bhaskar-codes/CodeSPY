@@ -30,6 +30,11 @@ from app.services.agent.tools.runners import parse_junit, split_report
 from tests.agent.journey.support import build_world
 
 
+def act_tools():
+    """The edit tool the model is offered in act mode; the demo script follows what it is offered."""
+    return [ModelToolSpec("apply_patch", "patch", {})]
+
+
 def plan_tools():
     return [ModelToolSpec("propose_plan", "plan", {})]
 
@@ -37,7 +42,7 @@ def plan_tools():
 async def turn(*messages: ModelMessage, tools=None) -> tuple[str, list[ModelToolCall]]:
     text, calls = "", []
     async for event in DemoAgentModel().stream(
-        ModelRequest("s", list(messages), tools or [], 1000, "agent")
+        ModelRequest("s", list(messages), tools or act_tools(), 1000, "agent")
     ):
         if isinstance(event, TextDelta):
             text += event.text

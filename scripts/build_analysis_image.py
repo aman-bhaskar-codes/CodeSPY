@@ -22,6 +22,8 @@ PACKAGES = {
     "tree-sitter-ruby",
     "tree-sitter-php",
     "tree-sitter-swift",
+    "lief",
+    "capstone",
     "pydantic",
     "pydantic-core",
     "annotated-types",
@@ -77,6 +79,11 @@ def main():
             context / "backend/app/adapters",
             ignore=shutil.ignore_patterns("__pycache__", "github", "storage", "queue"),
         )
+        # Binary string redaction reuses the secret patterns; nothing else from services ships.
+        services = context / "backend/app/services"
+        services.mkdir(parents=True)
+        for name in ("__init__.py", "privacy_transform.py"):
+            shutil.copyfile(ROOT / "backend/app/services" / name, services / name)
         # Runtime code imports no database stack; avoid shipping broker-side runner dependencies.
         (context / "backend/app/analyzers/runner.py").unlink()
         (context / "backend/app/admission/process.py").unlink()

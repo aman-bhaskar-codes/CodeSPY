@@ -1,5 +1,5 @@
 /**
- * Which workbench the person uses: the classic React shell or the VS Code workbench. A harmless preference:
+ * Which workbench the person uses: the VS Code workbench (the default) or the classic React shell. A harmless preference:
  * `?shell=vscode` or `?shell=classic` in the address sets it, and it is remembered in this browser.
  */
 export type Shell = "classic" | "vscode";
@@ -26,9 +26,9 @@ export function readShell(
     return asked;
   }
   try {
-    return valid(storage?.getItem(SHELL_KEY)) ?? "classic";
+    return valid(storage?.getItem(SHELL_KEY)) ?? "vscode";
   } catch {
-    return "classic";
+    return "vscode";
   }
 }
 

@@ -24,3 +24,18 @@ def test_phase2_rejects_nonowned_destination(field, value):
     request[field] = value
     with pytest.raises(ValueError):
         validate_target(**request)
+
+
+def test_connected_project_uses_its_own_loopback_port():
+    request = {
+        "host": "127.0.0.1",
+        "port": 56433,
+        "database": "codespy_p2_test_fixture",
+        "marker": "a" * 32,
+        "project": "codespy-connected-tests",
+    }
+    validate_target(**request)
+    with pytest.raises(ValueError, match="56433"):
+        validate_target(**{**request, "port": 55433})
+    with pytest.raises(ValueError, match="55433"):
+        validate_target(**{**request, "project": "codespy-phase2-tests"})

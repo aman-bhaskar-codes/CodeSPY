@@ -93,7 +93,9 @@ def test_foreign_or_unattested_results_cannot_materialize(tmp_path, change):
         module.FindingMaterializer(catalog).materialize(spec, values)
 
 
-def matched_bundle(*, status="matched"):
+def matched_bundle(*, status="matched", fetched_at=None):
+    """``fetched_at`` defaults to the fixture clock; real-clock tests pass the current time."""
+    fetched = fetched_at or NOW
     query = PackageQuery(ecosystem="npm", name="example", version="1.2.3")
     record = AdvisoryRecord(
         id="TEST-2026-1",
@@ -113,7 +115,7 @@ def matched_bundle(*, status="matched"):
         else (
             ExactAnswer(
                 query=query,
-                fetched_at=NOW - timedelta(days=8) if status == "stale" else NOW,
+                fetched_at=fetched - timedelta(days=8) if status == "stale" else fetched,
                 complete=status != "incomplete",
                 advisory_ids=() if status == "empty" else (record.id,),
             ),

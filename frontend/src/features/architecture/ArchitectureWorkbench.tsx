@@ -1,11 +1,13 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, ApiError } from "../../api/client";
+import { api, ApiError, mutationHeaders, request } from "../../api/client";
 import type {
   RepositoryReportV1,
   SectionV1,
   TableV1,
 } from "../../api/generated/types.gen";
+import { startAgentSession } from "../agent/commands";
+import { workbenchUrl } from "../../vscode/open/openFolder";
 import { Button } from "../../ui/Button";
 import { InlineNotice } from "../../ui/InlineNotice";
 import { Panel } from "../../ui/Panel";
@@ -214,6 +216,7 @@ function ArchitectureWorkbenchState({
       )}
       {report.data && (
         <ReportView
+          key={reportId}
           report={report.data}
           templates={templates.data?.templates}
           graph={graph.data}
@@ -245,6 +248,43 @@ function ReportView({
     csrfToken: string;
   };
 }) {
+  const [selected, setSelected] = useState<{
+    section: string;
+    statement_index: number;
+  }>();
+  const [instruction, setInstruction] = useState("");
+  const submissionKey = useRef<string | null>(null);
+  const improve = useMutation({
+    mutationFn: async () => {
+      if (!selected || !instruction.trim()) return;
+      const key = (submissionKey.current ??= crypto.randomUUID());
+      const session = await startAgentSession(
+        rules.csrfToken,
+        rules.repositoryId,
+        rules.snapshotId,
+        "plan",
+        key,
+      );
+      await request(`/agent-sessions/${session.id}/messages`, {
+        method: "POST",
+        headers: mutationHeaders(rules.csrfToken, key),
+        body: JSON.stringify({
+          text: `Improve the project: ${instruction.trim()}`,
+          blueprint: { report_id: rules.reportId, ...selected },
+        }),
+      });
+      window.location.assign(
+        workbenchUrl(
+          {
+            repositoryId: rules.repositoryId,
+            snapshotId: rules.snapshotId,
+            sessionId: session.id,
+          },
+          new URL("/vscode.html", window.location.href).href,
+        ),
+      );
+    },
+  });
   const cov = report.coverage;
   const complete =
     cov.analyzed_files === cov.eligible_files && cov.omitted_files === 0;
@@ -274,8 +314,55 @@ function ReportView({
           key={section.name}
           section={section}
           templates={templates}
+          onSelect={
+            rules.reportId && !improve.isPending
+              ? (index) => {
+                  submissionKey.current = null;
+                  improve.reset();
+                  setSelected({
+                    section: section.name,
+                    statement_index: index,
+                  });
+                }
+              : undefined
+          }
         />
       ))}
+      {selected && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            improve.mutate();
+          }}
+        >
+          <p>
+            Selected statement {selected.statement_index + 1} from{" "}
+            {TITLE[selected.section]}.
+          </p>
+          <label>
+            Improve instruction
+            <input
+              value={instruction}
+              maxLength={4000}
+              disabled={improve.isPending}
+              onChange={(event) => {
+                submissionKey.current = null;
+                setInstruction(event.target.value);
+              }}
+            />
+          </label>
+          <Button
+            type="submit"
+            disabled={!instruction.trim()}
+            pending={improve.isPending}
+          >
+            Start Improve in Plan mode
+          </Button>
+          {improve.isError && (
+            <InlineNotice tone="danger">{problem(improve.error)}</InlineNotice>
+          )}
+        </form>
+      )}
       {graph && layers.size > 0 && (
         <section aria-labelledby="architecture-graph-heading">
           <h3 id="architecture-graph-heading">Component graph</h3>
@@ -306,7 +393,9 @@ function ReportView({
 function SectionView({
   section,
   templates,
+  onSelect,
 }: {
+  onSelect?: (index: number) => void;
   section: SectionV1;
   templates: Templates | undefined;
 }) {
@@ -338,6 +427,14 @@ function SectionView({
                   {total > 3 ? ` and ${total - 3} more` : ""})
                 </span>
               )}
+              {onSelect &&
+                index < 8 &&
+                evidence.length > 0 &&
+                statement.kind !== "unknown" && (
+                  <Button onClick={() => onSelect(index)}>
+                    Select for Improve
+                  </Button>
+                )}
             </li>
           );
         })}

@@ -116,6 +116,32 @@ export async function openLocalFolder(
   }
 }
 
+/** Create a blank workspace through the same admission flow as an imported folder. */
+export function createBlankProject(
+  name: string,
+  api: IntakeApi,
+  progress: OpenProgress,
+  options?: Parameters<typeof openLocalFolder>[3],
+): Promise<Opened> {
+  const readme = new TextEncoder().encode("# New project\n");
+  return openLocalFolder(
+    {
+      name,
+      files: [
+        {
+          path: "README.md",
+          size: readme.byteLength,
+          read: async () => readme,
+        },
+      ],
+      skipped: [],
+    },
+    api,
+    progress,
+    options,
+  );
+}
+
 /** Waits for a submission to be admitted, then starts a session on its snapshot. Shared by upload and clone. */
 export async function admitAndStart(
   api: Pick<IntakeApi, "submission" | "createSession">,

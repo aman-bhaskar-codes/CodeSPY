@@ -1,3 +1,4 @@
+import { URI } from "@codingame/monaco-vscode-api/vscode/vs/base/common/uri";
 import { describe, expect, it, vi } from "vitest";
 import { fetchRemoteState, remoteOptions } from "./remoteMode";
 
@@ -58,4 +59,26 @@ describe("remote options", () => {
     expect(options.remoteAuthority).toBe("codespy-dev");
     expect(typeof options.webSocketFactory?.create).toBe("function");
   });
+});
+
+it("loads the session's remote resources through the workbench origin", () => {
+  const serve = remoteOptions(
+    "s1",
+    "https://example.test:8443",
+  ).resourceUriProvider!;
+  const icon = URI.from({
+    scheme: "vscode-remote",
+    authority: "codespy-dev",
+    path: "/extensions/icon & logo.png",
+    query: "tkn=ignore-this",
+  });
+  const mapped = new URL(serve(icon).toString(true));
+  expect(mapped.origin).toBe("https://example.test:8443");
+  expect(mapped.pathname).toMatch(
+    /^\/api\/v1\/agent-sessions\/s1\/remote\/[^/]+\/vscode-remote-resource$/,
+  );
+  expect(mapped.searchParams.get("path")).toBe(icon.path);
+  expect(mapped.searchParams.has("tkn")).toBe(false);
+  const unrelated = icon.with({ authority: "different-host" });
+  expect(serve(unrelated)).toBe(unrelated);
 });

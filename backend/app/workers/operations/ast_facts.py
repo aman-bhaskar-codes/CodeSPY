@@ -102,8 +102,10 @@ class ProfileDispatchOperation:
         factory: async_sessionmaker[AsyncSession],
         structural: Any,
         facts: AstFactsOperation,
+        binary: Any = None,
     ) -> None:
         self.factory, self.structural, self.facts = factory, structural, facts
+        self.binary = binary
 
     async def execute(
         self,
@@ -127,7 +129,11 @@ class ProfileDispatchOperation:
             )
         if config_json is None:
             raise DuplicateConflict("analysis spec unavailable")
-        target = (
-            self.facts if "ast_facts" in stored_config(config_json).adapters else self.structural
-        )
+        adapters = stored_config(config_json).adapters
+        if "binary_facts" in adapters:
+            if self.binary is None:
+                raise DuplicateConflict("binary analysis is not configured")
+            target: Any = self.binary
+        else:
+            target = self.facts if "ast_facts" in adapters else self.structural
         return await target.execute(lease, enter_finalization=enter_finalization)

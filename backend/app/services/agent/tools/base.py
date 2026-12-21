@@ -4,7 +4,7 @@ from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from app.contracts.agent_events import EvidenceRef, ToolClass, ToolStatus
+from app.contracts.agent_events import EvidenceRef, ToolClass, ToolSource, ToolStatus
 from app.contracts.agent_tools import (
     MAX_RESULT_CONTENT_BYTES,
     AgentToolArgs,
@@ -16,6 +16,7 @@ from app.ports.sandbox import SandboxPort
 from app.services.agent.tools.output import OutputSink
 from app.services.agent.tools.ports import (
     BaseFilesPort,
+    BinaryFactsPort,
     CodeSearchPort,
     KnowledgeGraphPort,
     SymbolIndexPort,
@@ -38,6 +39,7 @@ class ToolContext:
     search: CodeSearchPort | None = None
     workspace: WorkspaceEditPort | None = None
     graph: KnowledgeGraphPort | None = None
+    binary: BinaryFactsPort | None = None
     #: Receives a running command's output as coalesced batches (the runner emits events).
     on_output: OutputSink | None = None
     #: Runs a subagent over the read tools and returns what it found (for ``delegate_explore``).
@@ -87,6 +89,7 @@ class Tool:
     description: ClassVar[str]
     args_model: ClassVar[type[AgentToolArgs]]
     tool_class: ClassVar[ToolClass] = "read"
+    source: ClassVar[ToolSource] = "builtin"
     #: Largest argument string the registry accepts for this tool.
     max_argument_bytes: ClassVar[int] = 16 * 1024
     #: How long one run may take before it is stopped.

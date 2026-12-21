@@ -10,6 +10,7 @@ import {
 } from "./folder";
 import {
   cloneRepository,
+  createBlankProject,
   openLocalFolder,
   OpenFolderError,
   workbenchUrl,
@@ -77,7 +78,7 @@ async function runImport(
         void vscode.window.showErrorMessage(
           error instanceof OpenFolderError
             ? error.message
-            : "That could not be opened",
+            : "Could not open the codebase. Try again.",
         );
       }
     },
@@ -93,18 +94,19 @@ const GITHUB_URL =
 /** `codespy.cloneRepository`: Clone Git Repository... for a public GitHub URL, through the existing import. */
 export async function cloneRepositoryCommand(): Promise<void> {
   const url = await vscode.window.showInputBox({
-    title: "Clone Git Repository",
-    prompt: "Paste a public GitHub repository URL",
+    title: "Import from GitHub",
+    prompt:
+      "Paste a public GitHub repository URL to open a snapshot in CodeSPY.",
     placeHolder: "https://github.com/owner/repository",
     ignoreFocusOut: true,
     validateInput: (value) =>
       GITHUB_URL.test(value.trim())
         ? undefined
-        : "Enter a https://github.com/owner/repository URL",
+        : "Enter a URL such as https://github.com/owner/repository",
   });
   if (!url) return;
   const address = url.trim();
-  await runImport(`Cloning ${address}`, (progress) =>
+  await runImport("Importing from GitHub", (progress) =>
     cloneRepository(address, intake(), progress),
   );
 }
@@ -136,6 +138,41 @@ export async function openLocalFolderCommand(): Promise<void> {
   );
 }
 
+async function newProjectCommand(): Promise<void> {
+  const name = await vscode.window.showInputBox({
+    title: "New Project",
+    prompt: "Name your blank project.",
+    validateInput: (value) =>
+      /^[A-Za-z0-9][A-Za-z0-9 _-]{0,79}$/.test(value.trim())
+        ? undefined
+        : "Use 1–80 letters, numbers, spaces, hyphens or underscores. Start with a letter or number.",
+  });
+  if (!name?.trim()) return;
+  await runImport("Creating project", (progress) =>
+    createBlankProject(name.trim(), intake(), progress),
+  );
+}
+
+async function openCodebaseCommand(): Promise<void> {
+  const choice = await vscode.window.showQuickPick(
+    [
+      {
+        label: "$(folder-opened) Open Local Folder",
+        detail:
+          "Copy a folder into a CodeSPY workspace. Your local files stay in place.",
+        open: openLocalFolderCommand,
+      },
+      {
+        label: "$(repo) Import from GitHub",
+        detail: "Open a snapshot from a public GitHub repository URL.",
+        open: cloneRepositoryCommand,
+      },
+    ],
+    { title: "Open Codebase", placeHolder: "Choose where your code is stored" },
+  );
+  await choice?.open();
+}
+
 /** The built-in ids File > Open Folder runs: the web build uses the workspace form, desktop-style bindings the plain one. */
 const OPEN_FOLDER_IDS = [
   "workbench.action.files.openFolder",
@@ -149,6 +186,8 @@ const OPEN_FOLDER_IDS = [
  */
 export function registerOpenFolderCommands(): IDisposable[] {
   const registrations: [string, () => Promise<void>][] = [
+    ["codespy.openCodebase", openCodebaseCommand],
+    ["codespy.newProject", newProjectCommand],
     ["codespy.openLocalFolder", openLocalFolderCommand],
     ...OPEN_FOLDER_IDS.map((id): [string, () => Promise<void>] => [
       id,

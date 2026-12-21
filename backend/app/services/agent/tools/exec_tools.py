@@ -190,6 +190,7 @@ async def execute(
 ) -> ExecOutcome:
     """Run a plan once and stream its output. ``stop_stream_at`` hides what follows a marker."""
     request = ExecRequestV1(argv=plan.argv, cwd=plan.cwd, timeout_s=plan.timeout_s, env=plan.env)
+    stream = ctx.sandbox.exec(ctx.handle, request)
     sink = OutputCoalescer(ctx.on_output) if ctx.on_output is not None else None
     stop_ticking = asyncio.Event()
     ticker = asyncio.create_task(_tick(sink, stop_ticking)) if sink is not None else None
@@ -198,7 +199,7 @@ async def execute(
     tail, streaming = "", True
     done = None
     try:
-        async for chunk in ctx.sandbox.exec(ctx.handle, request):
+        async for chunk in stream:
             if chunk.kind == "exit":
                 done = chunk
                 continue
@@ -214,14 +215,18 @@ async def execute(
                 tail = joined[-(len(stop_stream_at) - 1) :]
             await sink.feed(chunk.kind, text)
     finally:
-        if ticker is not None:
-            # Ask the ticker to stop and let a flush it has begun finish: cancelling it while it
-            # writes a batch would drop that batch (the buffer is emptied before the write).
-            stop_ticking.set()
-            with contextlib.suppress(Exception):
-                await ticker
-        if sink is not None:
-            await sink.close()
+        try:
+            close = getattr(stream, "aclose", None)
+            if close is not None:
+                await close()
+        finally:
+            if ticker is not None:
+                # Let an in-flight flush complete before draining the buffer.
+                stop_ticking.set()
+                with contextlib.suppress(Exception):
+                    await ticker
+            if sink is not None:
+                await sink.close()
     assert done is not None, "the sandbox always ends a command with an exit chunk"
     return ExecOutcome(
         "".join(out),

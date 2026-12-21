@@ -81,10 +81,12 @@ function view(
 function commands(overrides: Partial<AgentCommands> = {}): AgentCommands {
   return {
     sendMessage: vi.fn().mockResolvedValue(undefined),
+    loadFrames: vi.fn().mockResolvedValue([]),
     answerApproval: vi.fn().mockResolvedValue(undefined),
     decidePatch: vi.fn().mockResolvedValue(undefined),
     interrupt: vi.fn().mockResolvedValue(undefined),
     setMode: vi.fn().mockResolvedValue(undefined),
+    setTakeOver: vi.fn().mockResolvedValue(undefined),
     restoreCheckpoint: vi.fn().mockResolvedValue(undefined),
     readFile: vi.fn().mockResolvedValue(file("if now > exp:\n", "h0")),
     writeFile: vi

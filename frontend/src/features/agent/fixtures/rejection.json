@@ -125,7 +125,8 @@
         "truncated": false,
         "bytes": 0,
         "redactions": 0,
-        "evidence": []
+        "evidence": [],
+        "frame_count": 0
       }
     },
     {

@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import axe from "axe-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../../api/client";
 import type { AgentCommands } from "../commands";
@@ -9,6 +10,7 @@ import { foldEvents } from "../state/reduceAgentEvent";
 import type { AgentViewModel } from "../state/viewModel";
 import { AgentLog } from "./AgentLog";
 import { AgentPanel } from "./AgentPanel";
+import { ErrorCard, errorKind } from "./cards";
 import { DiffReview } from "./DiffReview";
 
 afterEach(cleanup);
@@ -18,10 +20,12 @@ const ID = "10000000-0000-4000-8000-0000000000a2";
 function commands(): AgentCommands {
   return {
     sendMessage: vi.fn().mockResolvedValue(undefined),
+    loadFrames: vi.fn().mockResolvedValue([]),
     answerApproval: vi.fn().mockResolvedValue(undefined),
     decidePatch: vi.fn().mockResolvedValue(undefined),
     interrupt: vi.fn().mockResolvedValue(undefined),
     setMode: vi.fn().mockResolvedValue(undefined),
+    setTakeOver: vi.fn().mockResolvedValue(undefined),
     restoreCheckpoint: vi.fn().mockResolvedValue(undefined),
     readFile: vi.fn().mockResolvedValue({
       path: "a.py",
@@ -114,6 +118,11 @@ describe("the agent panel", () => {
     expect(box).toHaveValue("again");
   });
 
+  it("labels the budget as an estimate", () => {
+    mount(at("done"));
+    expect(screen.getByText(/\(estimate\)/)).toBeInTheDocument();
+  });
+
   it("shows the patch approval with a review button and no command buttons", async () => {
     const user = userEvent.setup();
     const { onReview, cmds } = mount(at("patch"));
@@ -156,6 +165,14 @@ describe("the agent panel", () => {
       scope: "session_rule",
       rule: "run_tests *",
     });
+  });
+
+  it("has no accessibility violations while an approval waits (structure and names; contrast is checked in the browser)", async () => {
+    mount(at("tests"));
+    const result = await axe.run(document.body, {
+      rules: { "color-contrast": { enabled: false } },
+    });
+    expect(result.violations.map((v) => v.id)).toEqual([]);
   });
 
   it("shows tool output on request, test counts and the failing test", async () => {
@@ -337,5 +354,102 @@ describe("the diff review", () => {
     expect(
       screen.getByRole("button", { name: "Apply 0 of 3 hunks" }),
     ).toBeDisabled();
+  });
+});
+
+it("exposes a workflow catalogue with the keyboard and keeps focus on its control", async () => {
+  const user = userEvent.setup();
+  const view = at("idle");
+  view.workflows[1] = {
+    workflow: "reverse_engineer",
+    mode: "act",
+    skill: "trace-feature",
+    tools: [{ id: "mcp_get_evidence", source: "codespy_mcp" }],
+  };
+  view.timeline.push({
+    kind: "workflow",
+    id: "1",
+    seq: view.lastSeq + 1,
+    turn: 1,
+  });
+  mount(view);
+  const workflow = screen.getByRole("region", { name: "Workflow" });
+  expect(workflow).toHaveTextContent("Reverse engineer");
+  expect(workflow).toHaveTextContent("Skill · Trace a feature");
+  const summary = within(workflow).getByText("Offered tools (1)");
+  summary.focus();
+  await user.keyboard("{Enter}");
+  expect(summary).toHaveAttribute("aria-expanded", "true");
+  expect(within(workflow).getByText("mcp_get_evidence")).toBeVisible();
+  expect(within(workflow).getByText("CodeSPY MCP")).toBeVisible();
+  expect(summary).toHaveFocus();
+});
+
+describe("the approvals queue and the file-level review", () => {
+  it("lists what the agent waits for and keeps working with the cards", () => {
+    mount(at("patch"));
+    const queue = screen.getByRole("navigation", { name: "Waiting for you" });
+    expect(queue).toHaveTextContent(/answer(s)? needed/);
+    expect(within(queue).getAllByRole("link").length).toBeGreaterThan(0);
+  });
+
+  it("shows no queue when nothing waits", () => {
+    mount(at("idle"));
+    expect(
+      screen.queryByRole("navigation", { name: "Waiting for you" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("accepts or leaves out every hunk of one file at once", async () => {
+    const user = userEvent.setup();
+    const diff = at("patch").diffs["patch1"]!;
+    const onDecide = vi.fn().mockResolvedValue(undefined);
+    render(
+      <DiffReview open diff={diff} onClose={vi.fn()} onDecide={onDecide} />,
+    );
+    const file = diff.files[0]!.path;
+    await user.click(screen.getByRole("button", { name: `Leave out ${file}` }));
+    const left = diff.files[0]!.hunks!.length;
+    expect(
+      screen.getByRole("button", {
+        name: new RegExp(`^Apply ${3 - left} of 3`),
+      }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: `Accept ${file}` }));
+    expect(
+      screen.getByRole("button", { name: "Apply 3 of 3 hunks" }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("error states", () => {
+  const base = { seq: 1, scope: "turn", turn: 1, message: "m" } as const;
+
+  it("tells quota, key, tool, unknown outcome and ceiling apart", () => {
+    const title = (code: string, retryable = true) =>
+      errorKind({ ...base, code, retryable }).title;
+    expect(title("model_quota_exhausted", false)).toBe("Model quota used up");
+    expect(title("model_authentication", false)).toBe("Model key refused");
+    expect(title("model_timeout")).toBe("Model unavailable");
+    expect(title("tool_unavailable")).toBe("Tool unavailable");
+    expect(title("outcome_unknown")).toBe("Outcome unknown");
+    expect(title("turn_step_ceiling", false)).toBe("Stopped before finishing");
+    expect(title("zzz")).toBe("Something went wrong");
+  });
+
+  it("does not suggest waiting when the quota is spent", () => {
+    render(
+      <ErrorCard
+        error={{
+          ...base,
+          code: "model_quota_exhausted",
+          retryable: false,
+          message: "Quota used.",
+        }}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Waiting will not help",
+    );
   });
 });

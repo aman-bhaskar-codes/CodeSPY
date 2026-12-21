@@ -144,7 +144,19 @@ async def build_world(
     scheduler = InlineScheduler()
     scheduler.runner = runner
     api_control = SessionControl(factory, LOG, "api-1")  # the API process is not the worker
-    commands = AgentCommands(factory, LOG, api_control, approvals, runner, scheduler)
+    commands = AgentCommands(
+        factory,
+        LOG,
+        api_control,
+        approvals,
+        scheduler,
+        workspaces=deps.workspaces,
+        checkpoints=runner.checkpoints,
+        audit=deps.audit,
+        kill=deps.kill,
+        limits=deps.limits,
+        base_files=deps.base_files,
+    )
     return World(
         factory,
         ctx,

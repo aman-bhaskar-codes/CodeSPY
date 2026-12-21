@@ -15,7 +15,17 @@ verified against fakes. The full path through real admission was not run.
   `workbench.action.files.openFolder`, `...openFolderViaWorkspace` and `git.clone` ids so VS Code's own menu items run them. The extension API cannot replace a
   built-in id, so they register on the workbench's own command registry. Progress is a cancellable notification.
 
+## Open Codebase
+
+File → Open Codebase and the CodeSPY command in the Command Palette open a keyboard-accessible source picker.
+The picker describes folder copies and public GitHub snapshots before handing off to the existing import flows.
+
 ## Verified
+
+On 2026-12-12, the workbench browser suite passed all 3 specs, including keyboard entry, source descriptions,
+GitHub URL validation and Escape dismissal. The folder and ZIP suites passed all 14 tests. Frontend type checking
+passed. This browser check used the workbench fixture without a running API.
+
 - 12 unit tests (`open.test.ts`) and 3 zip tests; the whole frontend suite (382), typecheck and lint pass.
 - In the running workbench against the local API, with a stubbed folder picker: File > Open Folder... called the picker, created a repository,
   reserved the upload, sent the zip, polled the submission, and showed "Opening Demo Project: Checking the files" with Cancel. Cancel sent

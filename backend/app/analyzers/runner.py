@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from app.admission.process import DockerAdmissionRunner
 from app.contracts.ast_facts import AstDraftV1
+from app.contracts.binary_facts import BinaryDraftV1
 from app.contracts.structure import SourceInputV1, StructuralDraftV1
 from app.domain.canonical_json import canonical_bytes
 from app.domain.errors import PersistenceError
@@ -92,6 +93,11 @@ class DockerAnalysisRunner(DockerAdmissionRunner):
         if "ast_facts" not in source.config.adapters:
             raise AnalysisProcessError("analysis_unavailable")
         return AstDraftV1.model_validate_json(await self._run(source, root))
+
+    async def analyze_binaries(self, source: SourceInputV1, root: Path) -> BinaryDraftV1:
+        if "binary_facts" not in source.config.adapters:
+            raise AnalysisProcessError("analysis_unavailable")
+        return BinaryDraftV1.model_validate_json(await self._run(source, root))
 
     async def index_scip(self, source: SourceInputV1, root: Path) -> bytes:
         """The raw SCIP index of the snapshot's JavaScript and TypeScript, from the pinned indexer

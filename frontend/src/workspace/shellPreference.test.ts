@@ -13,8 +13,13 @@ function memory(initial: Record<string, string> = {}) {
 }
 
 describe("shell preference", () => {
-  it("defaults to the classic shell", () => {
-    expect(readShell("", memory())).toBe("classic");
+  it("defaults to the workbench", () => {
+    expect(readShell("", memory())).toBe("vscode");
+  });
+  it("lets a person choose the classic shell, and remembers it", () => {
+    const store = memory();
+    expect(readShell("?shell=classic", store)).toBe("classic");
+    expect(readShell("", store)).toBe("classic");
   });
   it("takes the address, and remembers it", () => {
     const store = memory();
@@ -24,7 +29,7 @@ describe("shell preference", () => {
   });
   it("ignores anything it does not know", () => {
     expect(readShell("?shell=other", memory({ [SHELL_KEY]: "nope" }))).toBe(
-      "classic",
+      "vscode",
     );
   });
   it("survives storage that throws", () => {
@@ -37,6 +42,7 @@ describe("shell preference", () => {
       },
     };
     expect(readShell("?shell=vscode", broken)).toBe("vscode");
-    expect(readShell("", broken)).toBe("classic");
+    expect(readShell("?shell=classic", broken)).toBe("classic");
+    expect(readShell("", broken)).toBe("vscode");
   });
 });

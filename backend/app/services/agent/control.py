@@ -14,8 +14,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.transaction import transaction
 from app.domain.errors import ScopeViolation
+from app.domain.scope import TenantContext
 from app.models.agent_tables import agent_sessions
 from app.services.agent.event_log import AgentEventLog
+from app.services.workspace.service import WorkspaceService
 
 FINISHED = frozenset({"completed", "failed", "cancelled"})
 
@@ -100,6 +102,7 @@ class SessionControl:
                     agent_sessions.c.org_id == org,
                     agent_sessions.c.id == session,
                     agent_sessions.c.lease_owner == self.owner,
+                    agent_sessions.c.lease_until > func.clock_timestamp(),
                 )
                 .values(
                     lease_until=func.clock_timestamp()
@@ -174,3 +177,14 @@ class SessionControl:
             await self.log.append(
                 s, org, session, "session.status", payload, turn=turn, event_key=key
             )
+
+
+async def finish_cancelled_session(
+    control: SessionControl, workspaces: WorkspaceService, ctx: TenantContext, row: SessionRow
+) -> None:
+    await control.set_status(
+        ctx.org_id, row.id, "cancelled", turn=0, reason="cancelled by the user"
+    )
+    workspace = await workspaces.open(ctx, row.id, row.repository_id, row.snapshot_id)
+    await workspaces.sandbox.release(workspace.handle)
+    await workspaces.close(workspace)
