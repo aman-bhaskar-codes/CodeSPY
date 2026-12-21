@@ -14,7 +14,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
@@ -27,6 +27,8 @@ class Call:
     method: str
     path: str
     body: dict[str, Any] | None = None
+    #: Who is asking (a session cookie or bearer token), for probes with more than one person.
+    headers: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -65,7 +67,10 @@ def _send(base: str, call: Call, timeout: float) -> Reply:
         base + call.path,
         data=data,
         method=call.method,
-        headers={"Content-Type": "application/json"} if data is not None else {},
+        headers={
+            **({"Content-Type": "application/json"} if data is not None else {}),
+            **call.headers,
+        },
     )
     for attempt in range(4):
         try:
@@ -210,3 +215,22 @@ def repeated_transaction(
         [Call("GET", read_path)],
         check,
     )
+
+
+def tenant_isolation(create: Call, read_as_other: Sequence[Call], marker: str) -> Probe:
+    """One person saves something recognisable; another must find no trace of it.
+
+    ``read_as_other`` are the other person's reads (their own list, and the first person's record
+    asked for directly by its address). Any answer that carries the marker is a leak.
+    """
+
+    def check(writes: list[Reply], reads: list[Reply]) -> list[str]:
+        found = []
+        if not writes[0].ok:
+            found.append(f"the first person could not save the record ({writes[0].status})")
+        for call, reply in zip(read_as_other, reads, strict=True):
+            if marker in json.dumps(reply.body, default=str):
+                found.append(f"{call.path} showed the other person's data")
+        return found
+
+    return Probe("tenant isolation", [create], list(read_as_other), check)
