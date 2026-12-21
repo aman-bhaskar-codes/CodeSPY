@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import styles from "./AgentDrivesControl.module.css";
 import {
   readTakeOver,
   type AgentCommands,
@@ -10,6 +11,8 @@ interface Props {
   /** The server's value for this session, read once; tests pass a fake. */
   read?: (sessionId: string) => Promise<boolean>;
   onChange: (enabled: boolean) => void;
+  /** In the message box's toolbar: a small switch, with the driving notice and Stop beside it. */
+  compact?: boolean;
 }
 
 /**
@@ -22,6 +25,7 @@ export function AgentDrivesControl({
   commands,
   read = readTakeOver,
   onChange,
+  compact = false,
 }: Props) {
   const [enabled, setEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -86,6 +90,47 @@ export function AgentDrivesControl({
     }
     setBusy(false);
   };
+
+  if (compact)
+    return (
+      <div
+        role="group"
+        aria-label="Agent drives"
+        className={styles.compact}
+        data-enabled={enabled}
+      >
+        <label className={styles.pill} data-on={enabled}>
+          <input
+            type="checkbox"
+            role="switch"
+            checked={enabled}
+            disabled={busy}
+            onChange={(event) => void apply(event.target.checked)}
+          />
+          Agent drives
+        </label>
+        {enabled ? (
+          <>
+            <span role="status" className={styles.note}>
+              Tests, builds and edits run without asking.
+            </span>
+            <button
+              type="button"
+              className={styles.stop}
+              disabled={busy}
+              onClick={() => void stop()}
+            >
+              Stop
+            </button>
+          </>
+        ) : null}
+        {problem ? (
+          <span role="alert" className={styles.problem}>
+            {problem}
+          </span>
+        ) : null}
+      </div>
+    );
 
   return (
     <div

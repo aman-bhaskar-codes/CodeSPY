@@ -183,18 +183,19 @@ function ConnectedAgent({ sessionId }: { sessionId: string }) {
       }}
     >
       {commands ? (
-        <AgentDrivesControl
-          sessionId={sessionId}
-          commands={commands}
-          onChange={setDrives}
-        />
-      ) : null}
-      {commands ? (
         <OpenSourceContext.Provider value={openInWorkbench}>
           <AgentPanelSlot
             sessionId={sessionId}
             commands={commands}
             buildPreviewAvailable={remote}
+            composerLead={
+              <AgentDrivesControl
+                compact
+                sessionId={sessionId}
+                commands={commands}
+                onChange={setDrives}
+              />
+            }
             workspaceActions={[
               {
                 label: "New file",

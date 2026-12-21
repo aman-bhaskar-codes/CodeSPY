@@ -6,30 +6,6 @@
   color: var(--cs-text);
   font-size: var(--cs-ui-size, 13px);
 }
-.header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--cs-border);
-}
-.title {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-}
-.workspaceActions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--cs-border);
-}
-.status {
-  margin: 0;
-  flex-basis: 100%;
-}
 .muted {
   margin: 0;
   color: var(--cs-muted);
@@ -44,22 +20,21 @@
   white-space: nowrap;
 }
 .timeline {
-  flex: 1 1 auto;
-  min-height: 0;
+  height: 100%;
+  box-sizing: border-box;
   margin: 0;
-  padding: 8px 12px;
+  padding: 12px 14px 16px;
+  overscroll-behavior: contain;
+  scroll-padding-bottom: 16px;
   list-style: none;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 14px;
 }
 .timeline:focus-visible {
   outline: 1px solid var(--cs-focus);
   outline-offset: -1px;
-}
-.empty {
-  color: var(--cs-muted);
 }
 .user {
   align-self: flex-end;
@@ -160,16 +135,6 @@
   gap: 6px;
   margin-top: 6px;
 }
-.composer {
-  padding: 8px 12px 12px;
-  border-top: 1px solid var(--cs-border);
-}
-.composer textarea {
-  width: 100%;
-  box-sizing: border-box;
-  resize: vertical;
-  font: inherit;
-}
 .logList {
   margin: 0;
   padding: 0;
@@ -181,25 +146,6 @@
   font-size: 12px;
 }
 
-.modes {
-  display: inline-flex;
-  border: 1px solid var(--cs-control-border);
-  border-radius: var(--cs-radius);
-  overflow: hidden;
-}
-.mode {
-  padding: 2px 10px;
-  border: 0;
-  background: transparent;
-  color: var(--cs-text);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-.mode[aria-pressed="true"] {
-  background: var(--cs-action);
-  color: var(--cs-action-ink);
-}
 .mode:disabled {
   cursor: not-allowed;
   opacity: 0.6;
@@ -276,10 +222,10 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin: 8px 12px;
-  padding: 8px 10px;
+  margin: 0;
+  padding: 10px 12px;
   border: 1px solid var(--cs-border);
-  border-radius: 6px;
+  border-radius: 10px;
   background: var(--cs-surface);
 }
 
@@ -319,14 +265,18 @@
 
 .facts {
   display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 2px 10px;
+  grid-template-columns: 1fr;
+  gap: 0;
   margin: 0;
   font-size: 13px;
 }
 
 .facts dt {
+  margin-top: 6px;
   color: var(--cs-muted);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
 }
 
 .facts dd {
@@ -403,4 +353,426 @@
 .thumb img {
   display: block;
   border-radius: 2px;
+}
+
+/* The shell: a slim header, one scrolling timeline, a dock for what needs an answer, the message box. */
+.header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--cs-border);
+  min-width: 0;
+}
+.title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--cs-muted);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--cs-muted);
+}
+.status[data-state="running"] .dot {
+  background: var(--cs-action);
+}
+.status[data-state="waiting_approval"] .dot {
+  background: var(--cs-warning);
+}
+.status[data-state="failed"] .dot {
+  background: var(--cs-danger);
+}
+.status[data-state="completed"] .dot {
+  background: var(--cs-success);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .status[data-state="running"] .dot {
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+}
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+.iconButton {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--cs-radius);
+  background: transparent;
+  color: var(--cs-muted);
+  cursor: pointer;
+}
+.iconButton:hover,
+.iconButton[aria-expanded="true"] {
+  background: var(--cs-raised);
+  color: var(--cs-text);
+}
+.iconButton:focus-visible,
+.round:focus-visible,
+.jump:focus-visible,
+.menuItem:focus-visible {
+  outline: 2px solid var(--cs-focus);
+  outline-offset: 1px;
+}
+.count {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  min-width: 14px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--cs-action);
+  color: var(--cs-action-ink);
+  font-size: 10px;
+  line-height: 14px;
+  text-align: center;
+}
+.menuWrap {
+  position: relative;
+}
+.menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 5;
+  min-width: 190px;
+  padding: 4px;
+  border: 1px solid var(--cs-border);
+  border-radius: 10px;
+  background: var(--cs-panel);
+  box-shadow: var(--cs-shadow);
+}
+.menuList {
+  display: flex;
+  flex-direction: column;
+}
+.menuItem {
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--cs-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.menuItem:hover {
+  background: var(--cs-raised);
+}
+.menuNote {
+  margin: 4px 10px 6px;
+  color: var(--cs-muted);
+  font-size: 12px;
+}
+.modes {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--cs-border);
+  border-radius: 999px;
+}
+.mode {
+  padding: 1px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--cs-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.mode[aria-pressed="true"] {
+  background: var(--cs-raised);
+  color: var(--cs-text);
+}
+.body {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.jump {
+  white-space: nowrap;
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border: 1px solid var(--cs-border);
+  border-radius: 999px;
+  background: var(--cs-panel);
+  color: var(--cs-text);
+  font: inherit;
+  font-size: 12px;
+  box-shadow: var(--cs-shadow);
+  cursor: pointer;
+}
+.dock {
+  flex: none;
+  max-height: 34%;
+  overflow-y: auto;
+  padding: 0 12px;
+}
+.dock:empty {
+  display: none;
+}
+.empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px 12px;
+  color: var(--cs-muted);
+  text-align: center;
+}
+.mark {
+  color: var(--cs-muted);
+}
+.greeting {
+  color: var(--cs-text);
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+.emptyHint {
+  max-width: 28ch;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* The message box: one rounded card with its chips above, the text, and the toolbar below. */
+.composer {
+  flex: none;
+  padding: 8px 12px 12px;
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 10px 8px;
+  border: 1px solid var(--cs-border);
+  border-radius: 14px;
+  background: var(--cs-raised);
+}
+.card:focus-within {
+  border-color: var(--cs-control-border);
+}
+.card[data-disabled="true"] {
+  opacity: 0.85;
+}
+.card textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 40px;
+  max-height: 180px;
+  padding: 2px 4px;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  color: var(--cs-text);
+  font: inherit;
+  line-height: 1.45;
+}
+.card textarea::placeholder {
+  color: var(--cs-muted);
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--cs-border);
+  border-radius: 999px;
+  color: var(--cs-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.chip[data-on="true"] {
+  border-color: var(--cs-action-soft-border);
+  background: var(--cs-info-bg);
+  color: var(--cs-text);
+}
+.chip input[type="checkbox"] {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.chip:has(input:focus-visible),
+.chip select:focus-visible {
+  outline: 2px solid var(--cs-focus);
+  outline-offset: 1px;
+}
+.chip select {
+  border: 0;
+  background: transparent;
+  color: var(--cs-text);
+  font: inherit;
+}
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.lead {
+  display: contents;
+}
+.actions {
+  order: 4;
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+.round {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--cs-border);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--cs-text);
+  cursor: pointer;
+}
+.round:hover:not(:disabled) {
+  background: var(--cs-raised);
+}
+.send {
+  border-color: transparent;
+  background: var(--cs-action);
+  color: var(--cs-action-ink);
+}
+.send:hover:not(:disabled) {
+  background: var(--cs-action-hover);
+}
+.send:disabled {
+  background: var(--cs-border);
+  color: var(--cs-muted);
+  cursor: not-allowed;
+}
+.hint {
+  margin: 6px 4px 0;
+  color: var(--cs-muted);
+  font-size: 11px;
+}
+.budget {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 3px 12px;
+  border-bottom: 1px solid var(--cs-border);
+  color: var(--cs-muted);
+  font-size: 11px;
+}
+.budget meter {
+  width: 56px;
+  height: 6px;
+}
+
+/* One quiet row per tool call; the details open on click, and a failed call opens itself. */
+.step {
+  border: 1px solid var(--cs-border);
+  border-radius: 10px;
+  background: var(--cs-panel);
+  overflow: hidden;
+}
+.stepRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--cs-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.stepRow:hover {
+  background: var(--cs-raised);
+}
+.stepRow:focus-visible {
+  outline: 2px solid var(--cs-focus);
+  outline-offset: -2px;
+}
+.stepDot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--cs-muted);
+}
+.step[data-tone="success"] .stepDot {
+  background: var(--cs-success);
+}
+.step[data-tone="danger"] .stepDot {
+  background: var(--cs-danger);
+}
+.step[data-tone="warning"] .stepDot {
+  background: var(--cs-warning);
+}
+.stepName {
+  flex: none;
+  font-family: var(--cs-mono);
+  font-size: 12px;
+  font-weight: 500;
+}
+.stepSummary {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--cs-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stepRow > :last-child {
+  flex: none;
+  font-size: 11px;
+}
+.detail {
+  padding: 2px 10px 10px 25px;
+}
+.step[data-open="false"] .detail {
+  display: none;
 }

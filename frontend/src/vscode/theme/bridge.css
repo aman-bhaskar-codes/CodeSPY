@@ -1,3 +1,12 @@
+/* The workbench fills the window and nothing scrolls the page itself: a default 8px body margin made
+   the document taller than the window, so focusing an element could shift the whole IDE upward. */
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
 /*
  * Inside the workbench the React surfaces (agent panel, review dialog, reports) follow the active colour theme: each
  * `--cs-*` token is read from the matching `--vscode-*` theme variable, with the old value as the fallback. Loaded only by the
@@ -9,7 +18,10 @@
   --cs-panel: var(--vscode-sideBar-background, #252526);
   --cs-raised: var(--vscode-editorWidget-background, #2d2d30);
   --cs-border: var(--vscode-panel-border, #3c3c3c);
-  --cs-control-border: var(--vscode-input-border, var(--vscode-contrastBorder, #808080));
+  --cs-control-border: var(
+    --vscode-input-border,
+    var(--vscode-contrastBorder, #808080)
+  );
   --cs-text: var(--vscode-foreground, #cccccc);
   --cs-muted: var(--vscode-descriptionForeground, #a0a0a0);
   --cs-action: var(--vscode-button-background, #4aa0ff);
@@ -25,6 +37,17 @@
   --cs-danger-bg: var(--vscode-inputValidation-errorBackground, #4b1f1a);
   --cs-focus: var(--vscode-focusBorder, #007fd4);
   --cs-scrollbar: var(--vscode-scrollbarSlider-background, #8a8a8a);
-  --cs-font: var(--vscode-font-family, "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif);
-  --cs-mono: var(--vscode-editor-font-family, "IBM Plex Mono", ui-monospace, monospace);
+  --cs-font: var(
+    --vscode-font-family,
+    "IBM Plex Sans",
+    ui-sans-serif,
+    system-ui,
+    sans-serif
+  );
+  --cs-mono: var(
+    --vscode-editor-font-family,
+    "IBM Plex Mono",
+    ui-monospace,
+    monospace
+  );
 }

@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useState, type ComponentProps } from "react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 import { Button } from "../../ui/Button";
 import { InlineNotice } from "../../ui/InlineNotice";
 import { showAgentSession } from "./agentLocation";
@@ -86,12 +92,14 @@ export function AgentPanelSlot({
   onBack,
   workspaceActions,
   buildPreviewAvailable,
+  composerLead,
 }: {
   sessionId: string;
   commands: AgentCommands;
   onBack?: () => void;
   workspaceActions?: ComponentProps<typeof AgentPanel>["workspaceActions"];
   buildPreviewAvailable?: boolean;
+  composerLead?: ReactNode;
 }) {
   const view = useAgentSessions((s) => s.sessions[sessionId]);
   const connection = useAgentSessions((s) => s.connections[sessionId]) ?? {
@@ -134,6 +142,7 @@ export function AgentPanelSlot({
         onBack={onBack}
         workspaceActions={workspaceActions}
         buildPreviewAvailable={buildPreviewAvailable}
+        composerLead={composerLead}
       />
       <DiffReview
         open={reviewing !== null && diff !== undefined && !diff.decision}

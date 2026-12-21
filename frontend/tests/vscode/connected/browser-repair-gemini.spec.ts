@@ -292,6 +292,9 @@ test("New Project admits a blank workspace and Gemini tests a full-stack app, re
   const refresh = page.getByRole("button", { name: "Refresh", exact: true });
   if (!(await refresh.isVisible())) {
     await page
+      .getByRole("button", { name: "More actions", exact: true })
+      .click({ timeout: 10000 });
+    await page
       .getByRole("button", { name: "Live preview", exact: true })
       .click({ timeout: 10000 });
     const prompt = page.locator(".quick-input-widget input:visible");

@@ -154,73 +154,91 @@ export function WorkflowCard({ workflow }: { workflow: WorkflowRouted }) {
 }
 
 export function ToolCard({ tool }: { tool: ToolView }) {
-  const [open, setOpen] = useState(false);
+  const tone = TOOL_TONE[tool.status] ?? "neutral";
+  // A failed call opens by itself: that is the row a reader needs to see.
+  const [open, setOpen] = useState(tone === "danger");
+  const [showOutput, setShowOutput] = useState(false);
   const output = tool.stdout + tool.stderr;
   const openSource = useOpenSource();
+  const oneLine = tool.summary ?? tool.argsPreview ?? "";
   return (
-    <article className={styles.card} aria-label={`Tool call: ${tool.tool}`}>
-      <div className={styles.cardHead}>
-        <strong>{tool.tool}</strong>{" "}
-        <StatusBadge tone={TOOL_TONE[tool.status] ?? "neutral"}>
+    <article
+      className={styles.step}
+      aria-label={`Tool call: ${tool.tool}`}
+      data-open={open}
+      data-tone={tone}
+    >
+      <button
+        type="button"
+        className={styles.stepRow}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <span className={styles.stepDot} aria-hidden="true" />
+        <strong className={styles.stepName}>{tool.tool}</strong>
+        <span className={styles.stepSummary}>{oneLine}</span>
+        <StatusBadge tone={tone}>
           {TOOL_WORDS[tool.status] ?? tool.status}
         </StatusBadge>
+      </button>
+      <div className={styles.detail}>
+        {tool.source && (
+          <p className={styles.muted}>{TOOL_SOURCES[tool.source]}</p>
+        )}
+        {tool.argsPreview &&
+          (summariseBrowserCheck(tool.argsPreview) ? (
+            <ol className={styles.steps} aria-label="Browser check steps">
+              {summariseBrowserCheck(tool.argsPreview)!.steps.map(
+                (line, index) => (
+                  <li key={index}>{line}</li>
+                ),
+              )}
+            </ol>
+          ) : (
+            <code className={styles.args}>{tool.argsPreview}</code>
+          ))}
+        {tool.summary && <p className={styles.muted}>{tool.summary}</p>}
+        {tool.evidence.some(
+          ({ provenance }) => provenance?.kind === "source_range",
+        ) && (
+          <ul className={styles.claims} aria-label="Tool sources">
+            {tool.evidence.map(({ evidence_id, provenance }) => {
+              if (provenance?.kind !== "source_range") return null;
+              const { path, start_line } = provenance;
+              const label = `${path}:${start_line}`;
+              return (
+                <li key={evidence_id}>
+                  {openSource ? (
+                    <button
+                      type="button"
+                      className={styles.claimSource}
+                      aria-label={`Open ${label}`}
+                      onClick={() => openSource(path, start_line)}
+                    >
+                      {label}
+                    </button>
+                  ) : (
+                    <code>{label}</code>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {output && (
+          <>
+            <button
+              type="button"
+              className={styles.link}
+              aria-expanded={showOutput}
+              onClick={() => setShowOutput(!showOutput)}
+            >
+              {showOutput ? "Hide output" : "Show output"}
+            </button>
+            {showOutput && <pre className={styles.output}>{output}</pre>}
+          </>
+        )}
       </div>
-      {tool.source && (
-        <p className={styles.muted}>{TOOL_SOURCES[tool.source]}</p>
-      )}
-      {tool.argsPreview &&
-        (summariseBrowserCheck(tool.argsPreview) ? (
-          <ol className={styles.steps} aria-label="Browser check steps">
-            {summariseBrowserCheck(tool.argsPreview)!.steps.map(
-              (line, index) => (
-                <li key={index}>{line}</li>
-              ),
-            )}
-          </ol>
-        ) : (
-          <code className={styles.args}>{tool.argsPreview}</code>
-        ))}
-      {tool.summary && <p className={styles.muted}>{tool.summary}</p>}
-      {tool.evidence.some(
-        ({ provenance }) => provenance?.kind === "source_range",
-      ) && (
-        <ul className={styles.claims} aria-label="Tool sources">
-          {tool.evidence.map(({ evidence_id, provenance }) => {
-            if (provenance?.kind !== "source_range") return null;
-            const { path, start_line } = provenance;
-            const label = `${path}:${start_line}`;
-            return (
-              <li key={evidence_id}>
-                {openSource ? (
-                  <button
-                    type="button"
-                    className={styles.claimSource}
-                    aria-label={`Open ${label}`}
-                    onClick={() => openSource(path, start_line)}
-                  >
-                    {label}
-                  </button>
-                ) : (
-                  <code>{label}</code>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {output && (
-        <>
-          <button
-            type="button"
-            className={styles.link}
-            aria-expanded={open}
-            onClick={() => setOpen(!open)}
-          >
-            {open ? "Hide output" : "Show output"}
-          </button>
-          {open && <pre className={styles.output}>{output}</pre>}
-        </>
-      )}
     </article>
   );
 }

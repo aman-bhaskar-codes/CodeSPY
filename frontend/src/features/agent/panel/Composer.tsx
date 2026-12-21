@@ -1,13 +1,15 @@
 import {
   useEffect,
   useId,
+  useRef,
   useState,
   type FormEvent,
   type KeyboardEvent,
+  type ReactNode,
 } from "react";
 import { describeProblem } from "../errors";
-import { Button } from "../../../ui/Button";
 import { InlineNotice } from "../../../ui/InlineNotice";
+import { SendIcon, StopIcon } from "./icons";
 import styles from "./AgentPanel.module.css";
 
 interface Props {
@@ -17,6 +19,8 @@ interface Props {
   planMode?: boolean;
   running: boolean;
   buildPreviewAvailable?: boolean;
+  /** Controls that sit in the message box's toolbar, such as the Agent drives switch. */
+  lead?: ReactNode;
   onSend: (text: string) => Promise<void>;
   onStop: () => void;
 }
@@ -27,6 +31,7 @@ export function Composer({
   planMode = false,
   running,
   buildPreviewAvailable = false,
+  lead,
   onSend,
   onStop,
 }: Props) {
@@ -36,6 +41,14 @@ export function Composer({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const hintId = useId();
+  const box = useRef<HTMLTextAreaElement>(null);
+  // The box grows with what is typed, up to a cap, then scrolls inside itself.
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
+  }, [text]);
   // After a 429 the box waits out the time the server asked for.
   const [holdOff, setHoldOff] = useState(0);
   useEffect(() => {
@@ -75,67 +88,90 @@ export function Composer({
     }
   }
 
+  const canBuild = buildPreviewAvailable && !planMode;
   return (
     <form className={styles.composer} onSubmit={submit}>
-      <label htmlFor={`${hintId}-box`} className={styles.srOnly}>
-        Message the agent
-      </label>
-      <textarea
-        id={`${hintId}-box`}
-        rows={3}
-        value={text}
-        disabled={disabled}
-        aria-describedby={hintId}
-        placeholder="Ask the agent to change or explain something"
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={onKeyDown}
-      />
-      <p id={hintId} className={styles.muted}>
+      <div className={styles.card} data-disabled={disabled}>
+        {canBuild && (
+          <div className={styles.chips}>
+            <label className={styles.chip} data-on={buildPreview}>
+              <input
+                type="checkbox"
+                checked={buildPreview}
+                disabled={disabled}
+                onChange={(event) =>
+                  setBuildPreview(event.currentTarget.checked)
+                }
+              />
+              Build and preview
+            </label>
+            {buildPreview && (
+              <label className={styles.chip}>
+                Project stack
+                <select
+                  value={stack}
+                  disabled={disabled}
+                  onChange={(event) => setStack(event.currentTarget.value)}
+                >
+                  <option value="static">Static</option>
+                  <option value="full-stack">Full stack</option>
+                </select>
+              </label>
+            )}
+          </div>
+        )}
+        <label htmlFor={`${hintId}-box`} className={styles.srOnly}>
+          Message the agent
+        </label>
+        <textarea
+          ref={box}
+          id={`${hintId}-box`}
+          rows={2}
+          value={text}
+          disabled={disabled}
+          aria-describedby={hintId}
+          placeholder={
+            planMode
+              ? "Describe what to plan"
+              : "Ask the agent to build or change anything"
+          }
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={onKeyDown}
+        />
+        <div className={styles.toolbar}>
+          <div className={styles.lead}>{lead}</div>
+          <div className={styles.actions}>
+            {running && (
+              <button
+                type="button"
+                className={styles.round}
+                onClick={onStop}
+                aria-label="Stop"
+                aria-keyshortcuts="Escape"
+                title="Stop (Esc)"
+              >
+                <StopIcon />
+              </button>
+            )}
+            <button
+              type="submit"
+              className={`${styles.round} ${styles.send}`}
+              aria-label="Send"
+              title="Send (Ctrl+Enter)"
+              disabled={disabled || text.trim() === ""}
+            >
+              <SendIcon />
+            </button>
+          </div>
+        </div>
+      </div>
+      <p id={hintId} className={styles.hint}>
         {closedReason ??
           (planMode
             ? "Plan mode: the agent reads and plans, and changes nothing. Ctrl+Enter sends."
             : "Ctrl+Enter sends. Esc stops the agent while it works.")}
       </p>
       {error && <InlineNotice tone="danger">{error}</InlineNotice>}
-      <div className={styles.actions}>
-        {buildPreviewAvailable && !planMode && (
-          <label>
-            <input
-              type="checkbox"
-              checked={buildPreview}
-              disabled={disabled}
-              onChange={(event) => setBuildPreview(event.currentTarget.checked)}
-            />
-            Build and preview
-          </label>
-        )}
-        {buildPreviewAvailable && !planMode && buildPreview && (
-          <label>
-            Project stack
-            <select
-              value={stack}
-              disabled={disabled}
-              onChange={(event) => setStack(event.currentTarget.value)}
-            >
-              <option value="static">Static</option>
-              <option value="full-stack">Full stack</option>
-            </select>
-          </label>
-        )}
-        <Button
-          type="submit"
-          intent="primary"
-          pending={pending}
-          disabled={disabled || text.trim() === ""}
-        >
-          Send
-        </Button>
-        {running && (
-          <Button onClick={onStop} aria-keyshortcuts="Escape">
-            Stop
-          </Button>
-        )}
-      </div>
     </form>
   );
 }
