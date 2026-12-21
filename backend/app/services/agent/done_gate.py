@@ -58,12 +58,55 @@ REPAIR_NOTE = (
 )
 
 
+#: Why the last browser check did not count, in words the model can act on.
+BROWSER_GAPS = {
+    "unasserted": (
+        "Your last browser check ran {steps} but had no assert_ step, so it proved nothing: "
+        "clicking, filling, reloading and observing never fail."
+    ),
+    "failed": "Your last browser check failed or was rejected, so the page is not shown to work.",
+    "page_errors": "The page threw script errors during your last browser check.",
+    "missing_links": "The page links files that do not exist (see resources_missing).",
+}
+BROWSER_EXAMPLE = (
+    "Run run_session_browser_actions again and end the batch with assertions on what the person "
+    'should see, for example [{"action": "fill", "role": "textbox", "name": "Title", "value": '
+    '"Check one"}, {"action": "click", "role": "button", "name": "Save"}, {"action": '
+    '"assert_visible", "role": "listitem", "name": "Check one"}, {"action": "reload"}, '
+    '{"action": "assert_visible", "role": "listitem", "name": "Check one"}]. Use the exact role '
+    "and accessible name of each thing on your page. Use a name you have not used before."
+)
+
+
+def browser_repair_note(gap: str, steps: str = "") -> str:
+    """The repair note for a page whose browser check did not prove it."""
+    reason = BROWSER_GAPS[gap].format(steps=steps or "some actions")
+    return f"{reason} {BROWSER_EXAMPLE} {REPAIR_NOTE_TAIL}"
+
+
+REPAIR_NOTE_TAIL = (
+    "If you cannot check this work, say so plainly in your answer "
+    "instead of claiming it is verified."
+)
+
+
 REPRODUCE_NOTE = (
     "This is a repair, so show the failure before you change anything: run the failing test "
     "(or write a small test that fails for this bug) with run_tests, read what it says, then make "
     "the smallest fix and run it again. If there is no way to run a test here, say so and make "
     "the edit again."
 )
+
+
+def _browser_gap(result: AgentToolResultV1) -> str:
+    """The reason a browser result is not proof (``browser_check_proves`` is False for it)."""
+    if result.status != "ok":
+        return "failed"
+    if result.data.get("page_errors"):
+        return "page_errors"
+    if result.data.get("resources_missing"):
+        return "missing_links"
+    return "unasserted"
 
 
 @dataclass(frozen=True)
@@ -99,6 +142,9 @@ class DoneGate:
     reproduced: bool = False
     #: Times the first edit was turned back for lack of a reproduction (one is enough).
     turned_back: int = 0
+    #: Why the latest browser check did not prove the page ("" when none ran or it proved it).
+    browser_gap: str = ""
+    browser_steps: str = ""
 
     def __post_init__(self) -> None:
         self._started = self.clock()
@@ -115,9 +161,12 @@ class DoneGate:
         elif tool == BROWSER_CHECK_TOOL:
             # The latest check decides: a failed or empty one revokes an earlier pass.
             if browser_check_proves(result):
-                self.verified, self.note = True, ""
+                self.verified, self.note, self.browser_gap = True, "", ""
             else:
                 self.verified = False
+                self.browser_gap = _browser_gap(result)
+                actions = result.data.get("browser_actions") or []
+                self.browser_steps = ", ".join(str(a) for a in actions[:8])
         elif tool in MAY_CHANGE_FILES and result.status in {"ok", "partial"}:
             # A shell command may have rewritten the page or its data: any earlier proof is stale.
             self.verified = False
@@ -157,8 +206,12 @@ class DoneGate:
             return Decision("finish")
         if self.repairs < self.ceilings.max_repairs:
             self.repairs += 1
-            self.note = REPAIR_NOTE
-            return Decision("repair", REPAIR_NOTE)
+            self.note = (
+                browser_repair_note(self.browser_gap, self.browser_steps)
+                if self.browser_gap
+                else REPAIR_NOTE
+            )
+            return Decision("repair", self.note)
         return Decision(
             "unverified",
             "The agent finished without a passing test run after its last change. "

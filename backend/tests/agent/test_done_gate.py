@@ -90,3 +90,43 @@ def test_a_build_and_preview_turn_owes_a_browser_check_even_without_a_tracked_ed
     gate.observe("run_session_browser_actions", ok())
     assert gate.at_finish().kind == "finish"
     assert DoneGate().at_finish().kind == "finish"  # an ordinary turn is not held
+
+
+def browser(*actions, status="ok", **data) -> AgentToolResultV1:
+    return AgentToolResultV1(
+        status=status, data={"browser_actions": list(actions), "blocked": 0, **data}
+    )
+
+
+def test_a_check_with_no_assertion_is_named_in_the_note_with_an_example_to_copy():
+    gate = DoneGate()
+    gate.observe("create_file", ok())
+    gate.observe("run_session_browser_actions", browser("viewport", "fill", "click", "observe"))
+    note = gate.at_finish().message
+    assert "viewport, fill, click, observe" in note and "no assert_ step" in note
+    assert '"assert_visible"' in note and '"reload"' in note
+    assert note == gate.note and note != REPAIR_NOTE
+
+
+def test_a_failed_check_page_errors_and_missing_links_each_get_their_own_reason():
+    cases = [
+        (AgentToolResultV1(status="invalid"), "failed or was rejected"),
+        (browser("assert_visible", page_errors=2), "script errors"),
+        (browser("assert_visible", resources_missing=["/app.js"]), "files that do not exist"),
+    ]
+    for result, reason in cases:
+        gate = DoneGate()
+        gate.observe("create_file", ok())
+        gate.observe("run_session_browser_actions", result)
+        assert reason in gate.at_finish().message
+
+
+def test_a_turn_with_no_browser_check_keeps_the_general_note_and_a_pass_clears_the_gap():
+    gate = DoneGate()
+    gate.observe("create_file", ok())
+    assert gate.at_finish().message == REPAIR_NOTE
+    gate = DoneGate()
+    gate.observe("create_file", ok())
+    gate.observe("run_session_browser_actions", browser("click"))
+    gate.observe("run_session_browser_actions", browser("click", "assert_visible"))
+    assert gate.browser_gap == "" and gate.at_finish().kind == "finish"
