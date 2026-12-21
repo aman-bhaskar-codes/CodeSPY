@@ -41,7 +41,7 @@ def request():
 def report():
     span = SourceIndex(DATA).range_from_bytes(DATA.index(b"run("), len(DATA) - 1)
     return {
-        "version": "1.179.0",
+        "version": "1.190.0",
         "errors": [],
         "skipped_rules": [],
         "paths": {"scanned": [ALIAS]},
@@ -68,7 +68,7 @@ def normalize(document=None, **kwargs):
         {ALIAS: FILE},
         json.dumps(document or report()).encode(),
         exit_code=0,
-        expected_version="1.179.0",
+        expected_version="1.190.0",
         **kwargs,
     )
 
@@ -145,7 +145,7 @@ def test_source_bytes_must_match_request(data):
             {ALIAS: FILE},
             json.dumps(report()).encode(),
             exit_code=0,
-            expected_version="1.179.0",
+            expected_version="1.190.0",
         )
 
 
@@ -157,14 +157,14 @@ def test_source_bytes_must_match_request(data):
 def test_malformed_or_oversized_report_has_fixed_error(raw):
     with pytest.raises(ScannerOutputError) as caught:
         normalize_semgrep(
-            request(), {FILE: DATA}, {ALIAS: FILE}, raw, exit_code=0, expected_version="1.179.0"
+            request(), {FILE: DATA}, {ALIAS: FILE}, raw, exit_code=0, expected_version="1.190.0"
         )
     assert str(caught.value) == "scanner_output_invalid"
 
 
 def test_nonzero_tool_failure_omits_all_without_findings():
     result = normalize_semgrep(
-        request(), {FILE: DATA}, {ALIAS: FILE}, b"", exit_code=2, expected_version="1.179.0"
+        request(), {FILE: DATA}, {ALIAS: FILE}, b"", exit_code=2, expected_version="1.190.0"
     )
     assert result.status == "failed"
     assert result.observations == ()

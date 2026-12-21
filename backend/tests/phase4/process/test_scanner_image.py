@@ -40,7 +40,7 @@ async def test_real_image_reports_authenticated_runtime_versions_under_controls(
         native = await controller.start(name, 65536)
         manifest = RuntimeManifest.model_validate_json(native.output)
         assert {t.tool: t.version for t in manifest.tools} == {
-            "semgrep": "1.179.0",
+            "semgrep": "1.190.0",
             "gitleaks": "8.30.1",
         }
         assert all(t.artifact_sha256 != "0" * 64 for t in manifest.tools)

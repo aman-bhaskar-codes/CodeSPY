@@ -22,7 +22,7 @@ def test_build_manifest_binds_configured_artifact_and_rule_bytes(tmp_path):
                 "tools": [
                     {
                         "tool": "semgrep",
-                        "version": "1.179.0",
+                        "version": "1.190.0",
                         "executable": str(artifact),
                         "artifact": str(artifact),
                         "rules": str(rules),

@@ -9,7 +9,7 @@ from app.scanners.runtime import ToolRuntime
 def runtime(tool: Literal["semgrep", "gitleaks"]) -> ToolRuntime:
     return ToolRuntime(
         tool=tool,
-        version="1.179.0" if tool == "semgrep" else "8.30.1",
+        version="1.190.0" if tool == "semgrep" else "8.30.1",
         executable=Path("/usr/local/bin") / tool,
         artifact=Path("/trusted/core"),
         rules=Path("/opt/codespy/rules") / ("source.yml" if tool == "semgrep" else "secrets.toml"),

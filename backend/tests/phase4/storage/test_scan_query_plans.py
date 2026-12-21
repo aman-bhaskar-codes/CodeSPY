@@ -76,7 +76,7 @@ async def test_thousand_findings_publish_atomically_and_scoped_plans_return_boun
         ),
     )
     draft = FindingMaterializer(catalog).materialize(
-        spec, (_issue(request, result, "sha256:" + config.runtime_digest, "1.179.0"),)
+        spec, (_issue(request, result, "sha256:" + config.runtime_digest, "1.190.0"),)
     )
     assert len(draft.findings) == len(draft.evidence) == 1000
     await FindingFinalizer(broker_factory).finish(lease, draft)
