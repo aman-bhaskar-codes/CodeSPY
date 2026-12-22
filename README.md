@@ -8,7 +8,7 @@ Reverse engineering of source, bundles and binaries is the core skill. Every cla
 
 **Version 1 tour** (3 minutes). Agent scenes are a scripted-model replay, labelled on screen.
 
-https://github.com/user-attachments/assets/98c272a6-aa53-4ae1-82bf-4a2db0e49f56
+https://github.com/user-attachments/assets/8e53e4a4-ea92-4699-81b6-d110250f4a07
 
 
 [What it does](#what-it-does) · [Status](#status-read-this-first) · [Architecture](#architecture) · [Run it](#run-it-locally) · [Testing](#testing) · [Security](#security-model) · [Documentation](docs/README.md)
