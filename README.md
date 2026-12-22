@@ -6,6 +6,8 @@
 
 Reverse engineering of source, bundles and binaries is the core skill. Every claim is tied to evidence you can open.
 
+**[▶ Watch the version 1 tour (3 minutes)](https://github.com/aman-bhaskar-codes/CodeSPY/releases/download/v1.0.0/CodeSPY-v1-tour.mp4)**: agent scenes are a scripted-model replay, labelled on screen.
+
 [What it does](#what-it-does) · [Status](#status-read-this-first) · [Architecture](#architecture) · [Run it](#run-it-locally) · [Testing](#testing) · [Security](#security-model) · [Documentation](docs/README.md)
 
 </div>
